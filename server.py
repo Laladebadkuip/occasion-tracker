@@ -17,6 +17,7 @@ from urllib.parse import urlsplit, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import classify  # noqa: E402
+import elise_text  # noqa: E402
 import sources  # noqa: E402
 from sources.base import FetchError, classify_error  # noqa: E402
 
@@ -87,6 +88,8 @@ def init_db():
     _add_column(con, "listings", "currency", "TEXT DEFAULT 'EUR'")
     _add_column(con, "listings", "price_eur", "INTEGER")
     _add_column(con, "listings", "listed_at", "REAL")
+    _add_column(con, "listings", "series_hint", "TEXT")
+    _add_column(con, "listings", "series_checked", "REAL")
     con.commit()
     con.close()
 
@@ -143,7 +146,8 @@ def _store(con, cid, src, items, now):
     for it in items:
         cur = (it.get("currency") or "EUR").upper()
         eur = to_eur(it["price"], cur)
-        row = con.execute("SELECT price FROM listings WHERE car_id=? AND id=?", (cid, it["id"])).fetchone()
+        row = con.execute("SELECT price,url,title,version,year,power FROM listings WHERE car_id=? AND id=?",
+                          (cid, it["id"])).fetchone()
         if row is None:
             con.execute("""INSERT INTO listings(car_id,id,url,title,version,price,first_price,mileage,year,fuel,gear,
                            power,image,country,city,seller,first_seen,last_seen,active,source,currency,price_eur,listed_at)
@@ -155,6 +159,9 @@ def _store(con, cid, src, items, now):
         else:
             if row["price"] != it["price"]:
                 con.execute("INSERT INTO prices VALUES(?,?,?,?)", (cid, it["id"], now, it["price"]))
+            if any(row[key] != it[key] for key in ("url", "title", "version", "year", "power")):
+                con.execute("UPDATE listings SET series_hint=NULL, series_checked=NULL WHERE car_id=? AND id=?",
+                            (cid, it["id"]))
             con.execute("""UPDATE listings SET url=?,title=?,version=?,price=?,mileage=?,year=?,fuel=?,gear=?,power=?,
                            image=COALESCE(?,image),country=?,city=?,seller=?,last_seen=?,active=1,source=?,currency=?,
                            price_eur=?, listed_at=COALESCE(listed_at, ?) WHERE car_id=? AND id=?""",
@@ -197,6 +204,8 @@ def refresh_car(con, car, full):
         con.execute("UPDATE cars SET last_full=? WHERE id=?", (now, cid))
     con.execute("UPDATE cars SET last_run=? WHERE id=?", (now, cid))
     con.commit()
+    if classify.is_elise(car["make"], car["model"]):
+        elise_text.refresh_hints(con, cid)
 
 
 def refresh_all(car_id=None, force_full=False):

@@ -1,6 +1,6 @@
 """Recognise which generation / engine / version a listing is, before it reaches the page.
 
-Lotus Elise has hand-tuned rules (explicit tags, known versions, power, then year).
+Lotus Elise requires explicit listing text for S1. Year alone never confirms S1.
 Other cars fall back to the generation year ranges in static/presets.json.
 Each listing gets: series, engine, group, group_label (all may be None when unknown).
 """
@@ -34,20 +34,45 @@ def _has(text, *words):
     return any(w in text for w in words)
 
 
-def _explicit_series(t):
-    # Match the first tag, including European spellings. "S 1.8" is a trim + displacement.
-    match = re.search(
-        r"\b(?:s|s[eé]ries?|mk|mark)[\s._-]*(iii|ii|i|[123])\b(?![.,]\d)"
-        r"|\belise[\s_-]+(iii|ii|i)\b", t)
-    if not match:
-        return None
-    tag = match.group(1) or match.group(2)
-    return "S" + (str(len(tag)) if tag.startswith("i") else tag)
+_TAG = re.compile(
+    r"(?:\b(?:s(?!i\b)|s[eé]ries?|mk|mark|generation|generatie|génération)[\s._–-]*(iii|ii|i|[123]|one|two|three)"
+    r"|\belise[\s._–-]*(iii|ii|i|s[123]|[23](?!\s*(?:dr|doors?|portes?|türer)))"
+    r"|\b(first|second|third|eerste|tweede|derde|1st|2nd|3rd|1ère|2ème|3ème|[123][aª°.]?)"
+    r"[\s-]+(?:series?|série|generation|generatie|génération|baureihe))\b(?![.,]\d)", re.I)
+_NUMBERS = {"i": "1", "one": "1", "first": "1", "eerste": "1",
+            "ii": "2", "two": "2", "second": "2", "tweede": "2",
+            "iii": "3", "three": "3", "third": "3", "derde": "3"}
+
+
+def _series_matches(text):
+    for m in _TAG.finditer(text.lower()):
+        token = m[1] or m[3] or m[2].removeprefix("s")
+        yield "S" + _NUMBERS.get(token, token[0]), m
+
+
+def series_tags(text):
+    """Keep all tags so an earlier S1 mention cannot hide S2. Ignore 'S 1.8'."""
+    return {tag for tag, _ in _series_matches(text)}
+
+
+def description_tags(text):
+    """Ignore parts upgrades and other stock in the seller's free-form description."""
+    tags = set()
+    text = text.lower()
+    for tag, match in _series_matches(text):
+        before, after = text[:match.start()], text[match.end():]
+        if re.match(r"[\s-]+(?:bilstein|suspension|dampers?|shocks?|wheels?|parts?|seats?|brakes?)\b", after):
+            continue
+        if (match[2] or re.search(r"\belise[\s,(.-]*$", before[-40:])
+                or re.match(r"\s+(?:lotus\s+)?elise\b", after) or not before.strip()
+                or re.search(r"\b(?:this is|it is|this|my|a|an|een|deze|une|una|eine)\s+$", before[-24:])):
+            tags.add(tag)
+    return tags
 
 
 def _s2_variant(t, hp):
     # A 111S existed in both generations. Power alone could also mean an S1 Sport 160.
-    return bool(re.search(r"\b(?:111|135)[ -]?r\b", t) or
+    return bool(re.search(r"\b(?:111|135)[ -]?r\b|\belise\s+(?:sc|r)\b|\b(?:1zz|2zz)(?:-?ge|-?fe)?\b", t) or
                 (re.search(r"\b111[ -]?s\b", t) and hp and 155 <= hp <= 162))
 
 
@@ -64,43 +89,29 @@ GROUPS = {
 GROUP_LABEL = {k: v for groups in GROUPS.values() for k, v in groups}
 
 
-def classify_elise(title, version, year, power, photo=None):
-    t = f" {title or ''} {version or ''} ".lower()
+def classify_elise(title, version, year, power, detail=""):
+    t = f" {title or ''} {version or ''} {detail or ''} ".lower()
     hp = horsepower(power, version, title)
     t = re.sub(r"\b(111|135)[ -]([rs])\b", r"\1\2", t)
 
-    tag = _explicit_series(t)
+    tags = series_tags(t)
     variant = _s2_variant(t, hp)
-    series = tag or ("S2" if variant else None)
-    if not series:
-        if _has(t, "type 49", "sport 135", "sport 160", "millennium", "50th", "anniversary"):
-            series = "S1"
-        elif _has(t, "111r", "111 r ", "sport 190", "type 25", "type 72", "135r", "135 r "):
-            series = "S2"
-        elif _has(t, "sport 220", "sport220", "sport 240", "cup 250", "cup250", "cup 260", "sprint", " 1.6", "final edition"):
-            series = "S3"
-    if not series and year:
-        # S1 production ended in 2000; nearly every car first registered in 2001 or later is an S2.
-        if year <= 2000:
-            series = "S1"
-        elif year <= 2010:
-            series = "S2"
-        else:
-            series = "S3"
-    # hard limits that override any tag or version hint
-    if series == "S1" and year and year >= 2001 and tag != "S1":
-        series = "S2"
-    if series == "S1" and year and year >= 2002:
-        series = "S2"
-    if series == "S2" and year and year >= 2012 and not tag:
+    series = None
+    if "S3" in tags:
         series = "S3"
-    if series in ("S2", "S3") and year and year <= 1999 and not (tag or variant):
+    elif "S2" in tags:
+        series = "S2"
+    elif _has(t, "sport 220", "sport220", "sport 240", "cup 250", "cup250", "cup 260", "sprint", " 1.6", "final edition"):
+        series = "S3"
+    elif "S1" in tags and variant:
+        # A conflicting variant may be a modification or a bad category.
+        series = None
+    elif variant or _has(t, "type 25", "type 72"):
+        series = "S2" if not year or year < 2012 else "S3"
+    elif "S1" in tags and (not year or year <= 2001):
         series = "S1"
-
-    # Only use a photo to resolve uncertain years, never to undo strong model evidence.
-    if (photo in ("S1", "S2", "S3") and not (tag or variant)
-            and not (photo == "S1" and year and year >= 2002)):
-        series = photo
+    elif year and year >= 2001:
+        series = "S2" if year <= 2010 else "S3"
 
     engine = group = None
     if series == "S1":
@@ -177,20 +188,14 @@ def is_elise(make, model):
     return (make or "").lower() == "lotus" and (model or "").lower() == "elise"
 
 
-def needs_photo_check(listing):
-    """True when only the year/power decided S1 vs S2, i.e. the ad text has no series tag."""
-    t = f" {listing.get('title') or ''} {listing.get('version') or ''} ".lower()
-    if _s2_variant(t, horsepower(listing.get("power"), listing.get("version"), listing.get("title"))):
-        return False
-    return bool(listing.get("image")) and not _explicit_series(t) and \
-        classify_elise(listing.get("title"), listing.get("version"), listing.get("year"), listing.get("power"))["series"] in ("S1", "S2")
-
-
-def classify(make, model, listing, photo=None):
+def classify(make, model, listing):
     """Return {series, engine, group, group_label} for a listing row (dict)."""
     title, version, year = listing.get("title"), listing.get("version"), listing.get("year")
-    if (make or "").lower() == "lotus" and (model or "").lower() == "elise":
-        return classify_elise(title, version, year, listing.get("power"), photo)
+    if is_elise(make, model):
+        # PistonHeads builds the title from its category, not the seller's headline.
+        if listing.get("source") == "pistonheads" and series_tags(title or "") == {"S1"}:
+            title = "Lotus Elise"
+        return classify_elise(title, version, year, listing.get("power"), listing.get("series_hint"))
     out = {"series": None, "engine": None, "group": None, "group_label": None}
     p = _preset(make, model)
     if p and year:
