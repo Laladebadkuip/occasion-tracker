@@ -35,7 +35,7 @@
       "filters": {"year_from": 1996, "price_to": 80000},
       "note": "A broad search. Every Elise is 1996 or later, and the 80k cap only removes mispriced or limited-edition outliers. GB is included because UK stock is large, but UK cars are right-hand drive. Cars imported to NL that were first registered at least 17 years 10 months ago pay no BPM under the flat-rate table, which covers all S1 and nearly all S2 cars."
     },
-    "exclude_match": ["exige", "evora", "europa", "emira", "elan", "esprit", "340r", "2-eleven", "replica", "kit car", "kitcar", "parts", "onderdelen", "teile", "ersatzteil", "hardtop only", "alleen hardtop", "nur hardtop", "spares", "breaking", "salvage", "schade", "unfall"]
+    "exclude_match": ["exige", "opel speedster", "vx220", "evora", "europa", "emira", "elan", "esprit", "340r", "2-eleven", "replica", "kit car", "kitcar", "parts", "onderdelen", "teile", "ersatzteil", "hardtop only", "alleen hardtop", "nur hardtop", "spares", "breaking", "salvage", "schade", "unfall"]
   },
   "Lotus|Exige": {
     "generations": [

@@ -7,7 +7,8 @@ const nf = new Intl.NumberFormat("en-GB");
 const SYMBOL = { EUR: "€", GBP: "£", CHF: "CHF ", USD: "$", SEK: "SEK ", DKK: "DKK " };
 const money = (v, cur = "EUR") => (v == null ? "–" : `${SYMBOL[cur] ?? cur + " "}${nf.format(Math.round(v))}`);
 const eur = (v) => money(v, "EUR");
-const flag = (iso) => (iso && /^[A-Z]{2}$/.test(iso) ? String.fromCodePoint(...[...iso].map((c) => 127397 + c.charCodeAt(0))) : "");
+/** Inline SVG flag (HTML string). Windows cannot render emoji flags. */
+const flag = (iso) => (iso && typeof window.flagSvg === "function" ? window.flagSvg(String(iso).toUpperCase()) : "");
 const KIND_LABEL = { marketplace: "Marketplaces", aggregator: "Aggregators", classic: "Classic & enthusiast", dealer: "Specialist dealers", "": "Other" };
 
 function ago(ts) {
@@ -151,12 +152,15 @@ async function ghState() {
     return { ...base, active: 0, median_price: null, min_price: null, source_status: [], has_error: false, waiting: true, last_run: null };
   });
   const pick = (k) => st?.[k] && (Array.isArray(st[k]) ? st[k].length : Object.keys(st[k]).length) ? st[k] : meta[k] || (k === "sources" ? [] : {});
+  // older state.json files lack default_on: take it from meta.json
+  const metaSrc = new Map((meta.sources || []).map((m) => [m.key, m]));
+  const sources = pick("sources").map((x) => ("default_on" in x || !metaSrc.has(x.key) ? x : { ...x, default_on: metaSrc.get(x.key).default_on }));
   return {
     interval: GH.config.interval === "minute" ? "15min" : GH.config.interval || "hour",
     last_refresh: st?.last_refresh || st?.generated || null,
     generated: st?.generated || null,
     refreshing, cars,
-    countries: pick("countries"), sources: pick("sources"), fuels: pick("fuels"), gears: pick("gears"), rates: pick("rates"),
+    countries: pick("countries"), sources, fuels: pick("fuels"), gears: pick("gears"), rates: pick("rates"),
   };
 }
 
@@ -268,6 +272,73 @@ modeReady.then(() => {
   sel.title = "GitHub runs the check; it can be a few minutes late";
 });
 
+
+/* ------------------------------------------------------------------ icons */
+const ICON = {
+  arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M5 15l4-4 3 3 6-7"/></svg>',
+  chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  car: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l1.6-4.6A2 2 0 0 1 8.5 9h7a2 2 0 0 1 1.9 1.4L19 15M4 15h16v3H4zM7 18v1.5M17 18v1.5"/></svg>',
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
+  photo: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 16l-5-5-8 8"/></svg>',
+};
+
+/* ------------------------------------------------------------------ presets (static/presets.json) */
+let PRESETS = {};
+const presetsReady = fetch("presets.json")
+  .then((r) => (r.ok ? r.json() : {}))
+  .catch(() => ({}))
+  .then((p) => { PRESETS = p && typeof p === "object" ? p : {}; });
+
+/** The preset for a make|model (case-insensitive), or null. */
+function presetFor(make, model) {
+  const want = `${(make || "").trim()}|${(model || "").trim()}`.toLowerCase();
+  if (want === "|") return null;
+  for (const [key, v] of Object.entries(PRESETS)) if (key !== "_generic" && key.toLowerCase() === want) return { key, ...v };
+  return null;
+}
+const presetName = (P) => P.key.replace("|", " ");
+const inYears = (y, r) => y != null && Array.isArray(r) && y >= r[0] && y <= r[1];
+const listingText = (l) => ` ${[l.title, l.version].filter(Boolean).join(" ")} `.toLowerCase();
+const matchesAny = (text, arr) => (arr || []).some((m) => text.includes(String(m).toLowerCase()));
+
+/** Typical price band (EUR) for a listing from its generation, or null. */
+function typicalBand(P, l) {
+  const bands = P?.price_bands;
+  if (!bands || l.year == null) return null;
+  const v = (P.variants || []).find((v) => v.generation && matchesAny(listingText(l), v.match));
+  if (v && bands[v.generation]) return { lo: bands[v.generation][0], hi: bands[v.generation][1], label: v.generation };
+  const gens = (P.generations || []).filter((g) => inYears(l.year, g.years) && bands[g.key]);
+  if (!gens.length) return null;
+  return { lo: Math.min(...gens.map((g) => bands[g.key][0])), hi: Math.max(...gens.map((g) => bands[g.key][1])), label: gens.map((g) => g.key).join("/") };
+}
+
+/* ------------------------------------------------------------------ source status */
+/** Normalise a source's state; older data (no `state`) is derived from error/count. */
+function srcState(s) {
+  if ("state" in s) return s.state ?? null;
+  if (!s.covered) return "off";
+  if (s.last_run == null) return null;
+  if (s.error) return /http (401|403|429|503)|blocked|bot check/i.test(s.error) ? "blocked" : "broken";
+  return s.count ? "ok" : "empty";
+}
+function srcMessage(s, state) {
+  if (state === "ok") return `${nf.format(s.count || 0)} found`;
+  if (state === "empty") return "No matching cars";
+  if (state === "off") return "Not in selected countries";
+  if (state == null) return S.state?.refreshing ? "Checking…" : "Waiting";
+  let m = String(s.message || s.error || (state === "blocked" ? "Blocked" : "Not working")).replace(/(Try (again later|a slower refresh interval)\.|The tracker needs an update\.)/g, "").trim();
+  if (s.name && m.toLowerCase().startsWith(s.name.toLowerCase() + " ")) m = m.slice(s.name.length + 1);
+  const code = m.match(/HTTP (\d{3})/);
+  if (state === "blocked") return code ? `Blocked · HTTP ${code[1]}` : "Blocked this time";
+  m = m.replace(/\.$/, "");
+  return m.charAt(0).toUpperCase() + m.slice(1);
+}
+const STATE_LABEL = { ok: "OK", empty: "Nothing found", blocked: "Blocked", broken: "Not working", off: "Off" };
+
 /* ------------------------------------------------------------------ state */
 const S = {
   state: null,
@@ -277,8 +348,13 @@ const S = {
   showSold: false,
   listings: [],
   history: [],
+  loading: false,
   editing: null,
   lastRefreshing: false,
+  openPop: null,
+  qf: { gen: [], variant: [], engine: [], hide: true },
+  presetKey: null,
+  lastErr: "",
 };
 const car = () => S.state?.cars.find((c) => c.id === S.carId);
 
@@ -287,6 +363,7 @@ $("#theme").onclick = () => {
   const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = t;
   localStorage.setItem("theme", t);
+  if (S.tab === "history" && car()) renderTab();
 };
 $("#interval").onchange = async (e) => {
   if (needToken()) return renderTop();
@@ -302,6 +379,7 @@ $("#refresh").onclick = async () => {
     await api("refresh", { method: "POST", body: {} });
     S.state.refreshing = true;
     renderTop();
+    if (car()) renderSourceStatus(car());
     if (GH.on) afterWrite(); else schedulePoll(1500);
   } catch (err) { toast(err.message); }
 };
@@ -309,8 +387,12 @@ $("#add-car").onclick = () => openCarDialog(null);
 
 function renderTop() {
   const st = S.state;
+  if (!st) return;
   $("#interval").value = st.interval;
-  $("#updated").textContent = st.refreshing ? "Refreshing…" : `Updated ${ago(st.last_refresh || Math.max(0, ...st.cars.map((c) => c.last_run || 0)) || null)}`;
+  const u = $("#updated");
+  u.classList.toggle("busy", !!st.refreshing);
+  u.innerHTML = st.refreshing ? "Checking…" : `<span class="cname">Updated </span>${ago(st.last_refresh || Math.max(0, ...st.cars.map((c) => c.last_run || 0)) || null)}`;
+  u.title = "";
   $("#refresh").title = readOnly() ? "Add a GitHub token in Settings to refresh" : "Refresh now";
   $("#refresh").classList.toggle("spinning", !!st.refreshing);
 }
@@ -322,19 +404,26 @@ function renderSidebar() {
   for (const c of S.state.cars) {
     const b = document.createElement("button");
     b.className = "car-item" + (c.id === S.carId ? " active" : "");
-    b.innerHTML = `<span class="name"></span><span style="display:flex;align-items:center;gap:8px">${c.has_error ? '<span class="err" title="A site had a problem"></span>' : ""}<span class="count">${c.active}</span></span>`;
-    b.querySelector(".name").textContent = c.name;
+    if (c.id === S.carId) b.setAttribute("aria-current", "page");
+    b.innerHTML = `<span class="name">${esc(c.name)}</span>${c.has_error ? '<span class="warn-dot" title="Some sites could not be checked"></span>' : ""}<span class="count">${c.waiting ? "…" : nf.format(c.active)}</span>`;
     b.onclick = () => selectCar(c.id);
     nav.appendChild(b);
   }
-  if (!S.state.cars.length) nav.innerHTML = '<p class="muted small" style="padding:0 12px">No cars yet.</p>';
+  const add = document.createElement("button");
+  add.className = "car-item add";
+  add.innerHTML = `${ICON.plus}<span>Add</span>`;
+  add.onclick = () => openCarDialog(null);
+  nav.appendChild(add);
+  if (!S.state.cars.length) nav.insertAdjacentHTML("afterbegin", '<p class="muted small" style="padding:4px 10px;margin:0">No cars yet.</p>');
 }
 
 async function selectCar(id) {
+  if (S.carId !== id) S.qf = { gen: [], variant: [], engine: [], hide: true };
   S.carId = id;
   localStorage.setItem("car", id);
   S.listings = [];
   S.history = [];
+  S.openPop = null;
   renderSidebar();
   renderMain();
   await loadCarData();
@@ -343,212 +432,393 @@ async function selectCar(id) {
 async function loadCarData() {
   const c = car();
   if (!c) return;
-  const [l, h] = await Promise.all([
-    api(`cars/${c.id}/listings?show=${S.showSold ? "all" : "active"}`),
-    api(`cars/${c.id}/history`),
-  ]);
-  if (S.carId !== c.id) return;
-  S.listings = l.listings;
-  S.history = h.snapshots;
-  renderMain();
+  S.loading = true;
+  if (!S.listings.length) renderTab();
+  try {
+    const [l, h] = await Promise.all([
+      api(`cars/${c.id}/listings?show=${S.showSold ? "all" : "active"}`),
+      api(`cars/${c.id}/history`).catch(() => ({ snapshots: [] })),
+    ]);
+    if (S.carId !== c.id) return;
+    S.listings = l.listings || [];
+    S.history = h.snapshots || [];
+  } catch (err) {
+    console.error(err);
+    if (S.carId === c.id) toastOnce(err.message);
+  } finally {
+    if (S.carId === c.id) { S.loading = false; renderTab(); }
+  }
 }
 
 /* ------------------------------------------------------------------ main */
 function renderMain() {
   const main = $("#main");
-  const c = car();
-  const st0 = S.state;
-  if (!S.state.cars.length) {
-    const noMeta = !st0.sources.length;
-    main.innerHTML = `<div class="empty"><h2>Add your first car</h2><p>Pick a make and model, choose countries and sites, and every active listing shows up here.${noMeta ? " The list of sites appears after the first scan." : ""}</p><button class="btn btn-primary" id="empty-add">+ Add car</button></div>`;
+  const st = S.state;
+  if (!st.cars.length) {
+    const noMeta = !st.sources.length;
+    main.innerHTML = `<div class="empty"><div class="ico">${ICON.car}</div><h2>Add your first car</h2><p>Pick a make and model, choose countries and sites, and every listing for sale shows up here.${noMeta ? " The list of sites appears after the first scan." : ""}</p><button class="btn btn-primary" id="empty-add">${ICON.plus}Add a car</button></div>`;
     $("#empty-add").onclick = () => openCarDialog(null);
     return;
   }
-  if (!c) return selectCar(S.state.cars[0].id);
+  const c = car();
+  if (!c) { selectCar(st.cars[0].id); return; }
 
-  const st = S.state;
   const filt = describeFilters(c.filters);
+  const summary = c.waiting
+    ? `<span>Waiting for the first scan, usually a few minutes</span>`
+    : c.active
+      ? `<span><b>${nf.format(c.active)}</b> for sale</span><span class="sep">·</span><span>median <b>${esc(eur(c.median_price))}</b></span><span class="sep">·</span><span>from <b>${esc(eur(c.min_price))}</b></span>`
+      : `<span>Nothing for sale right now</span>`;
   main.innerHTML = `
     <div class="car-head">
-      <div><h1 id="car-title"></h1><div class="sub muted small" id="car-sub"></div></div>
-      <div class="head-actions">
-        <button class="btn btn-ghost small" id="edit-car">Edit search</button>
+      <div style="min-width:0">
+        <h1 class="clamp1">${esc(c.name)}</h1>
+        <div class="summary">${summary}</div>
+        ${filt ? `<div class="filters-line">${esc(filt)}</div>` : ""}
       </div>
+      <button class="btn btn-secondary sm" id="edit-car">${ICON.edit}Edit</button>
     </div>
-    <div class="stats">
-      <div class="stat"><div class="label">Active listings</div><div class="value">${nf.format(c.active)}</div></div>
-      <div class="stat"><div class="label">Median price</div><div class="value">${eur(c.median_price)}</div></div>
-      <div class="stat"><div class="label">Lowest price</div><div class="value">${eur(c.min_price)}</div></div>
+    <div class="meta-row">
+      <div class="pop-wrap" id="cc-wrap"></div>
+      <div class="pop-wrap" id="src-wrap"></div>
     </div>
-    <div class="toolbar"><div class="chips" id="country-chips"></div></div>
-    <div class="source-status" id="source-status"></div>
-    <div class="toolbar">
-      <div class="tabs">
-        <button class="tab ${S.tab === "listings" ? "active" : ""}" data-tab="listings">Listings</button>
-        <button class="tab ${S.tab === "history" ? "active" : ""}" data-tab="history">Price history</button>
-      </div>
+    <div class="tabs-row" role="tablist">
+      <button class="tab ${S.tab === "listings" ? "active" : ""}" role="tab" aria-selected="${S.tab === "listings"}" data-tab="listings">Listings</button>
+      <button class="tab ${S.tab === "history" ? "active" : ""}" role="tab" aria-selected="${S.tab === "history"}" data-tab="history"><span class="cname">Price history</span><span class="ccode">History</span></button>
       <span class="spacer"></span>
-      <label class="toggle" ${S.tab !== "listings" ? "hidden" : ""}><input type="checkbox" id="show-sold" ${S.showSold ? "checked" : ""}> Show sold</label>
-      <select class="select" id="sort" ${S.tab !== "listings" ? "hidden" : ""}>
-        <option value="newest">Newest</option>
-        <option value="price_asc">Price low to high</option>
-        <option value="price_desc">Price high to low</option>
-        <option value="mileage">Mileage</option>
-        <option value="year">Year (newest)</option>
-      </select>
+      <div class="toolbar-end" id="tabs-end"></div>
     </div>
     <div id="tab-body"></div>`;
-  $("#car-title").textContent = c.name;
-  $("#car-sub").textContent = filt ? `Filters: ${filt}` : "No filters, showing everything";
   $("#edit-car").onclick = () => openCarDialog(c);
-
-  // country chips toggle immediately
-  const cc = $("#country-chips");
-  for (const [iso, name] of Object.entries(st.countries)) {
-    const on = c.countries.includes(iso);
-    const b = chip(`${flag(iso)} ${name}`, on);
-    b.title = on ? `Stop searching in ${name}` : `Also search in ${name}`;
-    b.onclick = async () => {
-      if (needToken()) return;
-      const next = on ? c.countries.filter((x) => x !== iso) : [...c.countries, iso];
-      if (!next.length) return;
-      b.disabled = true;
-      try { await api(`cars/${c.id}`, { method: "PUT", body: { ...carBody(c), countries: next } }); } catch (err) { toast(err.message); b.disabled = false; return; }
-      await refreshState();
-      if (GH.on) afterWrite(); else schedulePoll(1500);
-    };
-    cc.appendChild(b);
-  }
-
+  renderCountries(c);
   renderSourceStatus(c);
-
-  main.querySelectorAll(".tab").forEach((t) => (t.onclick = () => { S.tab = t.dataset.tab; renderMain(); }));
-  $("#sort").value = S.sort;
-  $("#sort").onchange = (e) => { S.sort = e.target.value; localStorage.setItem("sort", S.sort); renderTab(); };
-  $("#show-sold").onchange = (e) => { S.showSold = e.target.checked; loadCarData(); };
+  main.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
+    S.tab = t.dataset.tab;
+    history.replaceState(null, "", S.tab === "history" ? "#history" : location.pathname + location.search);
+    renderMain();
+  }));
   renderTab();
 }
 
+/* popovers: one open at a time, survives re-renders via S.openPop */
+function wirePopover(wrap, id) {
+  const btn = wrap.querySelector(".pill"), pop = wrap.querySelector(".popover");
+  const open = S.openPop === id;
+  pop.hidden = !open;
+  btn.setAttribute("aria-expanded", String(open));
+  btn.onclick = (e) => {
+    e.stopPropagation();
+    S.openPop = S.openPop === id ? null : id;
+    document.querySelectorAll(".pop-wrap").forEach((w) => {
+      const p = w.querySelector(".popover"), b = w.querySelector(".pill");
+      if (!p) return;
+      const on = S.openPop && w.dataset.pop === S.openPop;
+      p.hidden = !on; b.setAttribute("aria-expanded", String(!!on));
+    });
+  };
+  wrap.dataset.pop = id;
+}
+function closePopovers() {
+  if (!S.openPop) return;
+  S.openPop = null;
+  document.querySelectorAll(".pop-wrap").forEach((w) => {
+    const p = w.querySelector(".popover");
+    if (p) { p.hidden = true; w.querySelector(".pill").setAttribute("aria-expanded", "false"); }
+  });
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".pop-wrap")) closePopovers(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePopovers(); });
+
+function renderCountries(c) {
+  const wrap = $("#cc-wrap");
+  if (!wrap) return;
+  const st = S.state;
+  const sel = Object.keys(st.countries).filter((iso) => c.countries.includes(iso));
+  const shown = sel.slice(0, 6);
+  wrap.innerHTML = `
+    <button class="pill" aria-haspopup="true" aria-label="Countries: ${esc(sel.map((i) => st.countries[i]).join(", "))}">
+      <span class="flag-stack">${shown.map(flag).join("")}${sel.length > shown.length ? `<span class="more">+${sel.length - shown.length}</span>` : ""}</span>
+      <span class="pill-label">${sel.length === 1 ? esc(st.countries[sel[0]]) : `${sel.length} countries`}</span>${ICON.chev}
+    </button>
+    <div class="popover" role="menu" hidden>
+      <div class="pop-title"><span>Search in</span><span>Changes start a new scan</span></div>
+      <div class="pop-list"></div>
+    </div>`;
+  const list = wrap.querySelector(".pop-list");
+  for (const [iso, name] of Object.entries(st.countries)) {
+    const on = c.countries.includes(iso);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "pop-row" + (on ? " on" : "");
+    b.setAttribute("role", "menuitemcheckbox");
+    b.setAttribute("aria-checked", String(on));
+    b.innerHTML = `<span class="check">${ICON.check}</span>${flag(iso)}<span class="nm">${esc(name)}</span><span class="msg">${esc(iso)}</span>`;
+    b.title = on ? `Stop searching in ${name}` : `Also search in ${name}`;
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      if (needToken()) return;
+      const next = on ? c.countries.filter((x) => x !== iso) : [...c.countries, iso];
+      if (!next.length) return toast("Keep at least one country.");
+      list.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      b.classList.toggle("on", !on);
+      try { await api(`cars/${c.id}`, { method: "PUT", body: { ...carBody(c), countries: next } }); }
+      catch (err) { toast(err.message); list.querySelectorAll("button").forEach((x) => (x.disabled = false)); b.classList.toggle("on", on); return; }
+      S.openPop = "countries";
+      await refreshState();
+      if (GH.on) afterWrite(); else schedulePoll(1500);
+    };
+    list.appendChild(b);
+  }
+  wirePopover(wrap, "countries");
+}
+
 function renderSourceStatus(c) {
-  const el = $("#source-status");
-  if (!el) return;
-  el.innerHTML = "";
-  if (c.waiting) {
-    el.innerHTML = '<span class="waiting">Waiting for the first scan (usually 1-3 minutes)</span>';
-    return;
+  const wrap = $("#src-wrap");
+  if (!wrap) return;
+  const rows = (c.source_status || []).map((s) => ({ ...s, st: srcState(s) }));
+  const checked = rows.filter((r) => r.st && r.st !== "off");
+  const unavailable = checked.filter((r) => r.st === "blocked" || r.st === "broken").length;
+  const busy = S.state.refreshing || rows.some((r) => r.covered && r.st == null);
+  let dot, text;
+  if (c.waiting || !checked.length) { dot = "wait"; text = "Waiting for the first scan"; }
+  else {
+    dot = busy ? "wait" : unavailable ? "blocked" : "ok";
+    text = `${checked.length} site${checked.length === 1 ? "" : "s"} checked${unavailable ? ` · ${unavailable} unavailable` : ""}`;
+    if (busy) text = `Checking sites… · ${text}`;
   }
-  for (const s of c.source_status) {
-    const span = document.createElement("span");
-    const b = document.createElement("b");
-    b.textContent = s.name;
-    span.appendChild(b);
-    let text;
-    if (!s.covered) { text = " not in selected countries"; span.className = "dim"; }
-    else if (s.error) { text = ` ${s.error}`; span.className = "err"; }
-    else if (s.last_run == null) text = S.state.refreshing ? " searching…" : " waiting";
-    else text = ` ${nf.format(s.count || 0)} listing${s.count === 1 ? "" : "s"} · ${ago(s.last_run)}`;
-    span.appendChild(document.createTextNode(text));
-    el.appendChild(span);
+  const last = Math.max(0, ...rows.map((r) => r.last_run || 0));
+  const order = { ok: 0, empty: 1, blocked: 2, broken: 3, null: 4, off: 5 };
+  rows.sort((a, b) => order[a.st] - order[b.st] || a.name.localeCompare(b.name));
+  wrap.innerHTML = `
+    <button class="pill" aria-haspopup="true"><span class="status-dot s-${dot}"></span><span>${esc(text)}</span>${rows.length ? ICON.chev : ""}</button>
+    <div class="popover" hidden>
+      <div class="pop-title"><span>Sites</span><span>${checked.length - unavailable} of ${rows.length} working</span></div>
+      <div class="pop-list">${rows.map((r) => `
+        <div class="pop-row ${r.st === "off" || r.st === "empty" ? "dim" : ""}" title="${esc(r.error || "")}">
+          <span class="status-dot s-${r.st == null ? "wait" : esc(r.st)}" aria-label="${esc(STATE_LABEL[r.st] || "Waiting")}"></span>
+          <span class="nm">${esc(r.name)}</span><span class="msg">${esc(srcMessage(r, r.st))}</span>
+        </div>`).join("")}</div>
+      <div class="pop-foot">${last ? `Last checked ${esc(ago(last))}. ` : ""}Blocked sites usually work again on a later scan.</div>
+    </div>`;
+  if (!rows.length) { wrap.querySelector(".popover").remove(); wrap.querySelector(".pill").disabled = true; return; }
+  wirePopover(wrap, "sources");
+}
+
+/* ------------------------------------------------------------------ listings */
+const SORTERS = {
+  price_asc: (a, b) => (a.price_eur ?? 1e12) - (b.price_eur ?? 1e12),
+  price_desc: (a, b) => (b.price_eur ?? -1) - (a.price_eur ?? -1),
+  mileage: (a, b) => (a.mileage ?? 1e12) - (b.mileage ?? 1e12),
+  year: (a, b) => (b.year ?? 0) - (a.year ?? 0),
+  newest: (a, b) => b.first_seen - a.first_seen,
+};
+
+/** Builds the quick-filter groups for a car's preset over a set of listings. */
+function quickFilters(P, rows) {
+  if (!P) return [];
+  const groups = [];
+  if (P.generations?.length) groups.push({ key: "gen", items: P.generations.map((g) => ({ id: g.key, label: g.key, title: `${g.label} · ${g.years[0]}–${g.years[1]}${g.engine ? " · " + g.engine : ""}`, test: (l) => inYears(l.year, g.years) })) });
+  if (P.variants?.length) groups.push({ key: "variant", items: P.variants.map((v) => ({ id: v.key, label: v.label, title: v.note || "", test: (l) => matchesAny(listingText(l), v.match) })) });
+  if (P.engines?.length) groups.push({ key: "engine", items: P.engines.map((e) => ({ id: e.key, label: e.label, title: `${e.years[0]}–${e.years[1]}`, test: (l) => inYears(l.year, e.years) })) });
+  for (const g of groups) {
+    for (const it of g.items) it.count = rows.filter(it.test).length;
+    g.items = g.items.filter((it) => it.count || S.qf[g.key].includes(it.id));
   }
+  return groups.filter((g) => g.items.length);
 }
 
 function renderTab() {
   const body = $("#tab-body");
-  if (!body) return;
-  if (S.tab === "history") return renderHistory(body);
   const c = car();
-  let rows = [...S.listings];
-  const key = { price_asc: (a, b) => (a.price_eur ?? 1e12) - (b.price_eur ?? 1e12), price_desc: (a, b) => (b.price_eur ?? -1) - (a.price_eur ?? -1),
-    mileage: (a, b) => (a.mileage ?? 1e12) - (b.mileage ?? 1e12), year: (a, b) => (b.year ?? 0) - (a.year ?? 0),
-    newest: (a, b) => b.first_seen - a.first_seen }[S.sort];
-  rows.sort(key);
-  if (!rows.length) {
-    const busy = S.state.refreshing || c.waiting || c.source_status.some((s) => s.covered && s.last_run == null);
-    body.innerHTML = busy
-      ? `<div class="empty"><h2>Searching…</h2><p>Looking through the selected sites. This can take a minute.</p></div>`
-      : `<div class="empty"><h2>No active listings</h2><p>Nothing matches right now. Try more countries or sites, or loosen the filters.</p></div>`;
+  if (!body || !c) return;
+  if (S.tab === "history") { $("#tabs-end").innerHTML = ""; return renderHistory(body); }
+
+  const P = presetFor(c.make, c.model);
+  const excl = P?.exclude_match?.length ? P.exclude_match : null;
+  const isOther = (l) => excl && matchesAny(listingText(l), excl);
+  const otherCount = excl ? S.listings.filter(isOther).length : 0;
+  const base = excl && S.qf.hide ? S.listings.filter((l) => !isOther(l)) : [...S.listings];
+  const groups = quickFilters(P, base);
+  let rows = base;
+  for (const g of groups) {
+    const sel = S.qf[g.key];
+    if (!sel.length) continue;
+    const tests = g.items.filter((it) => sel.includes(it.id)).map((it) => it.test);
+    rows = rows.filter((l) => tests.some((t) => t(l)));
+  }
+  rows.sort(SORTERS[S.sort] || SORTERS.newest);
+  const anyQf = S.qf.gen.length || S.qf.variant.length || S.qf.engine.length;
+
+  const prevScroll = body.querySelector(".qf")?.scrollLeft || 0;
+  body.innerHTML = `
+    <div class="toolbar"><div class="qf" id="qf"></div></div>
+    <div id="results"></div>`;
+  $("#tabs-end").innerHTML = `
+    <label class="switch"><input type="checkbox" id="show-sold" ${S.showSold ? "checked" : ""}><span class="track"></span><span class="cname">Show sold</span><span class="ccode">Sold</span></label>
+    <select class="select select-quiet" id="sort" aria-label="Sort">
+      <option value="newest">Newest first</option>
+      <option value="price_asc">Price: low to high</option>
+      <option value="price_desc">Price: high to low</option>
+      <option value="mileage">Lowest mileage</option>
+      <option value="year">Year: newest</option>
+    </select>`;
+  const qf = $("#qf");
+  if (excl) {
+    const model = P.key.split("|")[1];
+    const t = document.createElement("label");
+    t.className = "switch";
+    t.title = `Hides parts, other ${P.key.split("|")[0]} models and similar results`;
+    t.innerHTML = `<input type="checkbox" ${S.qf.hide ? "checked" : ""}><span class="track"></span>Hide non-${esc(model)}${otherCount ? ` <span class="muted num">(${otherCount})</span>` : ""}`;
+    t.querySelector("input").onchange = (e) => { S.qf.hide = e.target.checked; renderTab(); };
+    qf.appendChild(t);
+  }
+  groups.forEach((g) => {
+    if (qf.children.length) qf.insertAdjacentHTML("beforeend", '<span class="divider"></span>');
+    for (const it of g.items) {
+      const on = S.qf[g.key].includes(it.id);
+      const b = chip(`${esc(it.label)} <span class="count">${it.count}</span>`, on);
+      b.title = it.title;
+      b.setAttribute("aria-pressed", String(on));
+      b.onclick = () => { S.qf[g.key] = on ? S.qf[g.key].filter((x) => x !== it.id) : [...S.qf[g.key], it.id]; renderTab(); };
+      qf.appendChild(b);
+    }
+  });
+  qf.scrollLeft = prevScroll;
+  qf.parentElement.hidden = !qf.children.length;
+  const fade = () => qf.classList.toggle("fade-r", qf.scrollLeft + qf.clientWidth < qf.scrollWidth - 4);
+  qf.onscroll = fade;
+  requestAnimationFrame(fade);
+  $("#sort").value = S.sort;
+  $("#sort").onchange = (e) => { S.sort = e.target.value; localStorage.setItem("sort", S.sort); renderTab(); };
+  $("#show-sold").onchange = (e) => { S.showSold = e.target.checked; S.listings = []; loadCarData(); };
+
+  const out = $("#results");
+  if (!S.listings.length && S.loading) {
+    out.innerHTML = `<div class="grid">${'<div class="card sk-card"><div class="photo sk"></div><div class="body"><span class="sk sk-line w40"></span><span class="sk sk-line"></span><span class="sk sk-line w60"></span></div></div>'.repeat(6)}</div>`;
     return;
+  }
+  if (!rows.length) {
+    const busy = S.state.refreshing || c.waiting || (c.source_status || []).some((s) => s.covered && srcState(s) == null);
+    out.innerHTML = S.listings.length
+      ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>No matches</h2><p>None of the ${nf.format(base.length)} listings match these quick filters.</p><button class="btn btn-secondary" id="qf-clear">Clear filters</button></div>`
+      : busy
+        ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>Searching…</h2><p>Looking through the selected sites. Results appear in a few minutes.</p></div>`
+        : `<div class="empty"><div class="ico">${ICON.car}</div><h2>Nothing for sale right now</h2><p>Try more countries or sites, or loosen the filters.</p></div>`;
+    const clr = $("#qf-clear");
+    if (clr) clr.onclick = () => { S.qf = { ...S.qf, gen: [], variant: [], engine: [] }; renderTab(); };
+    return;
+  }
+  if (anyQf) {
+    out.insertAdjacentHTML("beforeend", `<p class="result-note">Showing ${nf.format(rows.length)} of ${nf.format(base.length)} · <button id="qf-clear">Clear</button></p>`);
+    $("#qf-clear").onclick = () => { S.qf = { ...S.qf, gen: [], variant: [], engine: [] }; renderTab(); };
   }
   const grid = document.createElement("div");
   grid.className = "grid";
   const now = Date.now() / 1000;
-  for (const l of rows) {
-    const drop = l.first_price && l.price < l.first_price ? l.first_price - l.price : 0;
-    const isNew = now - l.first_seen < 86400;
-    const meta = [l.year, l.mileage != null ? `${nf.format(l.mileage)} km` : null, l.fuel, l.gear].filter(Boolean).join(" · ");
-    const card = document.createElement("article");
-    card.className = "card";
-    card.innerHTML = `
-      <a class="photo" href="${esc(l.url)}" target="_blank" rel="noopener">
-        ${l.image ? `<img loading="lazy" src="${esc(l.image)}" alt="" referrerpolicy="no-referrer">` : ""}
-        <span class="noimg" ${l.image ? "hidden" : ""}>No photo</span>
-        <span class="badges">
-          ${!l.active ? '<span class="badge sold">Sold</span>' : ""}
-          ${isNew && l.active ? '<span class="badge new">New</span>' : ""}
-          ${drop ? `<span class="badge drop">↓ ${esc(money(drop, l.currency))}</span>` : ""}
-        </span>
-      </a>
-      <div class="body">
-        <div class="price">${esc(money(l.price, l.currency))}${l.currency !== "EUR" && l.price_eur ? `<span class="eur">≈ ${esc(eur(l.price_eur))}</span>` : ""}${drop ? `<s>${esc(money(l.first_price, l.currency))}</s>` : ""}</div>
-        <div class="title"></div>
-        <div class="meta"></div>
-        <div class="loc"><span class="place"></span><span class="src"></span></div>
-        <div class="actions">
-          <a class="btn btn-primary" href="${esc(l.url)}" target="_blank" rel="noopener">View listing
-            <svg viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></svg></a>
-          <button class="btn btn-ghost" data-hist>Price history</button>
-        </div>
-      </div>`;
-    const title = [l.title, l.version].filter(Boolean).join(" ");
-    card.querySelector(".title").textContent = title;
-    card.querySelector(".title").title = title;
-    card.querySelector(".meta").textContent = meta || " ";
-    card.querySelector(".place").textContent = [flag(l.country), l.city || l.seller].filter(Boolean).join(" ");
-    card.querySelector(".src").textContent = l.source_name || "";
-    const img = card.querySelector("img");
-    if (img) img.onerror = () => { img.remove(); card.querySelector(".noimg").hidden = false; };
-    card.querySelector("[data-hist]").onclick = () => openListingHistory(l);
-    grid.appendChild(card);
+  // "New" only for listings that appeared after the first scan, not for everything found on day one
+  const firstScan = (S.history[0]?.ts || c.created || 0) + 3600;
+  for (const l of rows) grid.appendChild(listingCard(l, P, now, firstScan));
+  out.appendChild(grid);
+}
+
+function listingCard(l, P, now, firstScan = 0) {
+  const drop = l.first_price && l.price < l.first_price ? l.first_price - l.price : 0;
+  const isNew = now - l.first_seen < 86400 && l.first_seen > firstScan;
+  const power = l.power ? String(l.power).split("(")[0].trim() : "";
+  const meta = [l.year, l.mileage != null ? `${nf.format(l.mileage)} km` : null, power].filter(Boolean).join(" · ");
+  const metaFull = [meta, l.fuel, l.gear].filter(Boolean).join(" · ");
+  const title = [l.title, l.version].filter(Boolean).join(" ") || "Listing";
+  const band = typicalBand(P, l);
+  let ctx = "";
+  if (band && l.price_eur) {
+    const range = `Typical ${band.label} asking price ${eur(band.lo)}–${eur(band.hi)}`;
+    if (l.price_eur < band.lo) ctx = `<span class="ctx low" title="${esc(range)}">Below typical</span>`;
+    else if (l.price_eur > band.hi) ctx = `<span class="ctx" title="${esc(range)}">Above typical</span>`;
   }
-  body.innerHTML = "";
-  body.appendChild(grid);
+  const place = l.city || l.seller || "";
+  const card = document.createElement("article");
+  card.className = "card" + (l.active ? "" : " sold");
+  card.innerHTML = `
+    <a class="photo" href="${esc(l.url)}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">
+      ${l.image ? `<img loading="lazy" decoding="async" src="${esc(l.image)}" alt="" referrerpolicy="no-referrer">` : ""}
+      <span class="noimg" ${l.image ? "hidden" : ""}>${ICON.photo}</span>
+      <span class="badges">
+        ${!l.active ? '<span class="badge">Sold</span>' : ""}
+        ${isNew && l.active ? '<span class="badge new">New</span>' : ""}
+        ${drop ? `<span class="badge drop">↓ ${esc(money(drop, l.currency))}</span>` : ""}
+      </span>
+    </a>
+    <div class="body">
+      <div class="price-row">
+        <span class="price">${esc(money(l.price, l.currency))}</span>
+        ${l.currency !== "EUR" && l.price_eur ? `<span class="price-alt">≈ ${esc(eur(l.price_eur))}</span>` : ""}
+        ${drop ? `<span class="price-was">${esc(money(l.first_price, l.currency))}</span>` : ""}
+        ${ctx}
+      </div>
+      <div class="title" title="${esc(title)}">${esc(title)}</div>
+      <div class="meta" title="${esc(metaFull)}">${esc(meta) || "&nbsp;"}</div>
+      <div class="loc">${flag(l.country)}${place ? `<span class="place">${esc(place)}</span><span class="dotsep">·</span>` : ""}<span class="src">${esc(l.source_name || l.source || "")}</span></div>
+      <div class="actions">
+        <a class="btn btn-secondary" href="${esc(l.url)}" target="_blank" rel="noopener">View listing ${ICON.arrow}</a>
+        <button class="icon-btn bordered" data-hist title="Price history" aria-label="Price history">${ICON.chart}</button>
+      </div>
+    </div>`;
+  const img = card.querySelector("img");
+  if (img) img.onerror = () => { img.remove(); card.querySelector(".noimg").hidden = false; };
+  card.querySelector("[data-hist]").onclick = () => openListingHistory(l);
+  return card;
 }
 
 /* ------------------------------------------------------------------ price history */
+const eurShort = (v) => (Math.abs(v) >= 10000 ? `€${nf.format(Math.round(v / 1000))}k` : eur(v));
+const tipRow = (k, v) => `<div class="tr"><span>${esc(k)}</span><span>${esc(v)}</span></div>`;
+
 function renderHistory(body) {
   const snaps = S.history;
-  if (snaps.length < 2) {
-    body.innerHTML = `<div class="empty"><h2>History is building up</h2><p>A data point is saved with each full scan (at most once an hour). Come back after a few scans to see how prices move.${snaps.length === 1 ? ` First point saved ${esc(fmtDate(snaps[0].ts))}.` : ""}</p></div>`;
+  if (S.loading && !snaps.length) {
+    body.innerHTML = `<div class="chart-card"><span class="sk sk-line w40" style="margin:0 0 10px"></span><span class="sk" style="height:240px"></span></div>`;
     return;
   }
+  if (snaps.length < 2) {
+    body.innerHTML = `<div class="empty"><div class="ico">${ICON.chart}</div><h2>History is building up</h2><p>A data point is saved with each full scan, at most once an hour. Come back after a few scans to see how prices move.${snaps.length === 1 ? ` First point saved ${esc(fmtDate(snaps[0].ts))}.` : ""}</p></div>`;
+    return;
+  }
+  const first = snaps[0], last = snaps[snaps.length - 1];
+  const d = last.median != null && first.median != null ? last.median - first.median : 0;
+  const dc = last.count - first.count;
   body.innerHTML = `
     <div class="chart-card">
-      <h3>Market price over time</h3>
-      <div class="sub muted small">Median asking price of active listings, in euros</div>
+      <div class="chart-head">
+        <div><h3>Market price</h3><div class="sub muted small">Median asking price of listings for sale, in euros</div></div>
+        <div class="kpi"><div class="v">${esc(eur(last.median))}</div><div class="d ${d < 0 ? "down" : ""}">${d ? `${d < 0 ? "↓" : "↑"} ${esc(eur(Math.abs(d)))}` : "No change"} since ${esc(fmtDate(first.ts, false))}</div></div>
+      </div>
       <div id="market-chart"></div>
       <div class="legend"><span><i></i>Median</span><span><i class="l2"></i>Average</span><span><i class="band"></i>Lowest to highest</span></div>
       <details class="table-toggle"><summary>Show as table</summary>
-        <table class="data-table"><thead><tr><th>Date</th><th>Listings</th><th>Median</th><th>Average</th><th>Lowest</th><th>Highest</th></tr></thead>
-        <tbody>${[...snaps].reverse().map((s) => `<tr><td>${esc(fmtDate(s.ts))}</td><td>${s.count}</td><td>${eur(s.median)}</td><td>${eur(s.avg)}</td><td>${eur(s.min)}</td><td>${eur(s.max)}</td></tr>`).join("")}</tbody></table>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Listings</th><th>Median</th><th>Average</th><th>Lowest</th><th>Highest</th></tr></thead>
+        <tbody>${[...snaps].reverse().map((s) => `<tr><td>${esc(fmtDate(s.ts))}</td><td>${s.count}</td><td>${eur(s.median)}</td><td>${eur(s.avg)}</td><td>${eur(s.min)}</td><td>${eur(s.max)}</td></tr>`).join("")}</tbody></table></div>
       </details>
     </div>
     <div class="chart-card">
-      <h3>Listings over time</h3>
-      <div class="sub muted small">Number of active listings at each scan</div>
+      <div class="chart-head">
+        <div><h3>Listings for sale</h3><div class="sub muted small">Number of listings at each scan</div></div>
+        <div class="kpi"><div class="v">${nf.format(last.count)}</div><div class="d">${dc ? `${dc < 0 ? "↓" : "↑"} ${nf.format(Math.abs(dc))}` : "No change"} since ${esc(fmtDate(first.ts, false))}</div></div>
+      </div>
       <div id="count-chart"></div>
     </div>`;
   lineChart($("#market-chart"), snaps.map((s) => ({ x: s.ts, y: s.median, y2: s.avg, lo: s.min, hi: s.max, raw: s })), {
-    fmt: eur,
-    tip: (p) => `<b>${esc(fmtDate(p.x))}</b><br>Median ${eur(p.raw.median)}<br>Average ${eur(p.raw.avg)}<br>Range ${eur(p.raw.min)} – ${eur(p.raw.max)}<br>${p.raw.count} listings`,
+    fmt: eurShort,
+    tip: (p) => `<b>${esc(fmtDate(p.x))}</b>${tipRow("Median", eur(p.raw.median))}${tipRow("Average", eur(p.raw.avg))}${tipRow("Range", `${eur(p.raw.min)} – ${eur(p.raw.max)}`)}${tipRow("Listings", String(p.raw.count))}`,
   });
   lineChart($("#count-chart"), snaps.map((s) => ({ x: s.ts, y: s.count })), {
     fmt: (v) => nf.format(Math.round(v)), height: 160, zero: true,
-    tip: (p) => `<b>${esc(fmtDate(p.x))}</b><br>${p.y} listings`,
+    tip: (p) => `<b>${esc(fmtDate(p.x))}</b>${tipRow("Listings", String(p.y))}`,
   });
 }
 
 function niceTicks(min, max, n = 4) {
-  if (min === max) { min -= 1; max += 1; }
+  const pad = Math.max(Math.abs(max), Math.abs(min)) * 0.05;
+  if (max - min < pad / 2) { min -= pad || 1; max += pad || 1; }
   const step0 = (max - min) / n;
   const mag = 10 ** Math.floor(Math.log10(step0));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step0);
@@ -558,10 +828,10 @@ function niceTicks(min, max, n = 4) {
   return out;
 }
 
-/** Line chart with optional band (lo/hi), dashed second line (y2), step mode, crosshair + tooltip. */
+/** Line chart with optional band (lo/hi), dashed second line (y2), step mode, crosshair + tooltip (mouse and touch). */
 function lineChart(el, pts, o = {}) {
-  const W = el.clientWidth || 700, H = o.height || 260;
-  const m = { l: 64, r: 16, t: 12, b: 28 };
+  const W = el.clientWidth || 700, H = o.height || 240;
+  const m = { l: 52, r: 12, t: 10, b: 26 };
   const xs = pts.map((p) => p.x);
   const ys = pts.flatMap((p) => [p.y, p.y2, p.lo, p.hi]).filter((v) => v != null);
   let x0 = Math.min(...xs), x1 = Math.max(...xs);
@@ -582,19 +852,20 @@ function lineChart(el, pts, o = {}) {
     return d;
   };
   const span = x1 - x0;
-  const xt = [0, 0.25, 0.5, 0.75, 1].map((f) => x0 + f * span);
+  const nx = W < 480 || span < 3 * 3600 ? 3 : 5;
+  const xt = Array.from({ length: nx }, (_, i) => x0 + (i / (nx - 1)) * span);
   const xfmt = (v) => new Date(v * 1000).toLocaleString("en-GB", span < 2 * 86400 ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" });
   let band = "";
   if (pts.some((p) => p.lo != null)) {
     band = `M${pts.map((p) => `${X(p.x)},${Y(p.hi)}`).join("L")}L${[...pts].reverse().map((p) => `${X(p.x)},${Y(p.lo)}`).join("L")}Z`;
   }
-  el.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${H}" style="height:${H}px" role="img" aria-label="Price chart">
-    ${ticks.map((t) => `<line class="grid-line" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${m.l - 10}" y="${Y(t) + 4}" text-anchor="end">${esc(o.fmt(t))}</text>`).join("")}
-    ${xt.map((t, i) => `<text x="${X(t)}" y="${H - 8}" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${esc(xfmt(t))}</text>`).join("")}
+  el.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${H}" style="height:${H}px" role="img" aria-label="Chart, see the table for values">
+    ${ticks.map((t, i) => `<line class="grid-line ${i === 0 ? "base" : ""}" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${m.l - 10}" y="${Y(t) + 4}" text-anchor="end">${esc(o.fmt(t))}</text>`).join("")}
+    ${xt.map((t, i) => `<text x="${X(t)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === nx - 1 ? "end" : "middle"}">${esc(xfmt(t))}</text>`).join("")}
     ${band ? `<path class="band" d="${band}"/>` : ""}
     ${pts.some((p) => p.y2 != null) ? `<path class="line-2" d="${path("y2")}"/>` : ""}
     <path class="line" d="${path("y")}"/>
-    ${pts.length <= 40 ? pts.map((p) => `<circle class="dot" cx="${X(p.x)}" cy="${Y(p.y)}" r="4"/>`).join("") : ""}
+    ${pts.length <= 30 ? pts.map((p) => `<circle class="dot" cx="${X(p.x)}" cy="${Y(p.y)}" r="3.5"/>`).join("") : ""}
     <line class="cross" y1="${m.t}" y2="${H - m.b}" x1="-10" x2="-10"/>
     <circle class="dot hover-dot" r="5" cx="-10" cy="-10"/>
     <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" class="hit"/>
@@ -602,7 +873,7 @@ function lineChart(el, pts, o = {}) {
   const svg = el.querySelector("svg"), cross = svg.querySelector(".cross"), hd = svg.querySelector(".hover-dot");
   const tip = $("#tooltip");
   const hit = svg.querySelector(".hit");
-  hit.addEventListener("mousemove", (e) => {
+  const move = (e) => {
     const r = svg.getBoundingClientRect();
     const mx = ((e.clientX - r.left) / r.width) * W;
     let best = pts[0];
@@ -612,70 +883,85 @@ function lineChart(el, pts, o = {}) {
     svg.classList.add("hovering");
     tip.innerHTML = o.tip(best);
     tip.classList.add("show");
-    const tx = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+    const px = r.left + (X(best.x) / W) * r.width;
+    const tx = Math.max(8, Math.min(px + 14, window.innerWidth - tip.offsetWidth - 8));
     tip.style.left = tx + "px";
-    tip.style.top = e.clientY - tip.offsetHeight - 12 + "px";
-  });
-  hit.addEventListener("mouseleave", () => {
+    tip.style.top = Math.max(8, e.clientY - tip.offsetHeight - 14) + "px";
+  };
+  const leave = () => {
     tip.classList.remove("show");
     svg.classList.remove("hovering");
     cross.setAttribute("x1", -10); cross.setAttribute("x2", -10); hd.setAttribute("cx", -10);
-  });
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerdown", move);
+  hit.addEventListener("pointerleave", leave);
+  hit.addEventListener("pointercancel", leave);
 }
 
 async function openListingHistory(l) {
   const dlg = $("#history-dialog");
-  $("#history-title").textContent = [l.title, l.version].filter(Boolean).join(" ");
+  const title = [l.title, l.version].filter(Boolean).join(" ");
+  $("#history-title").textContent = title;
+  $("#history-title").title = title;
   const body = $("#history-body");
-  body.innerHTML = `<p class="muted small">Loading…</p>`;
+  body.innerHTML = `<span class="sk sk-line w60" style="margin:0 0 14px"></span><span class="sk" style="height:220px"></span>`;
   dlg.showModal();
-  const { prices } = await api(`cars/${l.car_id}/listings/${encodeURIComponent(l.id)}/history`);
+  dlg.focus();
+  let prices;
+  try { ({ prices } = await api(`cars/${l.car_id}/listings/${encodeURIComponent(l.id)}/history`)); }
+  catch (err) { body.innerHTML = `<p class="muted small">Could not load the price history. ${esc(err.message)}</p>`; return; }
+  prices = prices || [];
   const first = prices[0], last = prices[prices.length - 1];
   const change = last && first ? last.price - first.price : 0;
   body.innerHTML = `
-    <p class="muted small" style="margin:0 0 12px">${esc(l.source_name)} · listed since ${esc(fmtDate(l.first_seen, false))} · ${prices.length} price${prices.length === 1 ? "" : "s"} recorded
-    ${change ? ` · <span style="color:var(${change < 0 ? "--good" : "--bad"})">${change < 0 ? "↓" : "↑"} ${esc(money(Math.abs(change), l.currency))}</span>` : ""}</p>
+    <p class="hist-meta">${flag(l.country)} ${esc(l.source_name)} · listed since ${esc(fmtDate(l.first_seen, false))} · ${prices.length} price${prices.length === 1 ? "" : "s"} recorded
+    ${change ? ` · <span style="color:var(${change < 0 ? "--good" : "--text"})">${change < 0 ? "↓" : "↑"} ${esc(money(Math.abs(change), l.currency))}</span>` : ""}</p>
     <div id="listing-chart"></div>
     ${prices.length < 2 ? `<p class="muted small">No price changes yet. Every change is recorded from now on.</p>` : ""}
     <details class="table-toggle"><summary>Show as table</summary>
-      <table class="data-table"><thead><tr><th>Date</th><th>Price</th></tr></thead>
-      <tbody>${[...prices].reverse().map((p) => `<tr><td>${esc(fmtDate(p.ts))}</td><td>${esc(money(p.price, l.currency))}</td></tr>`).join("")}</tbody></table>
-    </details>`;
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Price</th></tr></thead>
+      <tbody>${[...prices].reverse().map((p) => `<tr><td>${esc(fmtDate(p.ts))}</td><td>${esc(money(p.price, l.currency))}</td></tr>`).join("")}</tbody></table></div>
+    </details>
+    <div class="dialog-actions" style="border:0;padding-top:4px"><span class="spacer"></span><a class="btn btn-primary" href="${esc(l.url)}" target="_blank" rel="noopener">View listing ${ICON.arrow}</a></div>`;
   if (prices.length) {
     lineChart($("#listing-chart"), prices.map((p) => ({ x: p.ts, y: p.price })), {
-      step: true, extendTo: Math.max(l.last_seen, last.ts), height: 220, fmt: (v) => money(v, l.currency),
-      tip: (p) => `<b>${esc(fmtDate(p.x))}</b><br>${esc(money(p.y, l.currency))}`,
+      step: true, extendTo: Math.max(l.last_seen || 0, last.ts), height: 210, fmt: (v) => money(v, l.currency),
+      tip: (p) => `<b>${esc(fmtDate(p.x))}</b>${tipRow("Price", money(p.y, l.currency))}`,
     });
   }
 }
 
 /* ------------------------------------------------------------------ car dialog */
-function chip(label, on) {
+/** A toggle chip; `html` must already be escaped. */
+function chip(html, on) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "chip" + (on ? " on" : "");
-  b.textContent = label;
+  b.innerHTML = html;
   return b;
 }
-function chipGroup(el, entries, selected, opts = {}) {
+function chipGroup(el, entries, selected) {
   el.innerHTML = "";
-  for (const [value, label, title] of entries) {
-    const b = chip(label, selected.includes(value));
+  for (const [value, html, title, cls] of entries) {
+    const b = chip(html, selected.includes(value));
     b.dataset.value = value;
     if (title) b.title = title;
+    if (cls) b.classList.add(cls);
     b.onclick = () => b.classList.toggle("on");
     el.appendChild(b);
   }
 }
 const picked = (el) => [...el.querySelectorAll(".chip.on")].map((b) => b.dataset.value);
+const setPicked = (el, values) => el.querySelectorAll(".chip").forEach((b) => b.classList.toggle("on", values.includes(b.dataset.value)));
 
 function describeFilters(f = {}) {
   const st = S.state, out = [];
   if (f.year_from || f.year_to) out.push(f.year_from && f.year_to ? `${f.year_from}–${f.year_to}` : f.year_from ? `from ${f.year_from}` : `up to ${f.year_to}`);
   if (f.price_from || f.price_to) out.push(f.price_from && f.price_to ? `${eur(f.price_from)}–${eur(f.price_to)}` : f.price_from ? `from ${eur(f.price_from)}` : `up to ${eur(f.price_to)}`);
   if (f.km_to) out.push(`max ${nf.format(f.km_to)} km`);
-  if (f.fuel?.length) out.push(f.fuel.map((x) => st.fuels[x]).join(", "));
-  if (f.gear?.length) out.push(f.gear.map((x) => st.gears[x]).join(", "));
+  if (f.fuel?.length) out.push(f.fuel.map((x) => st.fuels[x] || x).join(", "));
+  if (f.gear?.length) out.push(f.gear.map((x) => st.gears[x] || x).join(", "));
   if (f.keyword) out.push(`"${f.keyword}"`);
   return out.join(" · ");
 }
@@ -684,39 +970,70 @@ function carBody(c) {
   return { make: c.make, model: c.model, label: c.label, countries: c.countries, sources: c.sources, filters: c.filters };
 }
 
+const FILTER_KEYS = ["year_from", "year_to", "price_from", "price_to", "km_to", "keyword"];
+
+/** New cars: when make + model match a preset, prefill countries and filters from its defaults. */
+function applyPreset(force) {
+  if (S.editing) return;
+  const form = $("#car-form"), el = form.elements;
+  const P = presetFor(el.make.value, el.model.value);
+  const key = P ? P.key : "_generic";
+  if (!force && key === S.presetKey) return;
+  S.presetKey = key;
+  const d = (P || PRESETS._generic || {}).defaults || {};
+  setPicked($("#form-countries"), d.countries?.length ? d.countries : ["NL", "BE", "DE"]);
+  const f = d.filters || {};
+  for (const k of FILTER_KEYS) el[k].value = f[k] ?? "";
+  const note = $("#preset-note");
+  if (P) {
+    note.innerHTML = `Using ${esc(presetName(P))} defaults <span class="muted">· change anything you like</span>`;
+    note.title = d.note || "";
+    note.hidden = false;
+  } else note.hidden = true;
+  if (FILTER_KEYS.some((k) => f[k] != null && f[k] !== "")) $("#filter-details").open = true;
+}
+
 function openCarDialog(c) {
   if (needToken()) return;
   S.editing = c;
+  S.presetKey = null;
   const st = S.state, form = $("#car-form");
   form.reset();
   $("#form-error").textContent = "";
+  $("#preset-note").hidden = true;
   $("#dialog-title").textContent = c ? "Edit search" : "Add a car";
   $("#delete-car").hidden = !c;
   const f = c?.filters || {};
   for (const k of ["make", "model", "label"]) form.elements[k].value = c?.[k] || "";
-  for (const k of ["year_from", "year_to", "price_from", "price_to", "km_to", "keyword"]) form.elements[k].value = f[k] ?? "";
-  chipGroup($("#form-countries"), Object.entries(st.countries).map(([k, v]) => [k, `${flag(k)} ${v}`]), c?.countries || ["NL", "BE", "DE"]);
-  chipGroup($("#form-fuel"), Object.entries(st.fuels), f.fuel || []);
-  chipGroup($("#form-gear"), Object.entries(st.gears), f.gear || []);
+  for (const k of FILTER_KEYS) form.elements[k].value = f[k] ?? "";
+  chipGroup($("#form-countries"), Object.entries(st.countries).map(([k, v]) => [k, `${flag(k)}<span class="cname">${esc(v)}</span><span class="ccode">${esc(k)}</span>`, v]), c?.countries || ["NL", "BE", "DE"]);
+  chipGroup($("#form-fuel"), Object.entries(st.fuels).map(([k, v]) => [k, esc(v)]), f.fuel || []);
+  chipGroup($("#form-gear"), Object.entries(st.gears).map(([k, v]) => [k, esc(v)]), f.gear || []);
 
   const groups = $("#form-sources");
   groups.innerHTML = "";
   const byKind = {};
   for (const s of st.sources) (byKind[s.kind || ""] ||= []).push(s);
   const order = ["marketplace", "aggregator", "classic", "dealer", ""];
-  const selected = c?.sources || st.sources.map((s) => s.key);
+  const selected = c?.sources || st.sources.filter((s) => s.default_on !== false).map((s) => s.key);
   for (const kind of order.filter((k) => byKind[k]).concat(Object.keys(byKind).filter((k) => !order.includes(k)))) {
     const g = document.createElement("div");
     g.className = "source-group";
-    g.innerHTML = `<div class="kind"></div><div class="chips"></div>`;
-    g.querySelector(".kind").textContent = KIND_LABEL[kind] || kind;
-    chipGroup(g.querySelector(".chips"), byKind[kind].map((s) => [s.key, s.name, `${s.notes || ""}\nCountries: ${s.countries.join(", ")}`.trim()]), selected);
+    g.innerHTML = `<div class="kind">${esc(KIND_LABEL[kind] || kind)}</div><div class="chips"></div>`;
+    chipGroup(g.querySelector(".chips"), byKind[kind].map((s) => [
+      s.key,
+      `${esc(s.name)}${s.default_on === false ? '<span class="hint">Often blocked</span>' : ""}`,
+      `${s.notes || ""}\nCountries: ${(s.countries || []).join(", ")}`.trim(),
+      s.default_on === false ? "dimmed" : "",
+    ]), selected);
     groups.appendChild(g);
   }
-  $("#filter-details").open = Object.keys(f).length > 0;
+  $("#filter-details").open = FILTER_KEYS.some((k) => f[k] != null && f[k] !== "") || !!(f.fuel?.length || f.gear?.length);
+  if (!c) applyPreset(true);
   $("#car-dialog").showModal();
   form.elements.make.focus();
 }
+["make", "model"].forEach((k) => $("#car-form").elements[k].addEventListener("input", () => applyPreset(false)));
 
 $("#car-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -740,6 +1057,7 @@ $("#car-form").addEventListener("submit", async (e) => {
     } else {
       const r = await api("cars", { method: "POST", body });
       S.carId = r.id;
+      S.qf = { gen: [], variant: [], engine: [], hide: true };
       localStorage.setItem("car", r.id);
     }
     $("#car-dialog").close();
@@ -777,6 +1095,12 @@ document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.cl
 document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
 
 /* ------------------------------------------------------------------ polling */
+/** Show a toast for an error only once until it changes (polling must not spam). */
+function toastOnce(msg) {
+  if (msg && msg !== S.lastErr) toast(msg);
+  S.lastErr = msg || "";
+}
+
 let pollTimer = null;
 function schedulePoll(ms) {
   clearTimeout(pollTimer);
@@ -787,6 +1111,7 @@ async function refreshState() {
   try {
     const prev = S.state;
     S.state = await api("state");
+    S.lastErr = "";
     const wasRefreshing = S.lastRefreshing;
     S.lastRefreshing = S.state.refreshing;
     renderTop();
@@ -801,11 +1126,25 @@ async function refreshState() {
     }
   } catch (e) {
     console.error(e);
-    $("#updated").textContent = GH.on ? e.message : "Server not reachable";
-    if (GH.on) toast(e.message);
+    const u = $("#updated");
+    u.classList.remove("busy");
+    u.textContent = GH.on ? "Could not update" : "Server not reachable";
+    u.title = e.message;
+    toastOnce(e.message);
+    if (!S.state) {
+      $("#main").innerHTML = `<div class="empty"><div class="ico">${ICON.search}</div><h2>Could not load your cars</h2><p>${esc(e.message)}</p>${GH.on ? '<button class="btn btn-secondary" id="err-settings">Open settings</button>' : ""}</div>`;
+      $("#car-list").innerHTML = "";
+      const b = $("#err-settings");
+      if (b) b.onclick = openSettings;
+    }
   }
   schedulePoll();
 }
 
-refreshState();
+presetsReady.finally(refreshState);
 setInterval(() => S.state && renderTop(), 30000);
+let resizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (S.tab === "history" && car()) renderTab(); }, 200);
+});
