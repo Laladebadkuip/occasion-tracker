@@ -10,23 +10,40 @@
         "NL",
         "BE",
         "DE",
-        "GB",
+        "LU",
+        "FR",
+        "AT",
+        "CH",
+        "IT",
         "ES",
-        "LU"
+        "GB"
       ],
       "sources": [
         "autoscout24",
-        "autouncle",
-        "classictrader",
-        "collectingcars",
-        "gaspedaal",
+        "autotrack",
         "kleinanzeigen",
         "marktplaats",
+        "mobilede",
+        "twodehands",
+        "autouncle",
+        "gaspedaal",
+        "carandclassic",
+        "classicdriver",
+        "classictrader",
+        "collectingcars",
         "pistonheads",
-        "seloc",
-        "twodehands"
+        "seloc"
       ],
-      "filters": {}
+      "filters": {
+        "year_from": null,
+        "year_to": null,
+        "price_from": null,
+        "price_to": 40000,
+        "km_to": null,
+        "keyword": "",
+        "fuel": [],
+        "gear": []
+      }
     }
   ]
 }
