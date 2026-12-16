@@ -61,7 +61,12 @@ def sync_cars(con, cfg):
             changed.append(cid)
             continue
         if any((old.get(k) or "") != (v[k] or "") for k in SEARCH_KEYS):
-            con.execute("UPDATE listings SET active=0 WHERE car_id=?", (cid,))
+            # Adding a site must not mark existing ads sold if a different site is blocked.
+            only_added = (all(old.get(k) == v[k] for k in SEARCH_KEYS if k != "sources")
+                          and old.get("sources") and
+                          set(json.loads(old["sources"]) or []) <= set(json.loads(v["sources"])))
+            if not only_added:
+                con.execute("UPDATE listings SET active=0 WHERE car_id=?", (cid,))
             con.execute("UPDATE cars SET last_full=NULL WHERE id=?", (cid,))
             changed.append(cid)
         con.execute("UPDATE cars SET make=?,model=?,label=?,countries=?,filters=?,sources=? WHERE id=?",
