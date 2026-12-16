@@ -1,0 +1,166 @@
+"""Shared helpers and the contract every listing source must follow.
+
+A source module lives in sources/<key>.py and defines:
+
+    KEY       = "marktplaats"                 # unique id, lowercase
+    NAME      = "Marktplaats"                 # display name
+    COUNTRIES = ["NL"]                        # ISO 3166-1 alpha-2 codes it covers ("GB" for the UK)
+    KIND      = "marketplace" | "classic" | "dealer" | "aggregator"
+    NOTES     = "one line on reliability / limits"
+
+    def search(car: dict, countries: list[str], max_pages: int) -> SearchResult
+
+`car` looks like:
+    {"make": "Lotus", "model": "Elise", "filters": {
+        "year_from": 2001, "year_to": None, "price_from": None, "price_to": 50000,
+        "km_to": None, "fuel": ["B"], "gear": ["M"], "keyword": "S2"}}
+  Every filter is optional. Fuel codes: B petrol, D diesel, E electric, 2 hybrid-petrol,
+  3 hybrid-diesel, L LPG. Gear codes: A automatic, M manual, S semi-automatic.
+  Apply filters server-side in the site's URL where possible; anything the site cannot
+  filter is applied afterwards by the app (see apply_filters), so it is fine to skip.
+`countries` is the subset of COUNTRIES the user switched on (never empty).
+`max_pages` bounds how many result pages to request (1 on quick refreshes).
+
+search() must return SearchResult(listings, total, complete) where each listing is
+a dict made with make_listing(). Raise FetchError with a short, human message
+(it is shown in the UI) when the site blocks us or the layout changed.
+Never invent data: if a field is unknown leave it None/"".
+"""
+import re
+import time
+from dataclasses import dataclass, field
+
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+HEADERS = {
+    "User-Agent": UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-GB,en;q=0.9,nl;q=0.8,de;q=0.7,fr;q=0.6",
+}
+
+try:  # curl_cffi mimics a real Chrome TLS handshake; many bot filters accept it where urllib is blocked
+    from curl_cffi import requests as _cffi  # type: ignore
+    _session = _cffi.Session(impersonate="chrome")
+except Exception:  # pragma: no cover
+    _session = None
+
+
+class FetchError(Exception):
+    pass
+
+
+@dataclass
+class SearchResult:
+    listings: list = field(default_factory=list)
+    total: int | None = None
+    complete: bool = False   # True only if every matching listing on the site was returned
+
+
+def http_get(url, headers=None, json_body=None, method="GET", timeout=30, source="the site"):
+    """GET/POST a URL and return the response text. Raises FetchError on blocks/errors."""
+    h = dict(HEADERS)
+    h.update(headers or {})
+    if _session is not None:
+        try:
+            if method == "POST":
+                r = _session.post(url, headers=h, json=json_body, timeout=timeout)
+            else:
+                r = _session.get(url, headers=h, timeout=timeout)
+        except Exception as e:
+            raise FetchError(f"Could not reach {source} ({e.__class__.__name__})")
+        status, text = r.status_code, r.text
+    else:
+        import json as _json
+        import urllib.error
+        import urllib.request
+        data = _json.dumps(json_body).encode() if json_body is not None else None
+        if data is not None:
+            h["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, headers=h, data=data, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                status, text = resp.status, resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            status, text = e.code, ""
+        except Exception as e:
+            raise FetchError(f"Could not reach {source} ({e})")
+    if status in (401, 403, 429, 503):
+        raise FetchError(f"{source} blocked the request (HTTP {status}). Try a slower refresh interval.")
+    if status >= 400:
+        raise FetchError(f"{source} returned HTTP {status}")
+    return text
+
+
+def polite_sleep(seconds=1.5):
+    time.sleep(seconds)
+
+
+def digits(value):
+    """'€ 12.950,-' -> 12950 ; 54000 -> 54000 ; None -> None"""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    s = str(value)
+    s = re.split(r"[.,]\d{1,2}(?!\d)\s*$", s)[0] if re.search(r"[.,]\d{1,2}\s*$", s) and not re.search(r"[.,]\d{3}\s*$", s) else s
+    d = re.sub(r"[^0-9]", "", s)
+    return int(d) if d else None
+
+
+def year_of(value):
+    m = re.search(r"(19|20)\d{2}", str(value or ""))
+    return int(m.group(0)) if m else None
+
+
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", (text or "").strip().lower()).strip("-")
+
+
+def make_listing(source, id, url, title, price, *, version="", mileage=None, year=None, fuel="", gear="",
+                 power="", image=None, country="", city="", seller="", currency="EUR"):
+    """Normalised listing. `price` is an int in `currency` (the app converts GBP/CHF to EUR for display)."""
+    return {
+        "id": f"{source}:{id}", "source": source, "url": url, "title": (title or "Listing").strip(),
+        "version": (version or "").strip(), "price": price, "currency": currency, "mileage": mileage, "year": year,
+        "fuel": fuel or "", "gear": gear or "", "power": power or "", "image": image, "country": (country or "").upper(),
+        "city": city or "", "seller": seller or "",
+    }
+
+
+def matches_text(car, *texts):
+    """True if make (and model, when set) appear in the given text. Use for sites without make/model filters."""
+    blob = " ".join(t for t in texts if t).lower()
+    norm = lambda s: re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+    blob = norm(blob)
+    for part in (car.get("make"), car.get("model")):
+        if part and norm(part) not in blob:
+            return False
+    return True
+
+
+_FUEL_WORDS = {"B": ("petrol", "gasoline", "benzin", "benzine", "essence", "super"), "D": ("diesel",),
+               "E": ("electric", "elektr", "électrique"), "L": ("lpg",), "2": ("hybrid",), "3": ("hybrid",)}
+_GEAR_WORDS = {"A": ("auto",), "M": ("manu", "handgeschakeld", "schalt", "manuelle"), "S": ("semi", "sequen")}
+
+
+def apply_filters(car, listings):
+    """Client-side filter pass, used for every source. Unknown values are kept (never hidden)."""
+    f = car.get("filters") or {}
+    out = []
+    for l in listings:
+        if f.get("year_from") and l["year"] and l["year"] < f["year_from"]: continue
+        if f.get("year_to") and l["year"] and l["year"] > f["year_to"]: continue
+        if f.get("price_from") and l["price"] and l["price"] < f["price_from"]: continue
+        if f.get("price_to") and l["price"] and l["price"] > f["price_to"]: continue
+        if f.get("km_to") and l["mileage"] and l["mileage"] > f["km_to"]: continue
+        if f.get("fuel") and l["fuel"]:
+            words = [w for c in f["fuel"] for w in _FUEL_WORDS.get(c, ())]
+            if words and not any(w in l["fuel"].lower() for w in words): continue
+        if f.get("gear") and l["gear"]:
+            words = [w for c in f["gear"] for w in _GEAR_WORDS.get(c, ())]
+            if words and not any(w in l["gear"].lower() for w in words): continue
+        if f.get("keyword") and f["keyword"].lower() not in f"{l['title']} {l['version']}".lower(): continue
+        out.append(l)
+    return out

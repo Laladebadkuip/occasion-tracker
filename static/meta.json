@@ -1,0 +1,218 @@
+{
+ "countries": {
+  "NL": "Netherlands",
+  "BE": "Belgium",
+  "DE": "Germany",
+  "LU": "Luxembourg",
+  "FR": "France",
+  "AT": "Austria",
+  "CH": "Switzerland",
+  "IT": "Italy",
+  "ES": "Spain",
+  "GB": "United Kingdom"
+ },
+ "sources": [
+  {
+   "key": "autoscout24",
+   "name": "AutoScout24",
+   "countries": [
+    "NL",
+    "BE",
+    "DE",
+    "LU",
+    "FR",
+    "AT",
+    "IT",
+    "ES"
+   ],
+   "kind": "marketplace",
+   "notes": "Largest European marketplace. Reads the JSON embedded in search pages; max ~400 results per search."
+  },
+  {
+   "key": "autotrack",
+   "name": "AutoTrack",
+   "countries": [
+    "NL"
+   ],
+   "kind": "marketplace",
+   "notes": "Large Dutch marketplace (mostly dealers). Reads embedded JSON; 30 results per page, newest first."
+  },
+  {
+   "key": "autouncle",
+   "name": "AutoUncle",
+   "countries": [
+    "GB",
+    "FR",
+    "NL",
+    "DE",
+    "CH"
+   ],
+   "kind": "aggregator",
+   "notes": "Price-comparison aggregator (one site per country). Best for GB dealer stock and French ads (La Centrale/leboncoin). Overlaps with AutoScout24/Marktplaats in NL/DE. Links go via AutoUncle. 25 per page; filters are applied by the tracker, not the site. UK mileage converted from miles."
+  },
+  {
+   "key": "carandclassic",
+   "name": "Car & Classic",
+   "countries": [
+    "NL",
+    "BE",
+    "DE",
+    "LU",
+    "FR",
+    "AT",
+    "CH",
+    "IT",
+    "ES",
+    "GB"
+   ],
+   "kind": "classic",
+   "notes": "UK-centred classic marketplace with many EU adverts. Keyword list pages (site default order, not newest-first); prices in the advert's own currency; POA adverts skipped; auctions show the current bid."
+  },
+  {
+   "key": "classicdriver",
+   "name": "Classic Driver",
+   "countries": [
+    "NL",
+    "BE",
+    "DE",
+    "LU",
+    "FR",
+    "AT",
+    "CH",
+    "IT",
+    "ES",
+    "GB"
+   ],
+   "kind": "classic",
+   "notes": "Premium dealer marketplace across Europe, via Classic Driver's public JSON API. Prices in the dealer's currency; 'price on request' cars are skipped. Newest first."
+  },
+  {
+   "key": "classictrader",
+   "name": "Classic Trader",
+   "countries": [
+    "NL",
+    "BE",
+    "DE",
+    "LU",
+    "FR",
+    "AT",
+    "CH",
+    "IT",
+    "ES",
+    "GB"
+   ],
+   "kind": "classic",
+   "notes": "Europe-wide classic marketplace (dealers, private, auction houses). Prices shown in EUR as converted by the site; auctions use the estimate. 'Price on request' cars are skipped. Country filtered on the card flag."
+  },
+  {
+   "key": "collectingcars",
+   "name": "Collecting Cars",
+   "countries": [
+    "GB",
+    "NL",
+    "BE",
+    "DE",
+    "LU",
+    "FR",
+    "AT",
+    "CH",
+    "IT",
+    "ES"
+   ],
+   "kind": "classic",
+   "notes": "Online auctions, live lots only (price = current bid, in the lot's currency; 0 bids = no price). Mostly UK lots (right-hand drive), some EU; filtered on lot location. Cloudflare may block."
+  },
+  {
+   "key": "gaspedaal",
+   "name": "Gaspedaal",
+   "countries": [
+    "NL"
+   ],
+   "kind": "aggregator",
+   "notes": "Dutch aggregator (AutoTrack, Marktplaats, dealer sites...). Reads embedded JSON; links go to the original portal where known. 100 results per page."
+  },
+  {
+   "key": "kleinanzeigen",
+   "name": "Kleinanzeigen.de",
+   "countries": [
+    "DE"
+   ],
+   "kind": "marketplace",
+   "notes": "German classifieds (lots of private sellers). Free-text search in the cars category, newest first; 25 results per page. Detail fields (fuel, gearbox) are not on the result cards."
+  },
+  {
+   "key": "marktplaats",
+   "name": "Marktplaats",
+   "countries": [
+    "NL"
+   ],
+   "kind": "marketplace",
+   "notes": "Largest Dutch classifieds site (private sellers and dealers). Uses the site's JSON search API, newest first, 100 per page. Classic cars filed under 'Oldtimers' are not included."
+  },
+  {
+   "key": "mobilede",
+   "name": "mobile.de",
+   "countries": [
+    "DE",
+    "AT",
+    "NL",
+    "BE",
+    "LU",
+    "FR",
+    "IT",
+    "ES",
+    "CH"
+   ],
+   "kind": "marketplace",
+   "notes": "Germany's biggest marketplace, also lists dealers from other EU countries. Akamai bot protection: works only at low volume from a home IP (needs curl_cffi); expect occasional blocks."
+  },
+  {
+   "key": "pistonheads",
+   "name": "PistonHeads",
+   "countries": [
+    "GB"
+   ],
+   "kind": "classic",
+   "notes": "UK enthusiast classifieds, many Elises (all right-hand drive). Reads the server-rendered pages (~16 newest adverts per model page, the rest needs their private GraphQL API). Prices in GBP, miles converted to km."
+  },
+  {
+   "key": "seloc",
+   "name": "SELOC Classifieds",
+   "countries": [
+    "GB"
+   ],
+   "kind": "classic",
+   "notes": "UK Lotus owners' club classifieds (Cars section, mostly private Elise/Exige). Prices in GBP; year and mileage only when the seller puts them in the title (miles converted to km)."
+  },
+  {
+   "key": "twodehands",
+   "name": "2dehands",
+   "countries": [
+    "BE"
+   ],
+   "kind": "marketplace",
+   "notes": "Largest Belgian classifieds site (also covers 2ememain.be). Uses the site's JSON search API, newest first, 100 per page, Dutch and French ads."
+  }
+ ],
+ "fuels": {
+  "B": "Petrol",
+  "D": "Diesel",
+  "E": "Electric",
+  "2": "Hybrid (petrol)",
+  "3": "Hybrid (diesel)",
+  "L": "LPG"
+ },
+ "gears": {
+  "A": "Automatic",
+  "M": "Manual",
+  "S": "Semi-automatic"
+ },
+ "rates": {
+  "EUR": 1.0,
+  "GBP": 1.17,
+  "CHF": 1.06,
+  "USD": 0.92,
+  "SEK": 0.087,
+  "DKK": 0.134
+ }
+}

@@ -1,0 +1,447 @@
+"""Occasion Tracker: a private dashboard for used car listings.
+
+Run:  python3 server.py      then open http://localhost:8642
+"""
+import json
+import os
+import sqlite3
+import statistics
+import sys
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from urllib.parse import urlsplit, parse_qs
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import sources  # noqa: E402
+from sources.base import FetchError  # noqa: E402
+
+DB_PATH = os.environ.get("OT_DB", os.path.join(HERE, "tracker.db"))
+PORT = int(os.environ.get("OT_PORT", "8642"))
+INTERVALS = {"minute": 60, "hour": 3600, "day": 86400, "manual": None}
+FULL_SCAN_EVERY = 3600       # deep scan (all pages) at most hourly, even on the 1-minute setting
+QUICK_PAGES = 1              # frequent refreshes only check the newest page per source
+FULL_PAGES = 20
+STALE_AFTER = 2 * 86400      # if a scan was capped, mark a listing sold once unseen this long
+DEFAULT_COUNTRIES = ["NL", "BE", "DE"]
+
+# Approximate fixed exchange rates to EUR, only used for stats and the "≈ €" hint on cards.
+TO_EUR = {"EUR": 1.0, "GBP": 1.17, "CHF": 1.06, "USD": 0.92, "SEK": 0.087, "DKK": 0.134}
+
+FUELS = {"B": "Petrol", "D": "Diesel", "E": "Electric", "2": "Hybrid (petrol)", "3": "Hybrid (diesel)", "L": "LPG"}
+GEARS = {"A": "Automatic", "M": "Manual", "S": "Semi-automatic"}
+
+_running = threading.Event()
+_run_lock = threading.Lock()
+
+
+def to_eur(price, currency):
+    if price is None:
+        return None
+    return round(price * TO_EUR.get((currency or "EUR").upper(), 1.0))
+
+
+def db():
+    con = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def _add_column(con, table, col, decl):
+    cols = [r["name"] for r in con.execute(f"PRAGMA table_info({table})")]
+    if col not in cols:
+        con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+
+
+def init_db():
+    con = db()
+    con.executescript("""
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS cars (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        make TEXT NOT NULL, model TEXT, label TEXT,
+        countries TEXT, filters TEXT, custom_url TEXT,
+        created REAL, last_run REAL, last_full REAL, last_error TEXT, total_results INTEGER);
+    CREATE TABLE IF NOT EXISTS car_sources (
+        car_id INTEGER, source TEXT, last_run REAL, last_error TEXT, count INTEGER, total INTEGER,
+        PRIMARY KEY (car_id, source));
+    CREATE TABLE IF NOT EXISTS listings (
+        car_id INTEGER, id TEXT, url TEXT, title TEXT, version TEXT,
+        price INTEGER, first_price INTEGER, mileage INTEGER, year INTEGER,
+        fuel TEXT, gear TEXT, power TEXT, image TEXT, country TEXT, city TEXT, seller TEXT,
+        first_seen REAL, last_seen REAL, active INTEGER DEFAULT 1,
+        PRIMARY KEY (car_id, id));
+    CREATE TABLE IF NOT EXISTS prices (car_id INTEGER, listing_id TEXT, ts REAL, price INTEGER);
+    CREATE TABLE IF NOT EXISTS snapshots (
+        car_id INTEGER, ts REAL, count INTEGER, avg INTEGER, median INTEGER, min INTEGER, max INTEGER);
+    CREATE INDEX IF NOT EXISTS ix_prices ON prices(car_id, listing_id, ts);
+    CREATE INDEX IF NOT EXISTS ix_snap ON snapshots(car_id, ts);
+    """)
+    _add_column(con, "cars", "sources", "TEXT")
+    _add_column(con, "listings", "source", "TEXT")
+    _add_column(con, "listings", "currency", "TEXT DEFAULT 'EUR'")
+    _add_column(con, "listings", "price_eur", "INTEGER")
+    con.commit()
+    con.close()
+
+
+def get_setting(con, key, default=None):
+    row = con.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(con, key, value):
+    con.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, str(value)))
+    con.commit()
+
+
+def car_dict(row):
+    d = dict(row)
+    d["countries"] = json.loads(d["countries"] or "[]") or list(DEFAULT_COUNTRIES)
+    d["filters"] = json.loads(d["filters"] or "{}")
+    srcs = json.loads(d.get("sources") or "null")
+    d["sources"] = [s for s in srcs if s in sources.SOURCES] if srcs is not None else list(sources.SOURCES)
+    d["name"] = d["label"] or " ".join(x for x in [d["make"], d["model"]] if x)
+    return d
+
+
+# ---------------------------------------------------------------- scraping
+
+def active_sources(car):
+    """[(module, countries)] for each enabled source covering at least one enabled country."""
+    out = []
+    for key in car["sources"]:
+        mod = sources.SOURCES.get(key)
+        if not mod:
+            continue
+        cs = [c for c in car["countries"] if c in mod.COUNTRIES]
+        if cs:
+            out.append((mod, cs))
+    return out
+
+
+def _run_source(mod, car, countries, full):
+    try:
+        res = mod.search(car, countries, FULL_PAGES if full else QUICK_PAGES)
+        items = sources.apply_filters(car, [l for l in res.listings if l.get("price")])
+        return mod.KEY, items, res.total, bool(res.complete), None
+    except FetchError as e:
+        return mod.KEY, None, None, False, str(e)
+    except Exception as e:
+        traceback.print_exc()
+        return mod.KEY, None, None, False, f"Unexpected error: {e.__class__.__name__}: {e}"
+
+
+def _store(con, cid, src, items, now):
+    for it in items:
+        cur = (it.get("currency") or "EUR").upper()
+        eur = to_eur(it["price"], cur)
+        row = con.execute("SELECT price FROM listings WHERE car_id=? AND id=?", (cid, it["id"])).fetchone()
+        if row is None:
+            con.execute("""INSERT INTO listings(car_id,id,url,title,version,price,first_price,mileage,year,fuel,gear,
+                           power,image,country,city,seller,first_seen,last_seen,active,source,currency,price_eur)
+                           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)""",
+                        (cid, it["id"], it["url"], it["title"], it["version"], it["price"], it["price"], it["mileage"],
+                         it["year"], it["fuel"], it["gear"], it["power"], it["image"], it["country"], it["city"],
+                         it["seller"], now, now, src, cur, eur))
+            con.execute("INSERT INTO prices VALUES(?,?,?,?)", (cid, it["id"], now, it["price"]))
+        else:
+            if row["price"] != it["price"]:
+                con.execute("INSERT INTO prices VALUES(?,?,?,?)", (cid, it["id"], now, it["price"]))
+            con.execute("""UPDATE listings SET url=?,title=?,version=?,price=?,mileage=?,year=?,fuel=?,gear=?,power=?,
+                           image=COALESCE(?,image),country=?,city=?,seller=?,last_seen=?,active=1,source=?,currency=?,
+                           price_eur=? WHERE car_id=? AND id=?""",
+                        (it["url"], it["title"], it["version"], it["price"], it["mileage"], it["year"], it["fuel"],
+                         it["gear"], it["power"], it["image"], it["country"], it["city"], it["seller"], now, src, cur,
+                         eur, cid, it["id"]))
+
+
+def refresh_car(con, car, full):
+    cid = car["id"]
+    jobs = active_sources(car)
+    now = time.time()
+    results = []
+    if jobs:
+        with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as ex:
+            results = list(ex.map(lambda j: _run_source(j[0], car, j[1], full), jobs))
+    for key, items, total, complete, err in results:
+        if err:
+            con.execute("""INSERT INTO car_sources(car_id,source,last_run,last_error) VALUES(?,?,?,?)
+                           ON CONFLICT(car_id,source) DO UPDATE SET last_run=excluded.last_run,
+                           last_error=excluded.last_error""", (cid, key, now, err))
+            continue
+        _store(con, cid, key, items, now)
+        if full:  # only sources whose scan succeeded may retire listings
+            cutoff = now if complete else now - STALE_AFTER
+            con.execute("UPDATE listings SET active=0 WHERE car_id=? AND source=? AND last_seen<?", (cid, key, cutoff))
+        cnt = con.execute("SELECT COUNT(*) FROM listings WHERE car_id=? AND source=? AND active=1",
+                          (cid, key)).fetchone()[0]
+        con.execute("""INSERT INTO car_sources(car_id,source,last_run,last_error,count,total) VALUES(?,?,?,NULL,?,?)
+                       ON CONFLICT(car_id,source) DO UPDATE SET last_run=excluded.last_run, last_error=NULL,
+                       count=excluded.count, total=excluded.total""", (cid, key, now, cnt, total))
+    if full:
+        prices = [r[0] for r in con.execute(
+            "SELECT price_eur FROM listings WHERE car_id=? AND active=1 AND price_eur>0", (cid,))]
+        if prices:
+            con.execute("INSERT INTO snapshots VALUES(?,?,?,?,?,?,?)",
+                        (cid, now, len(prices), round(statistics.mean(prices)), round(statistics.median(prices)),
+                         min(prices), max(prices)))
+        con.execute("UPDATE cars SET last_full=? WHERE id=?", (now, cid))
+    con.execute("UPDATE cars SET last_run=? WHERE id=?", (now, cid))
+    con.commit()
+
+
+def refresh_all(car_id=None, force_full=False):
+    with _run_lock:   # queue behind any refresh already in progress
+        _running.set()
+        try:
+            con = db()
+            rows = con.execute("SELECT * FROM cars" + (" WHERE id=?" if car_id else ""),
+                               (car_id,) if car_id else ()).fetchall()
+            for row in rows:
+                car = car_dict(row)
+                full = force_full or not car["last_full"] or time.time() - car["last_full"] >= FULL_SCAN_EVERY
+                refresh_car(con, car, full)
+            if not car_id:
+                set_setting(con, "last_refresh", time.time())
+            con.close()
+        except Exception:
+            traceback.print_exc()
+        finally:
+            _running.clear()
+
+
+def refresh_async(car_id=None, full=False):
+    threading.Thread(target=refresh_all, args=(car_id, full), daemon=True).start()
+
+
+def scheduler():
+    while True:
+        time.sleep(5)
+        try:
+            con = db()
+            interval = INTERVALS.get(get_setting(con, "interval", "hour"))
+            last = float(get_setting(con, "last_refresh", 0) or 0)
+            con.close()
+            if interval and time.time() - last >= interval and not _running.is_set():
+                refresh_all()
+        except Exception:
+            traceback.print_exc()
+
+
+# ---------------------------------------------------------------- API
+
+def car_payload(con, row):
+    c = car_dict(row)
+    prices = sorted(r[0] for r in con.execute(
+        "SELECT price_eur FROM listings WHERE car_id=? AND active=1 AND price_eur>0", (c["id"],)))
+    c["active"] = len(prices)
+    c["median_price"] = round(statistics.median(prices)) if prices else None
+    c["min_price"] = prices[0] if prices else None
+    status = []
+    rows = {r["source"]: dict(r) for r in con.execute("SELECT * FROM car_sources WHERE car_id=?", (c["id"],))}
+    covered = {m.KEY for m, _ in active_sources(c)}
+    for key in c["sources"]:
+        mod = sources.SOURCES[key]
+        r = rows.get(key, {})
+        status.append({"key": key, "name": mod.NAME, "covered": key in covered, "last_run": r.get("last_run"),
+                       "error": r.get("last_error"), "count": r.get("count")})
+    c["source_status"] = status
+    c["has_error"] = any(s["error"] and s["covered"] for s in status)
+    c.pop("custom_url", None)
+    return c
+
+
+def api_state(con):
+    return {
+        "interval": get_setting(con, "interval", "hour"),
+        "last_refresh": float(get_setting(con, "last_refresh", 0) or 0) or None,
+        "refreshing": _running.is_set(),
+        "cars": [car_payload(con, r) for r in con.execute("SELECT * FROM cars ORDER BY created")],
+        "countries": sources.COUNTRY_NAMES,
+        "sources": sources.describe(),
+        "fuels": FUELS,
+        "gears": GEARS,
+        "rates": TO_EUR,
+    }
+
+
+def clean_car(body):
+    make = (body.get("make") or "").strip()
+    if not make:
+        raise ValueError("Make is required")
+    countries = [c for c in body.get("countries") or [] if c in sources.COUNTRY_NAMES] or list(DEFAULT_COUNTRIES)
+    srcs = body.get("sources")
+    srcs = [s for s in srcs if s in sources.SOURCES] if srcs is not None else list(sources.SOURCES)
+    if not srcs:
+        raise ValueError("Pick at least one site")
+    f = body.get("filters") or {}
+    filters = {}
+    for k in ("year_from", "year_to", "price_from", "price_to", "km_to"):
+        v = f.get(k)
+        if v not in (None, ""):
+            filters[k] = int(v)
+    fuel = [x for x in f.get("fuel") or [] if x in FUELS]
+    gear = [x for x in f.get("gear") or [] if x in GEARS]
+    if fuel:
+        filters["fuel"] = fuel
+    if gear:
+        filters["gear"] = gear
+    if (f.get("keyword") or "").strip():
+        filters["keyword"] = f["keyword"].strip()
+    return {"make": make, "model": (body.get("model") or "").strip(), "label": (body.get("label") or "").strip(),
+            "countries": json.dumps(countries), "filters": json.dumps(filters), "sources": json.dumps(srcs)}
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=os.path.join(HERE, "static"), **kw)
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def end_headers(self):
+        if not self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def send_json(self, data, status=200):
+        body = json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def route(self, method):
+        u = urlsplit(self.path)
+        parts = [p for p in u.path.split("/") if p]
+        if not parts or parts[0] != "api":
+            return False
+        con = db()
+        try:
+            self.handle_api(method, parts[1:], parse_qs(u.query), con)
+        except ValueError as e:
+            self.send_json({"error": str(e)}, 400)
+        except Exception as e:
+            traceback.print_exc()
+            self.send_json({"error": str(e)}, 500)
+        finally:
+            con.close()
+        return True
+
+    def handle_api(self, method, p, q, con):
+        if p == ["state"] and method == "GET":
+            return self.send_json(api_state(con))
+        if p == ["sources"] and method == "GET":
+            return self.send_json({"sources": sources.describe(), "countries": sources.COUNTRY_NAMES})
+        if p == ["settings"] and method == "PUT":
+            b = self.body()
+            if b.get("interval") in INTERVALS:
+                set_setting(con, "interval", b["interval"])
+            return self.send_json(api_state(con))
+        if p == ["refresh"] and method == "POST":
+            b = self.body()
+            refresh_async(b.get("car_id"), bool(b.get("full")))
+            return self.send_json({"ok": True})
+        if p == ["cars"] and method == "POST":
+            v = clean_car(self.body())
+            cur = con.execute("""INSERT INTO cars(make,model,label,countries,filters,sources,created)
+                                 VALUES(?,?,?,?,?,?,?)""",
+                              (v["make"], v["model"], v["label"], v["countries"], v["filters"], v["sources"], time.time()))
+            con.commit()
+            refresh_async(cur.lastrowid, True)
+            return self.send_json({"id": cur.lastrowid})
+        if len(p) >= 2 and p[0] == "cars":
+            cid = int(p[1])
+            old = con.execute("SELECT * FROM cars WHERE id=?", (cid,)).fetchone()
+            if not old:
+                return self.send_json({"error": "Car not found"}, 404)
+            if len(p) == 2 and method == "GET":
+                return self.send_json(car_payload(con, old))
+            if len(p) == 2 and method == "PUT":
+                v = clean_car(self.body())
+                con.execute("UPDATE cars SET make=?,model=?,label=?,countries=?,filters=?,sources=? WHERE id=?",
+                            (v["make"], v["model"], v["label"], v["countries"], v["filters"], v["sources"], cid))
+                changed = (old["make"], old["model"] or "", old["countries"], old["filters"], old["sources"]) != \
+                    (v["make"], v["model"], v["countries"], v["filters"], v["sources"])
+                if changed:  # re-check everything against the new search
+                    con.execute("UPDATE listings SET active=0 WHERE car_id=?", (cid,))
+                    con.execute("DELETE FROM car_sources WHERE car_id=?", (cid,))
+                    con.execute("UPDATE cars SET last_full=NULL WHERE id=?", (cid,))
+                con.commit()
+                if changed:
+                    refresh_async(cid, True)
+                return self.send_json({"ok": True, "refreshing": changed})
+            if len(p) == 2 and method == "DELETE":
+                for t in ("cars WHERE id", "listings WHERE car_id", "prices WHERE car_id",
+                          "snapshots WHERE car_id", "car_sources WHERE car_id"):
+                    con.execute(f"DELETE FROM {t}=?", (cid,))
+                con.commit()
+                return self.send_json({"ok": True})
+            if p[2:] == ["listings"]:
+                show = (q.get("show") or ["active"])[0]
+                sql = "SELECT * FROM listings WHERE car_id=?" + (" AND active=1" if show == "active" else "")
+                rows = [dict(r) for r in con.execute(sql + " ORDER BY first_seen DESC", (cid,))]
+                names = {k: m.NAME for k, m in sources.SOURCES.items()}
+                for r in rows:
+                    r["source_name"] = names.get(r["source"], r["source"] or "")
+                    r["first_price_eur"] = to_eur(r["first_price"], r["currency"])
+                return self.send_json({"listings": rows})
+            if p[2:] == ["history"]:
+                snaps = [dict(r) for r in con.execute(
+                    "SELECT ts,count,avg,median,min,max FROM snapshots WHERE car_id=? ORDER BY ts", (cid,))]
+                return self.send_json({"snapshots": snaps})
+            if len(p) == 5 and p[2] == "listings" and p[4] == "history":
+                lid = p[3]
+                from urllib.parse import unquote
+                lid = unquote(lid)
+                rows = [dict(r) for r in con.execute(
+                    "SELECT ts,price FROM prices WHERE car_id=? AND listing_id=? ORDER BY ts", (cid, lid))]
+                return self.send_json({"prices": rows})
+        self.send_json({"error": "Not found"}, 404)
+
+    def do_GET(self):
+        if not self.route("GET"):
+            super().do_GET()
+
+    def do_POST(self):
+        self.route("POST")
+
+    def do_PUT(self):
+        self.route("PUT")
+
+    def do_DELETE(self):
+        self.route("DELETE")
+
+
+def make_server(port=PORT):
+    init_db()
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
+def main():
+    srv = make_server()
+    from sources import base
+    if base._session is None:
+        print("Tip: run `pip install curl_cffi` so sites are less likely to block requests.")
+    print("Sources:", ", ".join(m.NAME for m in sources.SOURCES.values()))
+    threading.Thread(target=scheduler, daemon=True).start()
+    print(f"Occasion Tracker running at http://localhost:{PORT}  (Ctrl+C to stop)")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,57 @@
+# Extra sources for Lotus Elise hunting (NL, BE, DE, UK)
+
+Research date: December 2026. These sources are not on the list already covered by other modules
+(AutoScout24, Marktplaats, 2dehands, Mobile.de, Gaspedaal, AutoTrack, Classic Trader, Car & Classic,
+Classic Driver, PistonHeads, Collecting Cars).
+
+## Main findings
+
+- **There is no "Lotus Approved" used-car portal in Europe.** lotuscars.com has a page that explains
+  approved used cars, and an "available cars" locator that lists only new stock (Emira, Eletre,
+  Emeya, Evija). In the UK, "Lotus approved used" cars show up on AA Cars and AutoTrader UK. That
+  stock is only current models: the AA page had 6 cars and no Elise. An official source would
+  find almost no Elises, so it was not built.
+- **Dutch and Belgian Lotus dealers advertise on the big portals.** The Dutch network is Lotus
+  Houten, where Van der Kooi Sportscars stays as the service partner and sells used Lotus cars, plus
+  Lotus Amstelveen and Lotus Veghel, both run by Hedin Automotive. Van der Kooi Sportscars and Lotus
+  Knokke (BE) both list their used stock on AutoScout24, so a module for each dealer site would
+  mostly duplicate AutoScout24, Gaspedaal and Marktplaats.
+- **UK specialists (Bell & Colvill, Paul Matty, and others) advertise on AutoTrader UK,
+  PistonHeads and Car & Classic.** The biggest remaining gap in the UK is AutoTrader UK, plus the
+  private club market (SELOC).
+- **Privately sold Elises are the real gap:** Kleinanzeigen.de in DE, SELOC in the UK, and
+  leboncoin in FR. In France, leboncoin and La Centrale cannot be scraped directly, but AutoUncle
+  France aggregates their ads.
+
+## Ranked table
+
+Rank = value for an Elise hunter × feasibility. "Elise stock" counts are what was visible during
+research (dates vary, Oct to Dec 2026).
+
+| # | Site | Country | Type | Approx Elise stock | Data access | Feasibility | Notes |
+|---|------|---------|------|--------------------|-------------|-------------|-------|
+| 1 | **Kleinanzeigen.de** (`kleinanzeigen`, implemented) | DE | Classifieds (many private sellers) | 23 Elise ads in the cars category | Server-rendered HTML, `article[data-adid]` cards; search form `/s-suchanfrage.html?keywords=…&categoryId=216&sortingField=SORTING_DATE` | High (no bot check seen) | Private Elises that never reach mobile.de. No make/model filter, so it uses free text plus `matches_text`. Fuel and gearbox are not on the cards. |
+| 2 | **AutoUncle** (`autouncle`, implemented) | GB, FR, NL, DE, CH | Aggregator | UK 66, NL 29 | schema.org JSON-LD `ItemList` on unfiltered make/model pages, `?page=N` | High (structure confirmed from a real saved page) | Adds UK dealer stock (Cazoo, formerly Motors.co.uk, and dealer sites) and French ads from La Centrale and leboncoin, which block scrapers directly. Overlaps with AutoScout24 and Marktplaats in NL/DE. Filtered pages drop the JSON-LD, so the tracker filters afterwards. |
+| 3 | **SELOC Classifieds** (`seloc`, implemented) | GB (some EU sellers) | Club classifieds | About 112 adverts across all sections, with a handful of Elise/Exige cars at any time | WordPress/ClassiPress HTML, Cars section `/ads/?seloc_category=cars`. The RSS feed has no prices and mixes in parts. | Medium (the theme's HTML could not be inspected, so the parser does not rely on class names) | The UK Elise owners' club, with many private S1/S2 cars. Titles often leave out "Lotus", which the module handles. |
+| 4 | AutoTrader UK | GB | Marketplace (all UK dealers, incl. Lotus retailers) | Largest UK Lotus stock. The Exige page alone showed 26 cars; no Elise count was visible. | Internal GraphQL gateway (`/at-gateway`); robots.txt disallows search pages | Low to medium (strong anti-bot, unofficial API, could not verify) | Most valuable source not built. Needs curl_cffi and a reverse-engineered GraphQL query. Part of its dealer stock also reaches AutoUncle UK. |
+| 5 | leboncoin.fr | FR | Classifieds | Unknown (blocked) | Next.js JSON, behind DataDome; robots.txt disallows | Very low | Partly reachable through AutoUncle France. |
+| 6 | La Centrale / L'argus occasion | FR | Marketplace | Several Elise ads seen in search results | La Centrale is behind DataDome. occasion.largus.fr is HTML (not checked). | Low (La Centrale), medium (L'argus) | Mostly reachable through AutoUncle France. |
+| 7 | Autowereld.nl | NL | Aggregator / dealer portal | Unknown (fetch refused) | Has an **RSS feed for each make/model**: `https://www.autowereld.nl/rss/lotus/elise/` | Medium (the site refused our fetcher) | Mostly NL dealer stock that is already on Gaspedaal and AutoScout24. The RSS feed would make it cheap to add later. |
+| 8 | viaBOVAG.nl | NL | BOVAG dealer portal | A few Elise ads seen | HTML (not checked) | Medium | Same stock as Gaspedaal and AutoScout24. Low added value. |
+| 9 | Racecarsdirect.com | GB/EU | Race and track car classifieds | A few (Elise S1 race car, Elise 250 Cup R) | HTML | Medium | Niche: Elises for track or race use. |
+| 10 | Luxauto.lu, Moniteur Automobile / Autogids.be | LU, BE | Marketplaces | One or two Elises seen (e.g. a Belgian S3 Cup 250) | HTML (not checked) | Medium | Belgian dealers also list on AutoScout24 and 2dehands. Low added value. |
+| 11 | 12gebrauchtwagen.de, auto.de, AutoBild Gebrauchtwagen | DE | Aggregators | 35 (12gebrauchtwagen) | HTML | Medium | Mostly re-lists mobile.de and AutoScout24. |
+| 12 | AA Cars "Lotus approved used" / lotuscars.com available cars | GB / EU | Official or approved stock | 0 Elise (6 approved cars in total, all current models) | HTML / JavaScript app | n/a | Not worth building for Elise. |
+| 13 | Official dealers: Lotus Houten / Van der Kooi Sportscars, Lotus Amstelveen, Lotus Veghel (NL); Lotus Knokke (BE) | NL, BE | Dealer | Small, a few used Lotus | Their stock is on AutoScout24 | n/a | Already covered by AutoScout24, Gaspedaal and Marktplaats. |
+| 14 | LotusTalk classifieds, Club Lotus UK, Elise Community (DE), Lotus Club Nederland | various | Club forums | Few EU cars | Forum software, often behind a login | Low | No public classified listing was found for Lotus Club Nederland. LotusTalk is mostly US. |
+
+## Implemented modules
+
+- `sources/kleinanzeigen.py`: KIND `marketplace`, COUNTRIES `["DE"]`.
+- `sources/autouncle.py`: KIND `aggregator`, COUNTRIES `["GB", "FR", "NL", "DE", "CH"]`. Only country
+  sites whose URL paths were seen live are included. IT, ES and AT could be added once their
+  "used cars" path segment is confirmed.
+- `sources/seloc.py`: KIND `classic` (club classifieds), COUNTRIES `["GB"]`, prices in GBP (or EUR
+  when the seller writes €).
+
+Next candidates, if wanted: AutoTrader UK (high value, hard) and Autowereld RSS (easy, mostly duplicates).
