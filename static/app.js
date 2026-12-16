@@ -133,7 +133,7 @@ async function ghIsRefreshing() {
 async function ghMeta() {
   if (GH.meta) return GH.meta;
   try {
-    const r = await fetch("meta.json");
+    const r = await fetch("meta.json", { cache: "no-cache" });
     if (r.ok) GH.meta = await r.json();
   } catch (e) { /* optional */ }
   return GH.meta || {};
@@ -152,9 +152,23 @@ async function ghState() {
     return { ...base, active: 0, median_price: null, min_price: null, source_status: [], has_error: false, waiting: true, last_run: null };
   });
   const pick = (k) => st?.[k] && (Array.isArray(st[k]) ? st[k].length : Object.keys(st[k]).length) ? st[k] : meta[k] || (k === "sources" ? [] : {});
-  // older state.json files lack default_on: take it from meta.json
-  const metaSrc = new Map((meta.sources || []).map((m) => [m.key, m]));
-  const sources = pick("sources").map((x) => ("default_on" in x || !metaSrc.has(x.key) ? x : { ...x, default_on: metaSrc.get(x.key).default_on }));
+  // A deployment can add sites before the next collector export.
+  const catalog = new Map((meta.sources || []).map((site) => [site.key, site]));
+  for (const site of st?.sources || []) {
+    catalog.set(site.key, { ...catalog.get(site.key), ...site });
+  }
+  const sources = [...catalog.values()];
+  for (const car of cars) {
+    if (!Array.isArray(car.sources)) continue;
+    const results = new Map(car.source_status.map((row) => [row.key, row]));
+    car.source_status = car.sources.flatMap((key) => {
+      if (results.has(key)) return [results.get(key)];
+      const site = catalog.get(key);
+      if (!site) return [];
+      const covered = site.countries.some((country) => car.countries?.includes(country));
+      return [{ key, name: site.name, covered, state: covered ? null : "off", pending: true }];
+    });
+  }
   return {
     interval: GH.config.interval === "minute" ? "15min" : GH.config.interval || "hour",
     last_refresh: st?.last_refresh || st?.generated || null,
@@ -596,7 +610,7 @@ function renderSourceStatus(c) {
   const rows = (c.source_status || []).map((s) => ({ ...s, st: srcState(s) }));
   const checked = rows.filter((r) => r.st && r.st !== "off");
   const unavailable = checked.filter((r) => r.st === "blocked" || r.st === "broken").length;
-  const busy = S.state.refreshing || rows.some((r) => r.covered && r.st == null);
+  const busy = S.state.refreshing || rows.some((r) => !r.pending && r.covered && r.st == null);
   let dot, text;
   if (c.waiting || !checked.length) { dot = "wait"; text = "Waiting for the first scan"; }
   else {
@@ -736,7 +750,7 @@ function renderTab() {
     return;
   }
   if (!rows.length) {
-    const busy = S.state.refreshing || c.waiting || (c.source_status || []).some((s) => s.covered && srcState(s) == null);
+    const busy = S.state.refreshing || c.waiting || (c.source_status || []).some((s) => !s.pending && s.covered && srcState(s) == null);
     out.innerHTML = S.listings.length
       ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>No matches</h2><p>None of the ${nf.format(base.length)} listings match this selection.</p><button class="btn btn-secondary" id="qf-clear">Clear filters</button></div>`
       : busy
@@ -1108,7 +1122,7 @@ function openCarDialog(c) {
     g.innerHTML = `<div class="kind">${esc(KIND_LABEL[kind] || kind)}</div><div class="chips"></div>`;
     chipGroup(g.querySelector(".chips"), byKind[kind].map((s) => [
       s.key,
-      `${esc(s.name)}${s.default_on === false ? '<span class="hint">Often blocked</span>' : ""}`,
+      `${esc(s.name)}${s.default_on === false ? '<span class="hint">Optional</span>' : ""}`,
       `${s.notes || ""}\nCountries: ${(s.countries || []).join(", ")}`.trim(),
       s.default_on === false ? "dimmed" : "",
     ]), selected);
