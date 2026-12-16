@@ -1,0 +1,34 @@
+{
+  "interval": "hour",
+  "cars": [
+    {
+      "id": 1797458400000,
+      "make": "Lotus",
+      "model": "Elise",
+      "label": "Lotus Elise",
+      "countries": [
+        "NL",
+        "BE",
+        "DE",
+        "GB"
+      ],
+      "sources": [
+        "autoscout24",
+        "autotrack",
+        "autouncle",
+        "carandclassic",
+        "classicdriver",
+        "classictrader",
+        "collectingcars",
+        "gaspedaal",
+        "kleinanzeigen",
+        "marktplaats",
+        "mobilede",
+        "pistonheads",
+        "seloc",
+        "twodehands"
+      ],
+      "filters": {}
+    }
+  ]
+}
