@@ -13,6 +13,16 @@
  },
  "sources": [
   {
+   "key": "allonwhite",
+   "name": "Allon White",
+   "countries": [
+    "GB"
+   ],
+   "kind": "dealer",
+   "notes": "Public UK dealer inventory, first stock page only.",
+   "default_on": false
+  },
+  {
    "key": "autoscout24",
    "name": "AutoScout24",
    "countries": [
@@ -52,6 +62,16 @@
    "kind": "aggregator",
    "notes": "Price-comparison aggregator (one site per country). Best for GB dealer stock and French ads (La Centrale/leboncoin). Overlaps with AutoScout24/Marktplaats in NL/DE. Links go via AutoUncle. 25 per page; filters are applied by the tracker, not the site. UK mileage converted from miles.",
    "default_on": true
+  },
+  {
+   "key": "autowereld",
+   "name": "AutoWereld.nl",
+   "countries": [
+    "NL"
+   ],
+   "kind": "aggregator",
+   "notes": "AutoWereld Lotus Elise RSS feed; listings may overlap with other Dutch portals.",
+   "default_on": false
   },
   {
    "key": "carandclassic",
@@ -140,6 +160,26 @@
    "default_on": true
   },
   {
+   "key": "hiltonmoss",
+   "name": "Hilton & Moss",
+   "countries": [
+    "GB"
+   ],
+   "kind": "dealer",
+   "notes": "Public UK dealer inventory, first stock page only.",
+   "default_on": false
+  },
+  {
+   "key": "hofmanns",
+   "name": "Hofmann's",
+   "countries": [
+    "GB"
+   ],
+   "kind": "dealer",
+   "notes": "Public UK dealer inventory, first stock page only.",
+   "default_on": false
+  },
+  {
    "key": "kleinanzeigen",
    "name": "Kleinanzeigen.de",
    "countries": [
@@ -148,6 +188,16 @@
    "kind": "marketplace",
    "notes": "German classifieds (lots of private sellers). Free-text search in the cars category, newest first; 25 results per page. Detail fields (fuel, gearbox) are not on the result cards.",
    "default_on": true
+  },
+  {
+   "key": "lotusforsale",
+   "name": "LotusForSale",
+   "countries": [
+    "GB"
+   ],
+   "kind": "classic",
+   "notes": "UK Lotus classifieds; only listings with a displayed price are included.",
+   "default_on": false
   },
   {
    "key": "marktplaats",
@@ -206,14 +256,24 @@
    "kind": "marketplace",
    "notes": "Largest Belgian classifieds site (also covers 2ememain.be). Uses the site's JSON search API, newest first, 100 per page, Dutch and French ads.",
    "default_on": true
+  },
+  {
+   "key": "viabovag",
+   "name": "viaBOVAG.nl",
+   "countries": [
+    "NL"
+   ],
+   "kind": "marketplace",
+   "notes": "Nederlandse occasions. Alleen de eerste resultaatpagina wordt opgehaald.",
+   "default_on": false
   }
  ],
  "fuels": {
+  "2": "Hybrid (petrol)",
+  "3": "Hybrid (diesel)",
   "B": "Petrol",
   "D": "Diesel",
   "E": "Electric",
-  "2": "Hybrid (petrol)",
-  "3": "Hybrid (diesel)",
   "L": "LPG"
  },
  "gears": {
@@ -222,7 +282,7 @@
   "S": "Semi-automatic"
  },
  "rates": {
-  "EUR": 1.0,
+  "EUR": 1,
   "GBP": 1.17,
   "CHF": 1.06,
   "USD": 0.92,
