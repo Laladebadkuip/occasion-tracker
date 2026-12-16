@@ -6,9 +6,12 @@ from unittest.mock import patch
 
 import collect
 import server
+import sources
+from sources import allonwhite, hofmanns
 
 
 class SourceExpansionTest(unittest.TestCase):
+    @patch.dict(sources.SOURCES, {"allonwhite": allonwhite, "hofmanns": hofmanns})
     def test_expanding_watchlist_preserves_active_ads(self):
         car = dict(id=1, make="Lotus", model="Elise", countries=["GB"], sources=["allonwhite"])
         cfg = {"cars": [car]}
