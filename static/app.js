@@ -667,8 +667,7 @@ function renderTab() {
   const excl = P?.exclude_match?.length ? P.exclude_match : null;
   const isOther = (l) => excl && matchesAny(listingText(l), excl);
   const otherCount = excl ? S.listings.filter(isOther).length : 0;
-  const visible = excl && S.qf.hide ? S.listings.filter((l) => !isOther(l)) : [...S.listings];
-  const base = isElise(c) ? visible.map(withSeriesOverride) : visible;
+  const base = excl && S.qf.hide ? S.listings.filter((l) => !isOther(l)) : [...S.listings];
   const SL = c.series_list || [];
   const q = S.qf;
   if (q.series && q.series !== "_none" && !SL.some((x) => x.key === q.series)) q.series = q.group = "";
@@ -785,18 +784,6 @@ function whenText(l) {
   return l.listed_at ? `Listed ${day}` : `Found ${day}, ${timeFmt.format(d)}`;
 }
 
-function seriesKey(l) {
-  return JSON.stringify(["ot_series", location.pathname, l.car_id, l.id]);
-}
-
-function withSeriesOverride(l) {
-  const override = localStorage.getItem(seriesKey(l));
-  const autoSeries = l.series;
-  if (!["S1", "S2", "S3"].includes(override)) return { ...l, autoSeries };
-  const clear = override !== autoSeries ? { group: null, group_label: null, engine: null } : {};
-  return { ...l, ...clear, series: override, autoSeries, override };
-}
-
 function listingCard(l, P, now, firstScan = 0) {
   const drop = l.first_price && l.price < l.first_price ? l.first_price - l.price : 0;
   const isNew = now - l.first_seen < 86400 && l.first_seen > firstScan;
@@ -845,22 +832,6 @@ function listingCard(l, P, now, firstScan = 0) {
         <button class="icon-btn bordered" data-hist title="Price history" aria-label="Price history">${ICON.chart}</button>
       </div>
     </div>`;
-  if ("autoSeries" in l) {
-    const select = document.createElement("select");
-    select.className = "select select-quiet";
-    select.title = "Correct the series on this device. Choose Auto to undo.";
-    select.setAttribute("aria-label", "Series for " + title);
-    select.add(new Option("Auto · " + (l.autoSeries || "Unknown"), ""));
-    for (const n of [1, 2, 3]) select.add(new Option("Series " + n, "S" + n));
-    select.value = l.override || "";
-    select.onchange = () => {
-      if (select.value) localStorage.setItem(seriesKey(l), select.value);
-      else localStorage.removeItem(seriesKey(l));
-      renderTab();
-      toast(select.value ? "Series saved on this device" : "Automatic series restored");
-    };
-    card.querySelector(".actions").before(select);
-  }
   const img = card.querySelector("img");
   const logo = card.querySelector(".src-logo");
   if (logo) logo.onerror = () => { logo.hidden = true; };
