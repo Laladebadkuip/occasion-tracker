@@ -1,0 +1,88 @@
+"""LotusForSale Elise classifieds."""
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlparse
+import re
+
+from .base import LayoutError, SearchResult, http_get, make_listing, digits, year_of
+
+KEY = "lotusforsale"
+NAME = "LotusForSale"
+COUNTRIES = ["GB"]
+KIND = "classic"
+DEFAULT_ON = False
+NOTES = "UK Lotus classifieds; only listings with a displayed price are included."
+
+LIST_URL = "https://www.lotusforsale.com/ad-category/cars/elise/"
+
+
+class _Page(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.current = None
+        self.items = []
+        self.card = None
+        self.depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag in ("article", "div"):
+            if self.card is not None:
+                self.depth += 1
+            elif tag == "article" or "post-block" in (attrs.get("class") or "").split():
+                self.card = []
+                self.depth = 1
+        if tag == "a" and attrs.get("href"):
+            href = urljoin(LIST_URL, attrs["href"])
+            if href.startswith("https://www.lotusforsale.com/ads/") and urlparse(href).path.rstrip("/") != "/ads":
+                self.current = [href, []]
+        if tag == "img" and self.current and attrs.get("src"):
+            self.current.append(attrs["src"])
+
+    def handle_data(self, data):
+        if self.card is not None:
+            self.card.append(data)
+        if self.current is not None:
+            self.current[1].append(data)
+
+    def handle_endtag(self, tag):
+        if tag in ("article", "div") and self.card is not None:
+            self.depth -= 1
+            if not self.depth:
+                self.card = None
+        if tag == "a" and self.current:
+            title = " ".join(" ".join(self.current[1]).split())
+            if title:
+                self.items.append((self.current[0], title, self.current[2] if len(self.current) > 2 else None, self.card))
+            self.current = None
+
+
+def parse(html):
+    p = _Page()
+    p.feed(html)
+    results = []
+    seen = set()
+    for url, title, image, card in p.items:
+        if url in seen:
+            continue
+        price_match = re.search(r"(?:£\s*|GBP\s*)([\d,]+)", " ".join(card) if card else title, re.I)
+        if not price_match or re.search(r"\b(?:sold|wanted)\b", title, re.I):
+            continue
+        price = digits(price_match.group(1))
+        if not price:
+            continue
+        seen.add(url)
+        clean_title = re.sub(r"\s*(?:£\s*|GBP\s*)[\d,]+.*$", "", title, flags=re.I).strip(" -|:") or title
+        results.append(make_listing(KEY, urlparse(url).path.strip("/").split("/")[-1], url,
+                                    clean_title, price, currency="GBP", country="GB", image=image,
+                                    year=year_of(title)))
+    if not results and not re.search(r"All Ads in Elise\s*\(0\)|no ads found", html, re.I):
+        raise LayoutError("LotusForSale listing layout changed or no priced listings were found")
+    return results
+
+
+def search(car, countries, max_pages):
+    if "GB" not in countries or (car["make"].lower(), car["model"].lower()) != ("lotus", "elise"):
+        return SearchResult([], 0, True)
+    html = http_get(LIST_URL, source=NAME)
+    listings = parse(html)
+    return SearchResult(listings, len(listings), False)

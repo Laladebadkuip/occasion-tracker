@@ -567,6 +567,29 @@ function renderCountries(c) {
   wirePopover(wrap, "countries");
 }
 
+const ELISE_SEARCH = {
+  mobilede: "https://suchen.mobile.de/auto/lotus-elise.html",
+  carandclassic: "https://www.carandclassic.com/nl/autos/lotus/elise",
+  classicdriver: "https://www.classicdriver.com/en/cars/lotus/elise",
+  autowereld: "https://www.autowereld.nl/lotus/elise/",
+  viabovag: "https://www.viabovag.nl/auto/merk-lotus/model-elise/occasion",
+  lotusforsale: "https://www.lotusforsale.com/ad-category/cars/elise/",
+  allonwhite: "https://www.allonwhite.co.uk/cars-for-sale/",
+  hiltonmoss: "https://www.hiltonandmoss.com/sales/stock",
+  hofmanns: "https://hofmanns.co.uk/car-sales/lotus/",
+};
+
+function isElise(c) {
+  return c?.make?.toLowerCase() === "lotus" && c.model?.toLowerCase() === "elise";
+}
+
+function sourceName(c, r) {
+  const url = isElise(c) && ["blocked", "broken"].includes(r.st) && ELISE_SEARCH[r.key];
+  return url && typeof url === "string"
+    ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${esc(r.name)} ↗</a>`
+    : esc(r.name);
+}
+
 function renderSourceStatus(c) {
   const wrap = $("#src-wrap");
   if (!wrap) return;
@@ -591,9 +614,9 @@ function renderSourceStatus(c) {
       <div class="pop-list">${rows.map((r) => `
         <div class="pop-row ${r.st === "off" || r.st === "empty" ? "dim" : ""}" title="${esc(r.error || "")}">
           <span class="status-dot s-${r.st == null ? "wait" : esc(r.st)}" aria-label="${esc(STATE_LABEL[r.st] || "Waiting")}"></span>
-          <span class="nm">${esc(r.name)}</span><span class="msg">${esc(srcMessage(r, r.st))}</span>
+          <span class="nm">${sourceName(c, r)}</span><span class="msg">${esc(srcMessage(r, r.st))}</span>
         </div>`).join("")}</div>
-      <div class="pop-foot">${last ? `Last checked ${esc(ago(last))}. ` : ""}Blocked sites usually work again on a later scan.</div>
+      <div class="pop-foot">${last ? `Last checked ${esc(ago(last))}. ` : ""}${isElise(c) && unavailable ? "Open ↗ links to check sites manually. Dashboard filters do not apply there." : ""}</div>
     </div>`;
   if (!rows.length) { wrap.querySelector(".popover").remove(); wrap.querySelector(".pill").disabled = true; return; }
   wirePopover(wrap, "sources");
@@ -630,7 +653,8 @@ function renderTab() {
   const excl = P?.exclude_match?.length ? P.exclude_match : null;
   const isOther = (l) => excl && matchesAny(listingText(l), excl);
   const otherCount = excl ? S.listings.filter(isOther).length : 0;
-  const base = excl && S.qf.hide ? S.listings.filter((l) => !isOther(l)) : [...S.listings];
+  const visible = excl && S.qf.hide ? S.listings.filter((l) => !isOther(l)) : [...S.listings];
+  const base = isElise(c) ? visible.map(withSeriesOverride) : visible;
   const SL = c.series_list || [];
   const q = S.qf;
   if (q.series && q.series !== "_none" && !SL.some((x) => x.key === q.series)) q.series = q.group = "";
@@ -747,6 +771,18 @@ function whenText(l) {
   return l.listed_at ? `Listed ${day}` : `Found ${day}, ${timeFmt.format(d)}`;
 }
 
+function seriesKey(l) {
+  return JSON.stringify(["ot_series", location.pathname, l.car_id, l.id]);
+}
+
+function withSeriesOverride(l) {
+  const override = localStorage.getItem(seriesKey(l));
+  const autoSeries = l.series;
+  if (!["S1", "S2", "S3"].includes(override)) return { ...l, autoSeries };
+  const clear = override !== autoSeries ? { group: null, group_label: null, engine: null } : {};
+  return { ...l, ...clear, series: override, autoSeries, override };
+}
+
 function listingCard(l, P, now, firstScan = 0) {
   const drop = l.first_price && l.price < l.first_price ? l.first_price - l.price : 0;
   const isNew = now - l.first_seen < 86400 && l.first_seen > firstScan;
@@ -795,6 +831,22 @@ function listingCard(l, P, now, firstScan = 0) {
         <button class="icon-btn bordered" data-hist title="Price history" aria-label="Price history">${ICON.chart}</button>
       </div>
     </div>`;
+  if ("autoSeries" in l) {
+    const select = document.createElement("select");
+    select.className = "select select-quiet";
+    select.title = "Correct the series on this device. Choose Auto to undo.";
+    select.setAttribute("aria-label", "Series for " + title);
+    select.add(new Option("Auto · " + (l.autoSeries || "Unknown"), ""));
+    for (const n of [1, 2, 3]) select.add(new Option("Series " + n, "S" + n));
+    select.value = l.override || "";
+    select.onchange = () => {
+      if (select.value) localStorage.setItem(seriesKey(l), select.value);
+      else localStorage.removeItem(seriesKey(l));
+      renderTab();
+      toast(select.value ? "Series saved on this device" : "Automatic series restored");
+    };
+    card.querySelector(".actions").before(select);
+  }
   const img = card.querySelector("img");
   const logo = card.querySelector(".src-logo");
   if (logo) logo.onerror = () => { logo.hidden = true; };

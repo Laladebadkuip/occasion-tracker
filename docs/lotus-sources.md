@@ -54,4 +54,19 @@ research (dates vary, Oct to Dec 2026).
 - `sources/seloc.py`: KIND `classic` (club classifieds), COUNTRIES `["GB"]`, prices in GBP (or EUR
   when the seller writes €).
 
-Next candidates, if wanted: AutoTrader UK (high value, hard) and Autowereld RSS (easy, mostly duplicates).
+## Additional automatic checks for the Elise
+
+These sources can be selected in the car's site settings. Keep a site selected even when it returns zero matches. Each scan tries it again. The standard country and budget filters still apply. The feed and first-page checks below provide partial coverage.
+
+| Country | Source | Coverage |
+| --- | --- | --- |
+| NL | [AutoWereld](https://www.autowereld.nl/rss/lotus/elise/) | Make/model RSS feed, priced listings |
+| NL | [viaBOVAG](https://www.viabovag.nl/auto/merk-lotus/model-elise/occasion) | First page of dealer search |
+| GB | [LotusForSale](https://www.lotusforsale.com/ad-category/cars/elise/) | Elise category, GBP adverts |
+| GB | [Allon White](https://www.allonwhite.co.uk/cars-for-sale/) | Dealer inventory |
+| GB | [Hilton & Moss](https://www.hiltonandmoss.com/sales/stock) | Dealer inventory |
+| GB | [Hofmann's](https://hofmanns.co.uk/car-sales/lotus/) | Lotus dealer inventory |
+
+A blocked or unreadable page can still need a manual check. Open Sites and follow a linked name to view the original search. Those links do not import ads or apply dashboard filters. A successful scan is still needed for tracking prices.
+
+On an Elise card, select Series 1, 2 or 3 to correct an automatic label in this browser. Auto restores the calculated label. Changing series clears incompatible subgroup information on the card.
