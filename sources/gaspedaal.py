@@ -314,6 +314,70 @@ def parse_ld(raw):
                         country="NL", city=f["city"], seller=f["seller"])
 
 
+# The current site is an App Router build: no __NEXT_DATA__, the ads travel in the RSC flight data
+# (self.__next_f.push) as "occasions":[{advertentieId, autogegevens, prijs.totaalInclusiefBtw, gpFotos,
+# portalen:[{klikUrl, portaalBeschrijving}]}] with camelCase keys.
+_RSC_RE = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)')
+_AS24_THUMB = re.compile(r"/\d+x\d+(\.\w+)$")
+
+
+def rsc_occasions(html):
+    """Return (occasions, numberOfPages) from the RSC flight payload, or (None, None)."""
+    chunks = []
+    for m in _RSC_RE.finditer(html):
+        try:
+            chunks.append(json.loads(m.group(1)))
+        except ValueError:
+            continue
+    s = "".join(chunks)
+    i = s.find('"occasions":[')
+    if i < 0:
+        return None, None
+    try:
+        occ, _ = json.JSONDecoder().raw_decode(s[i + len('"occasions":'):])
+    except ValueError:
+        return None, None
+    pages = re.search(r'"numberOfPages":(\d+)', s[max(0, i - 400):i])
+    return [o for o in occ if isinstance(o, dict)], int(pages.group(1)) if pages else None
+
+
+def _big_image(url):
+    """Gaspedaal's cdn URL wraps the portal's own picture in ?source=; use that, at a larger size where known."""
+    if not isinstance(url, str):
+        return None
+    m = re.search(r"[?&]source=(https?://[^&]+)", url)
+    src = m.group(1) if m else url
+    if "pictures.autoscout24.net" in src:
+        src = _AS24_THUMB.sub(r"/720x540\1", src)
+    return src
+
+
+def parse_occasion(o, search_url=BASE + "/zoeken"):
+    ad_id = o.get("advertentieId")
+    alg = g(o, "autogegevens", "algemeen") or {}
+    hist = g(o, "autogegevens", "geschiedenis") or {}
+    motor = g(o, "autogegevens", "motor") or {}
+    pg = g(o, "aanbieder", "aanbiedergegevens") or {}
+    clean = lambda v: "" if v in (None, "$undefined") else v
+    url = ""
+    portals = [p for p in o.get("portalen") or [] if isinstance(p, dict) and p.get("klikUrl")]
+    if portals:
+        url = portals[0]["klikUrl"]
+        url = BASE + url if url.startswith("/") else url
+    else:
+        url = f"{search_url.split('?')[0]}#{ad_id}"
+    kw = digits(motor.get("vermogenKw"))
+    foto = o.get("gpFotos") or {}
+    title = " ".join(x for x in (alg.get("merknaam"), alg.get("modelnaam")) if x)
+    ver = alg.get("uitvoering") or ""
+    return make_listing(
+        KEY, ad_id, url, title, digits(g(o, "prijs", "totaalInclusiefBtw")), version=ver,
+        mileage=digits(hist.get("kilometerstand")), year=year_of(hist.get("bouwjaar")),
+        fuel=(alg.get("brandstofsoort") or "").capitalize(), gear=(alg.get("transmissietype") or "").capitalize(),
+        power=f"{kw} kW" if kw else "", image=_big_image(first(foto.get("fotoGroot"), foto.get("fotoKlein"))),
+        country="NL", city=clean(pg.get("plaatsnaam")), seller=clean(pg.get("naamsvermelding")))
+
+
 def parse_page(html, search_url=BASE + "/zoeken"):
     """Return (listings, total)."""
     data = next_data(html)
@@ -321,9 +385,18 @@ def parse_page(html, search_url=BASE + "/zoeken"):
     if ads:
         props = g(data, "props", "pageProps") or data
         return [parse_ad(a, search_url) for a in ads if isinstance(a, dict)], find_total(props)
+    occ, pages = rsc_occasions(html)
+    if occ:
+        return [parse_occasion(o, search_url) for o in occ], (len(occ) if pages == 1 else None)
     cars, count = json_ld_cars(html)
     if cars:
-        return [parse_ld(c) for c in cars], None  # ItemList numberOfItems is the page count, not the total
+        out = [parse_ld(c) for c in cars]
+        for l in out:  # JSON-LD carries no outbound link: fall back to the search page anchored at the ad
+            if l["id"].startswith("gaspedaal:http"):
+                l["id"] = "gaspedaal:" + l["id"].rsplit("#", 1)[-1]
+            if not l["url"]:
+                l["url"] = f"{search_url.split('?')[0]}#{l['id'].split(':', 1)[1]}"
+        return out, None  # ItemList numberOfItems is the page count, not the total
     if is_block_page(html):
         raise FetchError("Gaspedaal blocked the request (bot check). Try again later.")
     if data is not None or re.search(r"geen (resultaten|auto'?s) gevonden|0 auto'?s", html, re.I):

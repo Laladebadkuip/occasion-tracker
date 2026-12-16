@@ -49,6 +49,14 @@ def _json_or_none(text):
 def embedded_json(html):
     """JSON blobs in the page: __NEXT_DATA__ / application/json scripts and Next flight chunks."""
     docs = []
+    # The Algolia results of the query itself (the other blobs hold unrelated featured lots).
+    m = re.search(r'InstantSearchInitialResults"\)\]\s*=\s*', html)
+    if m:
+        try:
+            d, _ = json.JSONDecoder().raw_decode(html[m.end():])
+            docs.append({"__instantsearch__": d})
+        except ValueError:
+            pass
     for m in re.finditer(r'<script[^>]*type="application/(?:ld\+)?json"[^>]*>(.*?)</script>', html, re.S):
         d = _json_or_none(m.group(1).strip())
         if d is not None:
@@ -210,7 +218,13 @@ def parse_page(html):
         raise FetchError("Collecting Cars is behind a Cloudflare check right now. Try again later.")
     hits, nb = [], None
     for doc in embedded_json(html):
-        _walk(doc, hits)
+        found = []
+        _walk(doc, found)
+        if "__instantsearch__" in doc:  # authoritative for the query: ignore every other blob, even if empty
+            nb = _find_nbpages(doc)
+            hits = found
+            break
+        hits.extend(found)
         nb = nb if nb is not None else _find_nbpages(doc)
     if hits:
         return [parse_hit(h) for h in hits if _keep_hit(h)], nb

@@ -34,7 +34,7 @@ def build_search_url(page=1):
 _TAG_RE = re.compile(r"<[^>]+>")
 _AD_HREF = re.compile(r'<a\b[^>]*href="((?:https?://classifieds\.seloc\.org)?/ads/([a-z0-9][a-z0-9-]*)/?)"[^>]*>(.*?)</a>',
                       re.S | re.I)
-_PRICE = re.compile(r"(£|€|GBP|EUR)\s?(\d(?:[\d,.]*\d)?)|(\d(?:[\d,.]*\d)?)\s?(EUR|GBP|€|£)", re.I)
+_PRICE = re.compile(r"(£|€|GBP|EUR)\s?(\d(?:[\d,. \u00a0]*\d)?)|(\d(?:[\d,.]*\d)?)\s?(EUR|GBP|€|£)", re.I)
 _NOT_ADS = {"page", "feed", "category", "tag", "author"}
 
 
@@ -115,8 +115,19 @@ def parse_card(slug_, url, chunk):
     if lm:
         city = re.sub(r",?\s*United Kingdom$", "", _text(lm.group(1)))
     pid = re.search(r'id="post-(\d+)"', chunk)
+    if not city:  # "Private Car Sales · Sandbach"
+        mm = re.search(r'class="seloc-ad-meta"[^>]*>(.*?)</p>', chunk, re.S)
+        parts = [x.strip() for x in _text(mm.group(1)).split("·")] if mm else []
+        city = parts[1] if len(parts) > 1 and not re.fullmatch(r"[A-Z]{1,2}\d[A-Z\d]? ?\d?[A-Z]{0,2}", parts[1]) else ""
+    xm = re.search(r'class="seloc-ad-excerpt"[^>]*>(.*?)</', chunk, re.S)
+    excerpt = _text(xm.group(1)) if xm else ""
+    if not excerpt:  # no excerpt class: the first run of text after the meta line
+        xm = re.search(r'seloc-ad-meta"[^>]*>.*?</p>\s*<p[^>]*>(.*?)</p>', chunk, re.S)
+        excerpt = _text(xm.group(1)) if xm else ""
+    year = year_of(title) or (int(m.group(0)) if (m := re.match(r"(19|20)\d{2}\b", excerpt)) else None)
+    mileage = _mileage_km(title) or _mileage_km(excerpt[:120])
     return make_listing(KEY, pid.group(1) if pid else slug_, urllib.parse.urljoin(BASE, url), title, price,
-                        mileage=_mileage_km(title), year=year_of(title), image=image, country="GB", city=city,
+                        mileage=mileage, year=year, image=image, country="GB", city=city,
                         currency=currency)
 
 

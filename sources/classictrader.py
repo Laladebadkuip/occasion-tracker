@@ -100,6 +100,9 @@ def parse_card(m, chunk):
     if not title:
         title = " ".join(w.capitalize() for w in f"{m.group('make')} {m.group('model')}".split("-"))
     price, auction = _price(text)
+    if re.search(r"\(\d+ aanbiedingen\)|\(\d+ (?:offers|angebote|listings)\)", title, re.I) or version.lower().endswith(" kopen"):
+        title = re.sub(r"\s*\(\d+ [^)]*\)", "", title).strip()  # page header ("Lotus Elise (11 aanbiedingen)"), not a card title
+        version = ""
     if auction:
         version = ("Auction (estimate) " + version).strip()
     flag = FLAG_RE.search(chunk)

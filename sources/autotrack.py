@@ -8,8 +8,8 @@ from JSON-LD ItemList / Car blocks. Photos are relative paths served from cdn.au
 import re
 import urllib.parse
 
-from .base import FetchError, SearchResult, http_get, polite_sleep, slug, make_listing
-from .gaspedaal import (ad_fields, find_ads, find_total, first, g, is_block_page, json_ld_cars, ld_fields, next_data)
+from .base import FetchError, SearchResult, http_get, polite_sleep, slug, make_listing, matches_text
+from .gaspedaal import (ad_fields, find_ads, find_total, first, g, is_block_page, json_ld_cars, ld_fields, next_data, rsc_occasions)
 
 KEY = "autotrack"
 NAME = "AutoTrack"
@@ -90,6 +90,16 @@ def parse_page(html):
     if ads:
         props = g(data, "props", "pageProps") or data
         return [parse_ad(a) for a in ads if isinstance(a, dict)], find_total(props)
+    occ, pages = rsc_occasions(html)  # App Router build (same publisher as Gaspedaal): camelCase occasions in the RSC payload
+    if occ:
+        from .gaspedaal import parse_occasion
+        out = []
+        for o in occ:
+            l = parse_occasion(o, BASE + "/aanbod")
+            l["id"], l["source"] = "autotrack:" + str(o.get("advertentieId")), KEY
+            l["url"] = f"{BASE}/a/{o.get('advertentieId')}" if "gaspedaal.nl" in l["url"] or "#" in l["url"] else l["url"]
+            out.append(l)
+        return out, (len(out) if pages == 1 else None)
     cars, _ = json_ld_cars(html)
     if cars:
         return [parse_ld(c) for c in cars], None
@@ -103,8 +113,25 @@ def parse_page(html):
 def search(car, countries, max_pages=10):
     out, seen = [], set()
     total, complete, page_len = None, False, None
+    make_only = False
     for page in range(1, max_pages + 1):
-        items, total_ = parse_page(http_get(build_search_url(car, countries, page), source=NAME))
+        url = build_search_url(car, countries, page)
+        if make_only:
+            url = url.replace("/model/" + slug(car["model"]), "")
+        try:
+            html = http_get(url, source=NAME)
+        except FetchError as e:
+            # The make+model path is unconfirmed (the live site 404'd it): retry with the make-only facet
+            # page, which matches the /aanbod/{facet}/{value} links the site itself uses, and filter by model.
+            if "HTTP 404" in str(e) and car.get("model") and not make_only and "custom_url" not in car:
+                make_only = True
+                html = http_get(build_search_url(car, countries, page).replace("/model/" + slug(car["model"]), ""), source=NAME)
+            else:
+                raise
+        items, total_ = parse_page(html)
+        if make_only:
+            items = [i for i in items if matches_text(car, i["title"], i["version"])]
+            total_ = None
         page_len = page_len or len(items)
         total = total if total_ is None else total_
         new = 0

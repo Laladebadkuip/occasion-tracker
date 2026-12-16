@@ -75,7 +75,13 @@ def parse_card(m, chunk):
     lines = text.split("\n")
     if not title:
         title = next((ln for ln in lines if year_of(ln) and len(ln) < 160 and not PRICE_RE.search(ln)), "")
+    if not title:  # spotlight cards: "<seller>\n<town>\n<title>\n<specs line>\n<price>"
+        si = next((i for i, ln in enumerate(lines) if " · " in ln and re.search(r"\bcc\b|kilometres|miles", ln)), 0)
+        title = lines[si - 1].strip() if si > 0 else ""
     title = re.sub(r"\s*\d{3,4}\s?cc\b.*$", "", title).strip()
+    img = _image(chunk)
+    ym = re.search(r"/((?:19|20)\d{2})-[a-z]", img or "")
+    year = year_of(title) or (int(ym.group(1)) if ym else None)  # photo file names start with the model year
     specs = [s.strip() for s in re.split(r"\s*·\s*", text.replace("\n", " · ")) if s.strip()]
     fuel = next((s for s in specs if s.lower() in FUELS), "")
     gear = next((s for s in specs if s.lower() in GEARS), "")
@@ -87,7 +93,7 @@ def parse_card(m, chunk):
     flag = FLAG_RE.search(chunk)
     version = "Auction (current bid)" if auction else ""
     return make_listing(KEY, lid, url, title, price, version=version, mileage=mileage_km(text),
-                        year=year_of(title), fuel=fuel, gear=gear, image=_image(chunk),
+                        year=year, fuel=fuel, gear=gear, image=img,
                         country=flag.group(1) if flag else "", currency=currency)
 
 

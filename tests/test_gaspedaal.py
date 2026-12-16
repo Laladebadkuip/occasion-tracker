@@ -66,5 +66,31 @@ class T(unittest.TestCase):
             self.assertIn(part, url)
 
 
+
+class RealPageTests(unittest.TestCase):
+    """Excerpt of a real 2026 App Router page: ads live in the RSC payload (camelCase), JSON-LD has no url."""
+
+    def test_rsc_occasions(self):
+        from tests._fixtures_dumps import GASPEDAAL_RSC
+        items, total = src.parse_page(GASPEDAAL_RSC, "https://www.gaspedaal.nl/lotus/elise?srt=dt-d")
+        self.assertEqual((len(items), total), (2, 2))
+        l = items[0]
+        self.assertEqual(l["id"], "gaspedaal:143695868")
+        self.assertEqual(l["url"], "https://www.gaspedaal.nl/api/proxy/redirect/vehicle/209198689")
+        self.assertEqual((l["title"], l["price"], l["year"], l["mileage"], l["power"]),
+                         ("Lotus Elise", 35395, 2006, 119925, "141 kW"))
+        self.assertTrue(l["image"].endswith("/720x540.jpg"))  # larger portal picture instead of the 250x188 proxy
+        self.assertNotIn("gaspedaal.nl/images", l["image"])
+        self.assertTrue(all(i["url"].startswith("https://") for i in items))
+
+    def test_json_ld_without_url_gets_link(self):
+        ld = {"@type": "ItemList", "itemListElement": [{"item": {
+            "@type": ["Car", "Product"], "@id": "https://www.gaspedaal.nl/lotus/elise?srt=dt-d#143695868",
+            "name": "Lotus Elise", "offers": {"price": 1000}}}]}
+        items, _ = src.parse_page('<script type="application/ld+json">' + json.dumps(ld) + "</script>",
+                                  "https://www.gaspedaal.nl/lotus/elise?srt=dt-d")
+        self.assertEqual(items[0]["id"], "gaspedaal:143695868")
+        self.assertTrue(items[0]["url"].startswith("https://www.gaspedaal.nl/lotus/elise#"))
+
 if __name__ == "__main__":
     unittest.main()

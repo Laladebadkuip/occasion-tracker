@@ -77,5 +77,16 @@ class T(unittest.TestCase):
         self.assertEqual(src.build_search_url(3), "https://classifieds.seloc.org/ads/page/3/?seloc_category=cars")
 
 
+
+class RealCardTests(unittest.TestCase):
+    def test_cards(self):
+        from tests._fixtures_dumps import SELOC_CARDS
+        items = src.parse_page(SELOC_CARDS)
+        self.assertEqual(len(items), 2)
+        a, b = items
+        self.assertEqual((a["price"], a["year"], a["city"]), (16995, 2002, "Sandbach"))
+        self.assertEqual(a["mileage"], 127943)  # "79,500 Miles" in the excerpt
+        self.assertEqual((b["price"], b["city"]), (17500, "Warsash"))  # "£17 500" had parsed as 17
+
 if __name__ == "__main__":
     unittest.main()

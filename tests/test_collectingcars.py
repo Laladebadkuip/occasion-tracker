@@ -68,5 +68,16 @@ class T(unittest.TestCase):
         self.assertIn("page=2", url)
 
 
+
+class InstantSearchTests(unittest.TestCase):
+    def test_query_results_beat_featured_blobs(self):
+        from tests._fixtures_dumps import COLLECTINGCARS_IS
+        items, nb = src.parse_page(COLLECTINGCARS_IS)
+        self.assertEqual([i["title"] for i in items], ["2009 Lotus Exige S 240", "1977 Lotus Esprit S1 - Ex Colin Chapman"])
+        self.assertEqual((items[1]["country"], items[1]["currency"], items[0]["mileage"]), ("GB", "GBP", 26460))
+        self.assertEqual(nb, 1)
+        # real result for "Lotus Elise": live Lotus lots exist, but none is an Elise
+        self.assertFalse([i for i in items if "elise" in i["title"].lower()])
+
 if __name__ == "__main__":
     unittest.main()
