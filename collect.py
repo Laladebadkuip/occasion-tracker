@@ -13,6 +13,7 @@ import os
 import sys
 import time
 
+import classify
 import server
 import sources
 
@@ -87,6 +88,8 @@ def export(con, data_dir, cfg):
         for r in rows:
             r["source_name"] = names.get(r["source"], r["source"] or "")
             r["first_price_eur"] = server.to_eur(r["first_price"], r["currency"])
+            r.update(classify.classify(car["make"], car["model"], r))
+        car["series_list"] = classify.series_list(car["make"], car["model"])
         state["listings"][str(cid)] = rows
         ids = {r["id"] for r in rows}
         snaps = [dict(r) for r in con.execute(

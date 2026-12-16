@@ -1,83 +1,525 @@
 {
   "Lotus|Elise": {
     "generations": [
-      {"key": "S1", "label": "Series 1", "years": [1996, 2001], "engine": "Rover K-series 1.8", "note": "Original 1996 car, aluminium tub. About 10,600 built. Built until late 2000, so some were first registered in 2001."},
-      {"key": "S2", "label": "Series 2", "years": [2001, 2011], "engine": "Rover K-series 1.8 (2001-2006), Toyota 1.8 1ZZ/2ZZ (2004-2011)", "note": "Revealed in Oct 2000. Toyota-engined 111R from 2004. Rover and Toyota cars were sold side by side until 2006, when the Toyota Elise S arrived."},
-      {"key": "S3", "label": "Series 3", "years": [2010, 2021], "engine": "Toyota 1.6 1ZR (to 2018), Toyota 1.8 2ZZ/2ZR (supercharged from 2012)", "note": "Facelift shown in 2010 as a 2011 model year. Production ended in Dec 2021 with the Final Editions."}
+      {
+        "key": "S1",
+        "label": "Series 1",
+        "years": [
+          1996,
+          2001
+        ],
+        "engine": "Rover K-series 1.8",
+        "note": "Original 1996 car, aluminium tub. About 10,600 built. Built until late 2000, so some were first registered in 2001."
+      },
+      {
+        "key": "S2",
+        "label": "Series 2",
+        "years": [
+          2001,
+          2011
+        ],
+        "engine": "Rover K-series 1.8 (2001-2006), Toyota 1.8 1ZZ/2ZZ (2004-2011)",
+        "note": "Revealed in Oct 2000. Toyota-engined 111R from 2004. Rover and Toyota cars were sold side by side until 2006, when the Toyota Elise S arrived."
+      },
+      {
+        "key": "S3",
+        "label": "Series 3",
+        "years": [
+          2010,
+          2021
+        ],
+        "engine": "Toyota 1.6 1ZR (to 2018), Toyota 1.8 2ZZ/2ZR (supercharged from 2012)",
+        "note": "Facelift shown in 2010 as a 2011 model year. Production ended in Dec 2021 with the Final Editions."
+      }
     ],
     "variants": [
-      {"key": "sport135", "label": "Sport 135", "match": ["sport 135"], "generation": "S1", "note": "Rover K-series, about 135-145 hp, from 1998. Rare."},
-      {"key": "111S", "label": "111S", "match": ["111s", "111 s"], "generation": null, "note": "Rover VVC, 145 hp on the S1 (1999-2001) and 156-160 hp on the S2 (2002-2005). Check the year to tell S1 from S2."},
-      {"key": "sport160", "label": "Sport 160", "match": ["sport 160"], "generation": "S1", "note": "Rover VVC, about 160 hp, 2000. Rare."},
-      {"key": "type49", "label": "Type 49", "match": ["type 49"], "generation": "S1", "note": "Gold Leaf livery special edition."},
-      {"key": "135R", "label": "135R / Sport 135", "match": ["135r", "135 r"], "generation": "S2", "note": "Rover K-series, about 135 hp, 2002-2004."},
-      {"key": "sport190", "label": "Sport 190", "match": ["sport 190"], "generation": "S2", "note": "Rover VHPD K-series, about 190 hp, 2002. Very rare and track-focused."},
-      {"key": "type25", "label": "Type 25 / Type 72 / Type 23", "match": ["type 25", "type 72", "type 23"], "generation": "S2", "note": "Rover-engined special editions with liveries."},
-      {"key": "111R", "label": "111R / R", "match": ["111r", "111 r"], "generation": "S2", "note": "Toyota 2ZZ, 192 hp, 6-speed, 2004-2011. Renamed 'R' for the 2007 model year."},
-      {"key": "SC", "label": "SC (supercharged)", "match": ["elise sc", "1.8 sc", " sc "], "generation": "S2", "note": "Supercharged Toyota 2ZZ, 220 hp, 2008-2011."},
-      {"key": "1.6", "label": "1.6 (136 hp)", "match": ["1.6"], "generation": "S3", "note": "Toyota 1ZR, 136 hp, 6-speed, 2010-2018. Every S1 and S2 is a 1.8."},
-      {"key": "clubracer", "label": "Club Racer", "match": ["club racer"], "generation": "S3", "note": "Lighter, stripped-out 1.6, from 2011. There was also a 2007 Exige Club Racer."},
-      {"key": "sport220", "label": "Sport 220", "match": ["sport 220", "sport220"], "generation": "S3", "note": "Supercharged Toyota 2ZR, 220 PS, 2015-2021."},
-      {"key": "sprint", "label": "Sprint / Sprint 220", "match": ["sprint"], "generation": "S3", "note": "Lightweight version from 2017, up to 40 kg lighter."},
-      {"key": "cup250", "label": "Cup 250", "match": ["cup 250", "cup250", "250 cup"], "generation": "S3", "note": "Supercharged 2ZR, 246 PS, 2016-2021."},
-      {"key": "cup260", "label": "Cup 260", "match": ["cup 260", "cup260"], "generation": "S3", "note": "253 PS with aero, from late 2017. Very limited."},
-      {"key": "sport240", "label": "Sport 240 Final Edition", "match": ["sport 240", "sport240"], "generation": "S3", "note": "243 PS, 2021 only."},
-      {"key": "final", "label": "Final Edition", "match": ["final edition"], "generation": "S3", "note": "2021 run-out cars (Sport 240 and Cup 250 Final Edition)."}
+      {
+        "key": "sport135",
+        "label": "Sport 135",
+        "match": [
+          "sport 135"
+        ],
+        "generation": "S1",
+        "note": "Rover K-series, about 135-145 hp, from 1998. Rare."
+      },
+      {
+        "key": "111S",
+        "label": "111S",
+        "match": [
+          "111s",
+          "111 s"
+        ],
+        "generation": null,
+        "note": "Rover VVC, 145 hp on the S1 (1999-2001) and 156-160 hp on the S2 (2002-2005). Check the year to tell S1 from S2."
+      },
+      {
+        "key": "sport160",
+        "label": "Sport 160",
+        "match": [
+          "sport 160"
+        ],
+        "generation": "S1",
+        "note": "Rover VVC, about 160 hp, 2000. Rare."
+      },
+      {
+        "key": "type49",
+        "label": "Type 49",
+        "match": [
+          "type 49"
+        ],
+        "generation": "S1",
+        "note": "Gold Leaf livery special edition."
+      },
+      {
+        "key": "135R",
+        "label": "135R / Sport 135",
+        "match": [
+          "135r",
+          "135 r"
+        ],
+        "generation": "S2",
+        "note": "Rover K-series, about 135 hp, 2002-2004."
+      },
+      {
+        "key": "sport190",
+        "label": "Sport 190",
+        "match": [
+          "sport 190"
+        ],
+        "generation": "S2",
+        "note": "Rover VHPD K-series, about 190 hp, 2002. Very rare and track-focused."
+      },
+      {
+        "key": "type25",
+        "label": "Type 25 / Type 72 / Type 23",
+        "match": [
+          "type 25",
+          "type 72",
+          "type 23"
+        ],
+        "generation": "S2",
+        "note": "Rover-engined special editions with liveries."
+      },
+      {
+        "key": "111R",
+        "label": "111R / R",
+        "match": [
+          "111r",
+          "111 r"
+        ],
+        "generation": "S2",
+        "note": "Toyota 2ZZ, 192 hp, 6-speed, 2004-2011. Renamed 'R' for the 2007 model year."
+      },
+      {
+        "key": "SC",
+        "label": "SC (supercharged)",
+        "match": [
+          "elise sc",
+          "1.8 sc",
+          " sc "
+        ],
+        "generation": "S2",
+        "note": "Supercharged Toyota 2ZZ, 220 hp, 2008-2011."
+      },
+      {
+        "key": "1.6",
+        "label": "1.6 (136 hp)",
+        "match": [
+          "1.6"
+        ],
+        "generation": "S3",
+        "note": "Toyota 1ZR, 136 hp, 6-speed, 2010-2018. Every S1 and S2 is a 1.8."
+      },
+      {
+        "key": "clubracer",
+        "label": "Club Racer",
+        "match": [
+          "club racer"
+        ],
+        "generation": "S3",
+        "note": "Lighter, stripped-out 1.6, from 2011. There was also a 2007 Exige Club Racer."
+      },
+      {
+        "key": "sport220",
+        "label": "Sport 220",
+        "match": [
+          "sport 220",
+          "sport220"
+        ],
+        "generation": "S3",
+        "note": "Supercharged Toyota 2ZR, 220 PS, 2015-2021."
+      },
+      {
+        "key": "sprint",
+        "label": "Sprint / Sprint 220",
+        "match": [
+          "sprint"
+        ],
+        "generation": "S3",
+        "note": "Lightweight version from 2017, up to 40 kg lighter."
+      },
+      {
+        "key": "cup250",
+        "label": "Cup 250",
+        "match": [
+          "cup 250",
+          "cup250",
+          "250 cup"
+        ],
+        "generation": "S3",
+        "note": "Supercharged 2ZR, 246 PS, 2016-2021."
+      },
+      {
+        "key": "cup260",
+        "label": "Cup 260",
+        "match": [
+          "cup 260",
+          "cup260"
+        ],
+        "generation": "S3",
+        "note": "253 PS with aero, from late 2017. Very limited."
+      },
+      {
+        "key": "sport240",
+        "label": "Sport 240 Final Edition",
+        "match": [
+          "sport 240",
+          "sport240"
+        ],
+        "generation": "S3",
+        "note": "243 PS, 2021 only."
+      },
+      {
+        "key": "final",
+        "label": "Final Edition",
+        "match": [
+          "final edition"
+        ],
+        "generation": "S3",
+        "note": "2021 run-out cars (Sport 240 and Cup 250 Final Edition)."
+      }
     ],
     "engines": [
-      {"key": "rover", "label": "Rover K-series", "years": [1996, 2006]},
-      {"key": "toyota", "label": "Toyota", "years": [2004, 2021]}
+      {
+        "key": "rover",
+        "label": "Rover K-series",
+        "years": [
+          1996,
+          2006
+        ]
+      },
+      {
+        "key": "toyota",
+        "label": "Toyota",
+        "years": [
+          2004,
+          2021
+        ]
+      }
     ],
-    "price_bands": {"S1": [20000, 40000], "S2": [20000, 45000], "S3": [35000, 75000]},
+    "price_bands": {
+      "S1": [
+        20000,
+        40000
+      ],
+      "S2": [
+        20000,
+        45000
+      ],
+      "S3": [
+        35000,
+        75000
+      ]
+    },
     "price_band_note": "Rough EUR asking prices for late 2026, from NL and UK listings and the PistonHeads 2025 guides. These are estimates. Limited editions such as the Sport 160, Sport 190, Cup 260 and Final Edition can sit above the band.",
     "defaults": {
-      "countries": ["NL", "BE", "DE", "GB"],
-      "filters": {"year_from": 1996, "price_to": 80000},
-      "note": "A broad search. Every Elise is 1996 or later, and the 80k cap only removes mispriced or limited-edition outliers. GB is included because UK stock is large, but UK cars are right-hand drive. Cars imported to NL that were first registered at least 17 years 10 months ago pay no BPM under the flat-rate table, which covers all S1 and nearly all S2 cars."
+      "countries": [
+        "NL",
+        "BE",
+        "DE",
+        "GB"
+      ],
+      "filters": {
+        "year_from": 1996,
+        "price_to": 80000
+      },
+      "note": "A broad search. Every Elise is 1996 or later, and the 80k cap only removes mispriced or limited-edition outliers. GB is included because UK stock is large, but UK cars are right-hand drive."
     },
-    "exclude_match": ["exige", "opel speedster", "vx220", "evora", "europa", "emira", "elan", "esprit", "340r", "2-eleven", "replica", "kit car", "kitcar", "parts", "onderdelen", "teile", "ersatzteil", "hardtop only", "alleen hardtop", "nur hardtop", "spares", "breaking", "salvage", "schade", "unfall"]
+    "exclude_match": [
+      "exige",
+      "opel speedster",
+      "vx220",
+      "evora",
+      "europa",
+      "emira",
+      "elan",
+      "esprit",
+      "340r",
+      "2-eleven",
+      "replica",
+      "kit car",
+      "kitcar",
+      "parts",
+      "onderdelen",
+      "teile",
+      "ersatzteil",
+      "hardtop only",
+      "alleen hardtop",
+      "nur hardtop",
+      "spares",
+      "breaking",
+      "salvage",
+      "schade",
+      "unfall"
+    ]
   },
   "Lotus|Exige": {
     "generations": [
-      {"key": "S1", "label": "Series 1", "years": [2000, 2001], "engine": "Rover K-series VHPD", "note": "Coupé based on the Elise S1, about 600 built."},
-      {"key": "S2", "label": "Series 2", "years": [2004, 2011], "engine": "Toyota 2ZZ (supercharged S/240R/260)", "note": "Coupé based on the Elise S2."},
-      {"key": "S3", "label": "Series 3", "years": [2012, 2021], "engine": "Toyota 3.5 V6 supercharged", "note": "Longer V6 car, a very different machine and price."}
+      {
+        "key": "S1",
+        "label": "Series 1",
+        "years": [
+          2000,
+          2001
+        ],
+        "engine": "Rover K-series VHPD",
+        "note": "Coupé based on the Elise S1, about 600 built."
+      },
+      {
+        "key": "S2",
+        "label": "Series 2",
+        "years": [
+          2004,
+          2011
+        ],
+        "engine": "Toyota 2ZZ (supercharged S/240R/260)",
+        "note": "Coupé based on the Elise S2."
+      },
+      {
+        "key": "S3",
+        "label": "Series 3",
+        "years": [
+          2012,
+          2021
+        ],
+        "engine": "Toyota 3.5 V6 supercharged",
+        "note": "Longer V6 car, a very different machine and price."
+      }
     ],
-    "defaults": {"countries": ["NL", "BE", "DE", "GB"], "filters": {"year_from": 2000}, "note": "Broad search across all three series."}
+    "defaults": {
+      "countries": [
+        "NL",
+        "BE",
+        "DE",
+        "GB"
+      ],
+      "filters": {
+        "year_from": 2000
+      },
+      "note": "Broad search across all three series."
+    }
   },
   "Porsche|Boxster": {
     "generations": [
-      {"key": "986", "label": "986", "years": [1996, 2004], "engine": "Flat-6 2.5/2.7/3.2", "note": "Check the IMS bearing and RMS on 986 cars."},
-      {"key": "987", "label": "987", "years": [2005, 2012], "engine": "Flat-6 2.7/2.9/3.2/3.4", "note": "Direct-injection 9A1 engines from 2009 (987.2)."},
-      {"key": "981", "label": "981", "years": [2012, 2016], "engine": "Flat-6 2.7/3.4", "note": ""},
-      {"key": "718", "label": "718 (982)", "years": [2016, 2025], "engine": "Turbo flat-4, GTS 4.0 flat-6", "note": ""}
+      {
+        "key": "986",
+        "label": "986",
+        "years": [
+          1996,
+          2004
+        ],
+        "engine": "Flat-6 2.5/2.7/3.2",
+        "note": "Check the IMS bearing and RMS on 986 cars."
+      },
+      {
+        "key": "987",
+        "label": "987",
+        "years": [
+          2005,
+          2012
+        ],
+        "engine": "Flat-6 2.7/2.9/3.2/3.4",
+        "note": "Direct-injection 9A1 engines from 2009 (987.2)."
+      },
+      {
+        "key": "981",
+        "label": "981",
+        "years": [
+          2012,
+          2016
+        ],
+        "engine": "Flat-6 2.7/3.4",
+        "note": ""
+      },
+      {
+        "key": "718",
+        "label": "718 (982)",
+        "years": [
+          2016,
+          2025
+        ],
+        "engine": "Turbo flat-4, GTS 4.0 flat-6",
+        "note": ""
+      }
     ],
-    "defaults": {"countries": ["NL", "BE", "DE"], "filters": {}, "note": "Large market, so start without filters."}
+    "defaults": {
+      "countries": [
+        "NL",
+        "BE",
+        "DE"
+      ],
+      "filters": {},
+      "note": "Large market, so start without filters."
+    }
   },
   "Mazda|MX-5": {
     "generations": [
-      {"key": "NA", "label": "NA", "years": [1989, 1998], "engine": "1.6/1.8", "note": "Check sills and rear arches for rust."},
-      {"key": "NB", "label": "NB", "years": [1998, 2005], "engine": "1.6/1.8", "note": "Check for chassis rust."},
-      {"key": "NC", "label": "NC", "years": [2005, 2015], "engine": "1.8/2.0", "note": ""},
-      {"key": "ND", "label": "ND", "years": [2015, 2026], "engine": "1.5/2.0 Skyactiv", "note": ""}
+      {
+        "key": "NA",
+        "label": "NA",
+        "years": [
+          1989,
+          1998
+        ],
+        "engine": "1.6/1.8",
+        "note": "Check sills and rear arches for rust."
+      },
+      {
+        "key": "NB",
+        "label": "NB",
+        "years": [
+          1998,
+          2005
+        ],
+        "engine": "1.6/1.8",
+        "note": "Check for chassis rust."
+      },
+      {
+        "key": "NC",
+        "label": "NC",
+        "years": [
+          2005,
+          2015
+        ],
+        "engine": "1.8/2.0",
+        "note": ""
+      },
+      {
+        "key": "ND",
+        "label": "ND",
+        "years": [
+          2015,
+          2026
+        ],
+        "engine": "1.5/2.0 Skyactiv",
+        "note": ""
+      }
     ],
-    "defaults": {"countries": ["NL", "BE", "DE"], "filters": {}, "note": "Very large market, so add a price or year filter if there are too many results."}
+    "defaults": {
+      "countries": [
+        "NL",
+        "BE",
+        "DE"
+      ],
+      "filters": {},
+      "note": "Very large market, so add a price or year filter if there are too many results."
+    }
   },
   "BMW|Z4": {
     "generations": [
-      {"key": "E85", "label": "E85/E86", "years": [2002, 2008], "engine": "Straight-6 2.2-3.2 (M)", "note": "Soft-top roadster; E86 is the coupé."},
-      {"key": "E89", "label": "E89", "years": [2009, 2016], "engine": "4-cyl/6-cyl turbo", "note": "Folding hardtop."},
-      {"key": "G29", "label": "G29", "years": [2018, 2026], "engine": "4-cyl/6-cyl turbo", "note": ""}
+      {
+        "key": "E85",
+        "label": "E85/E86",
+        "years": [
+          2002,
+          2008
+        ],
+        "engine": "Straight-6 2.2-3.2 (M)",
+        "note": "Soft-top roadster; E86 is the coupé."
+      },
+      {
+        "key": "E89",
+        "label": "E89",
+        "years": [
+          2009,
+          2016
+        ],
+        "engine": "4-cyl/6-cyl turbo",
+        "note": "Folding hardtop."
+      },
+      {
+        "key": "G29",
+        "label": "G29",
+        "years": [
+          2018,
+          2026
+        ],
+        "engine": "4-cyl/6-cyl turbo",
+        "note": ""
+      }
     ],
-    "defaults": {"countries": ["NL", "BE", "DE"], "filters": {}, "note": ""}
+    "defaults": {
+      "countries": [
+        "NL",
+        "BE",
+        "DE"
+      ],
+      "filters": {},
+      "note": ""
+    }
   },
   "Toyota|MR2": {
     "generations": [
-      {"key": "W10", "label": "Mk1 (AW11)", "years": [1984, 1989], "engine": "4A-GE 1.6", "note": ""},
-      {"key": "W20", "label": "Mk2 (SW20)", "years": [1989, 1999], "engine": "3S-GE / 3S-GTE turbo", "note": ""},
-      {"key": "W30", "label": "Mk3 Roadster (ZZW30)", "years": [1999, 2007], "engine": "1ZZ-FE 1.8", "note": "Same engine family as the Elise S. Pre-cat failure on early cars."}
+      {
+        "key": "W10",
+        "label": "Mk1 (AW11)",
+        "years": [
+          1984,
+          1989
+        ],
+        "engine": "4A-GE 1.6",
+        "note": ""
+      },
+      {
+        "key": "W20",
+        "label": "Mk2 (SW20)",
+        "years": [
+          1989,
+          1999
+        ],
+        "engine": "3S-GE / 3S-GTE turbo",
+        "note": ""
+      },
+      {
+        "key": "W30",
+        "label": "Mk3 Roadster (ZZW30)",
+        "years": [
+          1999,
+          2007
+        ],
+        "engine": "1ZZ-FE 1.8",
+        "note": "Same engine family as the Elise S. Pre-cat failure on early cars."
+      }
     ],
-    "defaults": {"countries": ["NL", "BE", "DE", "GB"], "filters": {}, "note": "UK stock is large but right-hand drive."}
+    "defaults": {
+      "countries": [
+        "NL",
+        "BE",
+        "DE",
+        "GB"
+      ],
+      "filters": {},
+      "note": "UK stock is large but right-hand drive."
+    }
   },
-  "_generic": {"defaults": {"countries": ["NL", "BE", "DE"], "filters": {}}}
+  "_generic": {
+    "defaults": {
+      "countries": [
+        "NL",
+        "BE",
+        "DE"
+      ],
+      "filters": {}
+    }
+  }
 }

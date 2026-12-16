@@ -16,6 +16,7 @@ from urllib.parse import urlsplit, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import classify  # noqa: E402
 import sources  # noqa: E402
 from sources.base import FetchError, classify_error  # noqa: E402
 
@@ -274,6 +275,7 @@ def car_payload(con, row):
                        "error": r.get("last_error"), "count": r.get("count"), "state": state, "message": message,
                        "previously_ok": r.get("count") is not None})
     c["source_status"] = status
+    c["series_list"] = classify.series_list(c["make"], c["model"])
     summary = {"ok": 0, "empty": 0, "blocked": 0, "broken": 0}
     for s in status:
         if s["state"] in summary:
@@ -424,9 +426,12 @@ class Handler(SimpleHTTPRequestHandler):
                 sql = "SELECT * FROM listings WHERE car_id=?" + (" AND active=1" if show == "active" else "")
                 rows = [dict(r) for r in con.execute(sql + " ORDER BY first_seen DESC", (cid,))]
                 names = {k: m.NAME for k, m in sources.SOURCES.items()}
+                car = con.execute("SELECT make, model FROM cars WHERE id=?", (cid,)).fetchone()
                 for r in rows:
                     r["source_name"] = names.get(r["source"], r["source"] or "")
                     r["first_price_eur"] = to_eur(r["first_price"], r["currency"])
+                    if car:
+                        r.update(classify.classify(car["make"], car["model"], r))
                 return self.send_json({"listings": rows})
             if p[2:] == ["history"]:
                 snaps = [dict(r) for r in con.execute(

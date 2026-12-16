@@ -301,19 +301,13 @@ function presetFor(make, model) {
   return null;
 }
 const presetName = (P) => P.key.replace("|", " ");
-const inYears = (y, r) => y != null && Array.isArray(r) && y >= r[0] && y <= r[1];
 const listingText = (l) => ` ${[l.title, l.version].filter(Boolean).join(" ")} `.toLowerCase();
 const matchesAny = (text, arr) => (arr || []).some((m) => text.includes(String(m).toLowerCase()));
 
-/** Typical price band (EUR) for a listing from its generation, or null. */
+/** Typical price band (EUR) for a listing from its server-assigned series, or null. */
 function typicalBand(P, l) {
-  const bands = P?.price_bands;
-  if (!bands || l.year == null) return null;
-  const v = (P.variants || []).find((v) => v.generation && matchesAny(listingText(l), v.match));
-  if (v && bands[v.generation]) return { lo: bands[v.generation][0], hi: bands[v.generation][1], label: v.generation };
-  const gens = (P.generations || []).filter((g) => inYears(l.year, g.years) && bands[g.key]);
-  if (!gens.length) return null;
-  return { lo: Math.min(...gens.map((g) => bands[g.key][0])), hi: Math.max(...gens.map((g) => bands[g.key][1])), label: gens.map((g) => g.key).join("/") };
+  const b = P?.price_bands?.[l.series];
+  return b ? { lo: b[0], hi: b[1], label: l.series } : null;
 }
 
 /* ------------------------------------------------------------------ source status */
@@ -352,7 +346,7 @@ const S = {
   editing: null,
   lastRefreshing: false,
   openPop: null,
-  qf: { gen: [], variant: [], engine: [], hide: true },
+  qf: { series: "", group: "", hide: true },
   presetKey: null,
   lastErr: "",
 };
@@ -418,7 +412,7 @@ function renderSidebar() {
 }
 
 async function selectCar(id) {
-  if (S.carId !== id) S.qf = { gen: [], variant: [], engine: [], hide: true };
+  S.qf = QF[id] ||= { series: "", group: "", hide: true };
   S.carId = id;
   localStorage.setItem("car", id);
   S.listings = [];
@@ -613,18 +607,16 @@ const SORTERS = {
   newest: (a, b) => b.first_seen - a.first_seen,
 };
 
-/** Builds the quick-filter groups for a car's preset over a set of listings. */
-function quickFilters(P, rows) {
-  if (!P) return [];
-  const groups = [];
-  if (P.generations?.length) groups.push({ key: "gen", items: P.generations.map((g) => ({ id: g.key, label: g.key, title: `${g.label} · ${g.years[0]}–${g.years[1]}${g.engine ? " · " + g.engine : ""}`, test: (l) => inYears(l.year, g.years) })) });
-  if (P.variants?.length) groups.push({ key: "variant", items: P.variants.map((v) => ({ id: v.key, label: v.label, title: v.note || "", test: (l) => matchesAny(listingText(l), v.match) })) });
-  if (P.engines?.length) groups.push({ key: "engine", items: P.engines.map((e) => ({ id: e.key, label: e.label, title: `${e.years[0]}–${e.years[1]}`, test: (l) => inYears(l.year, e.years) })) });
-  for (const g of groups) {
-    for (const it of g.items) it.count = rows.filter(it.test).length;
-    g.items = g.items.filter((it) => it.count || S.qf[g.key].includes(it.id));
-  }
-  return groups.filter((g) => g.items.length);
+const QF = {}; // per-car selector state, kept in memory
+const SRC_DOMAIN = { autoscout24: "autoscout24.com", marktplaats: "marktplaats.nl", twodehands: "2dehands.be", mobilede: "mobile.de", gaspedaal: "gaspedaal.nl", autotrack: "autotrack.nl", kleinanzeigen: "kleinanzeigen.de", autouncle: "autouncle.nl", classictrader: "classic-trader.com", carandclassic: "carandclassic.com", classicdriver: "classicdriver.com", pistonheads: "pistonheads.com", collectingcars: "collectingcars.com", seloc: "seloc.org" };
+
+/** Builds one selector button; `html` must already be escaped. */
+function qfBtn(html, on, onclick, title = "") {
+  const b = chip(html, on);
+  b.title = title;
+  b.setAttribute("aria-pressed", String(on));
+  b.onclick = onclick;
+  return b;
 }
 
 function renderTab() {
@@ -638,20 +630,21 @@ function renderTab() {
   const isOther = (l) => excl && matchesAny(listingText(l), excl);
   const otherCount = excl ? S.listings.filter(isOther).length : 0;
   const base = excl && S.qf.hide ? S.listings.filter((l) => !isOther(l)) : [...S.listings];
-  const groups = quickFilters(P, base);
-  let rows = base;
-  for (const g of groups) {
-    const sel = S.qf[g.key];
-    if (!sel.length) continue;
-    const tests = g.items.filter((it) => sel.includes(it.id)).map((it) => it.test);
-    rows = rows.filter((l) => tests.some((t) => t(l)));
-  }
+  const SL = c.series_list || [];
+  const q = S.qf;
+  if (q.series && q.series !== "_none" && !SL.some((x) => x.key === q.series)) q.series = q.group = "";
+  const cnt = (rs, f) => rs.filter(f).length;
+  const cur = SL.find((x) => x.key === q.series);
+  const inSeries = q.series === "_none" ? base.filter((l) => !l.series) : q.series ? base.filter((l) => l.series === q.series) : base;
+  const groups = (cur?.groups || []).map((g) => ({ ...g, count: cnt(inSeries, (l) => l.group === g.key) })).filter((g) => g.count);
+  if (q.group && !groups.some((g) => g.key === q.group)) q.group = "";
+  const rows = q.group ? inSeries.filter((l) => l.group === q.group) : [...inSeries];
   rows.sort(SORTERS[S.sort] || SORTERS.newest);
-  const anyQf = S.qf.gen.length || S.qf.variant.length || S.qf.engine.length;
+  const anyQf = !!q.series;
 
-  const prevScroll = body.querySelector(".qf")?.scrollLeft || 0;
+  const prevScroll = [...body.querySelectorAll(".qf")].map((e) => e.scrollLeft);
   body.innerHTML = `
-    <div class="toolbar"><div class="qf" id="qf"></div></div>
+    <div class="toolbar"><div class="qf-rows"><div class="qf" id="qf"></div><div class="qf" id="qf2"></div></div></div>
     <div id="results"></div>`;
   $("#tabs-end").innerHTML = `
     <label class="switch"><input type="checkbox" id="show-sold" ${S.showSold ? "checked" : ""}><span class="track"></span><span class="cname">Show sold</span><span class="ccode">Sold</span></label>
@@ -662,32 +655,52 @@ function renderTab() {
       <option value="mileage">Lowest mileage</option>
       <option value="year">Year: newest</option>
     </select>`;
-  const qf = $("#qf");
+  const qf = $("#qf"), qf2 = $("#qf2");
+  const pick = (series, group = "") => () => { q.series = series; q.group = group; renderTab(); };
+  if (SL.length) {
+    const seg = document.createElement("div");
+    seg.className = "seg";
+    seg.setAttribute("role", "group");
+    const add = (key, label, n) => {
+      const b = qfBtn(`${esc(label)} <span class="count">${n}</span>`, q.series === key, pick(key));
+      b.className = "seg-btn" + (q.series === key ? " on" : "");
+      seg.appendChild(b);
+    };
+    add("", "All", base.length);
+    for (const x of SL) add(x.key, x.label, cnt(base, (l) => l.series === x.key));
+    const unk = cnt(base, (l) => !l.series);
+    if (unk) add("_none", "Unknown", unk);
+    qf.appendChild(seg);
+  }
   if (excl) {
     const model = P.key.split("|")[1];
     const t = document.createElement("label");
     t.className = "switch";
     t.title = `Hides parts, other ${P.key.split("|")[0]} models and similar results`;
-    t.innerHTML = `<input type="checkbox" ${S.qf.hide ? "checked" : ""}><span class="track"></span>Hide non-${esc(model)}${otherCount ? ` <span class="muted num">(${otherCount})</span>` : ""}`;
-    t.querySelector("input").onchange = (e) => { S.qf.hide = e.target.checked; renderTab(); };
+    t.innerHTML = `<input type="checkbox" ${q.hide ? "checked" : ""}><span class="track"></span>Hide non-${esc(model)}${otherCount ? ` <span class="muted num">(${otherCount})</span>` : ""}`;
+    t.querySelector("input").onchange = (e) => { q.hide = e.target.checked; renderTab(); };
+    t.style.marginLeft = "auto";
     qf.appendChild(t);
   }
-  groups.forEach((g) => {
-    if (qf.children.length) qf.insertAdjacentHTML("beforeend", '<span class="divider"></span>');
-    for (const it of g.items) {
-      const on = S.qf[g.key].includes(it.id);
-      const b = chip(`${esc(it.label)} <span class="count">${it.count}</span>`, on);
-      b.title = it.title;
-      b.setAttribute("aria-pressed", String(on));
-      b.onclick = () => { S.qf[g.key] = on ? S.qf[g.key].filter((x) => x !== it.id) : [...S.qf[g.key], it.id]; renderTab(); };
-      qf.appendChild(b);
-    }
+  if (groups.length) {
+    const cluster = (label, gs) => {
+      if (label) qf2.insertAdjacentHTML("beforeend", `${qf2.children.length ? '<span class="divider"></span>' : ""}<span class="qf-label">${esc(label)}</span>`);
+      for (const g of gs) qf2.appendChild(qfBtn(`${esc(g.label)} <span class="count">${g.count}</span>`, q.group === g.key, pick(q.series, q.group === g.key ? "" : g.key)));
+    };
+    const rv = groups.filter((g) => g.key.startsWith("s2-rover")), ty = groups.filter((g) => g.key.startsWith("s2-toy"));
+    const rest = groups.filter((g) => !rv.includes(g) && !ty.includes(g));
+    if (rv.length) cluster("Rover", rv);
+    if (ty.length) cluster("Toyota", ty);
+    if (rest.length) cluster(rv.length || ty.length ? "Other" : "", rest);
+  }
+  [qf, qf2].forEach((el, i) => {
+    el.hidden = !el.children.length;
+    el.scrollLeft = prevScroll[i] || 0;
+    const fade = () => el.classList.toggle("fade-r", el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    el.onscroll = fade;
+    requestAnimationFrame(fade);
   });
-  qf.scrollLeft = prevScroll;
-  qf.parentElement.hidden = !qf.children.length;
-  const fade = () => qf.classList.toggle("fade-r", qf.scrollLeft + qf.clientWidth < qf.scrollWidth - 4);
-  qf.onscroll = fade;
-  requestAnimationFrame(fade);
+  qf.parentElement.parentElement.hidden = !qf.children.length && !qf2.children.length;
   $("#sort").value = S.sort;
   $("#sort").onchange = (e) => { S.sort = e.target.value; localStorage.setItem("sort", S.sort); renderTab(); };
   $("#show-sold").onchange = (e) => { S.showSold = e.target.checked; S.listings = []; loadCarData(); };
@@ -700,17 +713,17 @@ function renderTab() {
   if (!rows.length) {
     const busy = S.state.refreshing || c.waiting || (c.source_status || []).some((s) => s.covered && srcState(s) == null);
     out.innerHTML = S.listings.length
-      ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>No matches</h2><p>None of the ${nf.format(base.length)} listings match these quick filters.</p><button class="btn btn-secondary" id="qf-clear">Clear filters</button></div>`
+      ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>No matches</h2><p>None of the ${nf.format(base.length)} listings match this selection.</p><button class="btn btn-secondary" id="qf-clear">Clear filters</button></div>`
       : busy
         ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>Searching…</h2><p>Looking through the selected sites. Results appear in a few minutes.</p></div>`
         : `<div class="empty"><div class="ico">${ICON.car}</div><h2>Nothing for sale right now</h2><p>Try more countries or sites, or loosen the filters.</p></div>`;
     const clr = $("#qf-clear");
-    if (clr) clr.onclick = () => { S.qf = { ...S.qf, gen: [], variant: [], engine: [] }; renderTab(); };
+    if (clr) clr.onclick = () => { S.qf.series = S.qf.group = ""; renderTab(); };
     return;
   }
   if (anyQf) {
     out.insertAdjacentHTML("beforeend", `<p class="result-note">Showing ${nf.format(rows.length)} of ${nf.format(base.length)} · <button id="qf-clear">Clear</button></p>`);
-    $("#qf-clear").onclick = () => { S.qf = { ...S.qf, gen: [], variant: [], engine: [] }; renderTab(); };
+    $("#qf-clear").onclick = () => { S.qf.series = S.qf.group = ""; renderTab(); };
   }
   const grid = document.createElement("div");
   grid.className = "grid";
@@ -735,7 +748,11 @@ function listingCard(l, P, now, firstScan = 0) {
     if (l.price_eur < band.lo) ctx = `<span class="ctx low" title="${esc(range)}">Below typical</span>`;
     else if (l.price_eur > band.hi) ctx = `<span class="ctx" title="${esc(range)}">Above typical</span>`;
   }
-  const place = l.city || l.seller || "";
+  const cname = S.state.countries?.[l.country] || l.country || "";
+  const srcName = l.source_name || l.source || "";
+  const dom = SRC_DOMAIN[l.source];
+  const alt = l.currency !== "EUR" && l.price != null ? `<span class="price-alt">${esc(money(l.price, l.currency))}</span>` : "";
+  const hasEur = l.price_eur != null;
   const card = document.createElement("article");
   card.className = "card" + (l.active ? "" : " sold");
   card.innerHTML = `
@@ -750,20 +767,23 @@ function listingCard(l, P, now, firstScan = 0) {
     </a>
     <div class="body">
       <div class="price-row">
-        <span class="price">${esc(money(l.price, l.currency))}</span>
-        ${l.currency !== "EUR" && l.price_eur ? `<span class="price-alt">≈ ${esc(eur(l.price_eur))}</span>` : ""}
-        ${drop ? `<span class="price-was">${esc(money(l.first_price, l.currency))}</span>` : ""}
+        <span class="price">${esc(hasEur ? eur(l.price_eur) : money(l.price, l.currency))}</span>
+        ${hasEur ? alt : ""}
+        ${drop ? `<span class="price-was">${esc(l.first_price_eur != null ? eur(l.first_price_eur) : money(l.first_price, l.currency))}</span>` : ""}
         ${ctx}
       </div>
       <div class="title" title="${esc(title)}">${esc(title)}</div>
       <div class="meta" title="${esc(metaFull)}">${esc(meta) || "&nbsp;"}</div>
-      <div class="loc">${flag(l.country)}${place ? `<span class="place">${esc(place)}</span><span class="dotsep">·</span>` : ""}<span class="src">${esc(l.source_name || l.source || "")}</span></div>
+      <div class="loc">${flag(l.country)}<span class="place">${esc(cname)}${l.city ? ` · ${esc(l.city)}` : ""}</span></div>
+      <div class="loc src-row">${dom ? `<img class="src-logo" loading="lazy" alt="" width="14" height="14" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="src">${esc(srcName)}</span></div>
       <div class="actions">
         <a class="btn btn-secondary" href="${esc(l.url)}" target="_blank" rel="noopener">View listing ${ICON.arrow}</a>
         <button class="icon-btn bordered" data-hist title="Price history" aria-label="Price history">${ICON.chart}</button>
       </div>
     </div>`;
   const img = card.querySelector("img");
+  const logo = card.querySelector(".src-logo");
+  if (logo) logo.onerror = () => { logo.hidden = true; };
   if (img) img.onerror = () => { img.remove(); card.querySelector(".noimg").hidden = false; };
   card.querySelector("[data-hist]").onclick = () => openListingHistory(l);
   return card;
@@ -1057,7 +1077,7 @@ $("#car-form").addEventListener("submit", async (e) => {
     } else {
       const r = await api("cars", { method: "POST", body });
       S.carId = r.id;
-      S.qf = { gen: [], variant: [], engine: [], hide: true };
+      S.qf = QF[r.id] ||= { series: "", group: "", hide: true };
       localStorage.setItem("car", r.id);
     }
     $("#car-dialog").close();
