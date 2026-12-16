@@ -43,7 +43,7 @@ def stock(car, countries, key, name, url, prefix):
         price = prices[-1]
         if key == "hofmanns":
             info = info[price.end():].strip()
-        title = re.split(r"\s+(?:registered\b|hilton & moss\b|£|\d{4}\s*\||view details\b)", info, 1, flags=re.I)[0]
+        title = re.split(r"\s+(?:registered\b|hilton & moss\b|£|\d{4}\s*\||view details\b)", info, maxsplit=1, flags=re.I)[0]
         if not matches_text(car, title[:90]) or re.search(r"\b(?:sold|reserved|deposit taken)\b", info, re.I):
             continue
         miles = re.search(r"\b([\d,]+)\s*miles\b", info, re.I)
