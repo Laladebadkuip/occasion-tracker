@@ -43,6 +43,13 @@ NL = page([vehicle("www.autouncle.nl", "nl-nl", 14070659, "tweedehands-1999-lotu
 
 
 class T(unittest.TestCase):
+    def test_seller_headline_is_bound_to_matching_ad(self):
+        cards = """<h3><a data-testid="listing-item--details" href="/nl-nl/d/99">Elise</a></h3><p>S2</p>
+        <h3><a data-testid="listing-item--details"
+        href="/nl-nl/d/14070659-tweedehands-1999-lotus-elise-120-pk">Elise</a></h3><p>S1 LHD</p>"""
+        items, _ = src.parse_page(NL + cards, "NL")
+        self.assertEqual(items[0]["version"], "S1 LHD")
+
     def test_parse_uk(self):
         items, total = src.parse_page(UK, "GB")
         self.assertEqual(total, 2)

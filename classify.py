@@ -103,6 +103,10 @@ def classify_elise(title, version, year, power, detail=""):
         series = "S2"
     elif _has(t, "sport 220", "sport220", "sport 240", "cup 250", "cup250", "cup 260", "sprint", " 1.6", "final edition"):
         series = "S3"
+    elif ("S1" in tags and variant and year and 1996 <= year <= 2000
+          and not _s2_variant(t, None) and re.search(r"\b(?:MK1|Sport 160)\b", detail or "", re.I)):
+        # A seller-identified Mk1 111S or S1 Sport 160 outweighs the power heuristic.
+        series = "S1"
     elif "S1" in tags and variant:
         # A conflicting variant may be a modification or a bad category.
         series = None
@@ -118,6 +122,8 @@ def classify_elise(title, version, year, power, detail=""):
         engine = "rover"
         if _has(t, "type 49", "millennium", "50th", "anniversary"):
             group = "s1-ed"
+        elif "111s" in t and "sport 160" not in t:
+            group = "s1-111s"
         elif _has(t, "sport 135", "sport 160") or (hp and hp >= 150) or (hp and 130 <= hp <= 138):
             group = "s1-sport"
         elif _has(t, "111s", "111 s ", "vvc") or (hp and 140 <= hp <= 149):

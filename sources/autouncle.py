@@ -14,6 +14,10 @@ import json
 import re
 import urllib.parse
 
+from bs4 import BeautifulSoup
+
+from classify import series_tags
+
 from .base import BlockedError, LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits, make_listing, matches_text)
 
@@ -144,9 +148,21 @@ def parse_page(html, country):
             return [], 0
         raise LayoutError("AutoUncle changed its page layout (no listing data found). The tracker needs an update.")
     items = []
+    # The JSON-LD name often contains only the power. The adjacent seller
+    # headline identifies the variant even when the detail page is unavailable.
+    headlines = {}
+    if "listing-item--details" in html:
+        soup = BeautifulSoup(html, "html.parser")
+        for link in soup.select('h3 > a[data-testid="listing-item--details"][href]'):
+            subtitle = link.parent.find_next_sibling()
+            if subtitle and subtitle.name == "p":
+                headlines[urllib.parse.urlsplit(link["href"]).path] = subtitle.get_text(" ", strip=True)
     for el in item_list.get("itemListElement") or []:
         it = parse_vehicle((el or {}).get("item") if isinstance(el, dict) else None, country)
         if it:
+            headline = headlines.get(urllib.parse.urlsplit(it["url"]).path)
+            if headline and it["title"].lower() == "lotus elise" and series_tags(headline):
+                it["version"] = headline
             items.append(it)
     return items, digits(item_list.get("numberOfItems"))
 

@@ -15,6 +15,56 @@ from sources.base import make_listing
 
 
 class AdTextTest(unittest.TestCase):
+    def test_seller_specs_require_corroboration(self):
+        car = """<h1>Lotus Elise</h1><dl><dt>First registration</dt><dd>05/1998</dd>
+                 <dt>Power</dt><dd>88 kW (120 hp)</dd></dl>"""
+        hint = lambda html: elise_text.page_hint(html, "autoscout24")
+        self.assertEqual(hint(car), "S1")
+        self.assertEqual(hint(car.replace("05/1998", "1998")), "")
+        self.assertEqual(hint(car.replace("05/1998", "05/2001")), "")
+        self.assertEqual(hint(car.replace("88 kW", "90 kW")), "")
+        for conflict in ("S2", "111R", "135R"):
+            result = classify.classify_elise("Lotus Elise", conflict, 1998, "", hint(car))
+            self.assertNotEqual(result["series"], "S1")
+        self.assertEqual(elise_text.page_hint("<dt>Code fabrikant</dt><dd>S1</dd>", "classictrader"), "S1")
+
+    def test_power_does_not_override_identified_sport_160(self):
+        ad = '<h1>Lotus Elise 111 S</h1><div itemprop="description">Dieser Lotus Elise S1 Sport 160</div>'
+        hint = elise_text.page_hint(ad, "autoscout24")
+        for version, expected in (("111 S", "S1"), ("S2 111 S", "S2")):
+            result = classify.classify_elise("Lotus Elise", version, 2000, "160 hp", hint)
+            self.assertEqual(result["series"], expected)
+
+    def test_original_seller_link_and_conflict(self):
+        url = "https://www.autouncle.nl/nl-nl/d/123-lotus-elise"
+        def link(ad_id, target):
+            return json.dumps({"car": {"id": ad_id, "displayableAdvert": {"url": target}}},
+                              separators=(",", ":"))
+        target = "https://www.autoscout24.nl/aanbod/lotus-elise-123"
+        page = "<h1>Lotus Elise</h1><p>S1</p>" + link("99", target + "4") + link("123", target)
+        with patch("elise_text._read", side_effect=[page, "<h1>Lotus Elise S2</h1>"]) as read:
+            hint = elise_text.fetch_hint(url, "autouncle")
+            read.assert_called_with(target)
+            self.assertEqual(classify.classify_elise("Elise", "", 1999, "", hint)["series"], "S2")
+        for bad in ("http://www.autoscout24.nl/aanbod/123", "https://example.test/aanbod/123",
+                    "https://www.autoscout24.nl@other.test/aanbod/123", "https://www.autoscout24.nl/img/1"):
+            self.assertIsNone(elise_text._original_ad(link("123", bad), url))
+
+    def test_gaspedaal_redirect(self):
+        from io import BytesIO
+        from urllib.error import HTTPError
+        from unittest.mock import MagicMock
+        url = "https://www.gaspedaal.nl/api/proxy/redirect/vehicle/1"
+        target = "https://www.autoscout24.nl/aanbod/lotus-elise-1"
+        response = MagicMock()
+        response.headers.get_content_type.return_value = "text/html"
+        response.read.return_value = b"<h1>Lotus Elise S1</h1>"
+        with patch("urllib.request.build_opener") as opener:
+            redirect = HTTPError(url, 302, "", {"Location": target}, BytesIO())
+            opener.return_value.open.side_effect = [redirect, response]
+            self.assertEqual(elise_text.fetch_hint(url, "gaspedaal"), "S1")
+            self.assertEqual(opener.return_value.open.call_args.args[0].full_url, target)
+
     def test_autouncle_subtitle(self):
         for subtitle, expected in (("S2 111 occasion", "S2"), ("111S MK1", "S1"), ("120 ch", None)):
             html = f"<h1>Lotus Elise 2000</h1><p>{subtitle}</p><h2>More Elise S1</h2>"
