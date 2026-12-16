@@ -54,7 +54,7 @@ GROUPS = {
 GROUP_LABEL = {k: v for groups in GROUPS.values() for k, v in groups}
 
 
-def classify_elise(title, version, year, power):
+def classify_elise(title, version, year, power, photo=None):
     t = f" {title or ''} {version or ''} ".lower()
     hp = horsepower(power, version, title)
 
@@ -83,6 +83,10 @@ def classify_elise(title, version, year, power):
         series = "S3"
     if series in ("S2", "S3") and year and year <= 1999:
         series = "S1"
+
+    # a photo verdict beats year-based guesses, never an explicit S1/S2/S3 tag in the ad
+    if photo in ("S1", "S2", "S3") and not _explicit_series(t):
+        series = photo
 
     engine = group = None
     if series == "S1":
@@ -155,11 +159,22 @@ def _preset(make, model):
     return None
 
 
-def classify(make, model, listing):
+def is_elise(make, model):
+    return (make or "").lower() == "lotus" and (model or "").lower() == "elise"
+
+
+def needs_photo_check(listing):
+    """True when only the year/power decided S1 vs S2, i.e. the ad text has no series tag."""
+    t = f" {listing.get('title') or ''} {listing.get('version') or ''} ".lower()
+    return bool(listing.get("image")) and not _explicit_series(t) and \
+        classify_elise(listing.get("title"), listing.get("version"), listing.get("year"), listing.get("power"))["series"] in ("S1", "S2")
+
+
+def classify(make, model, listing, photo=None):
     """Return {series, engine, group, group_label} for a listing row (dict)."""
     title, version, year = listing.get("title"), listing.get("version"), listing.get("year")
     if (make or "").lower() == "lotus" and (model or "").lower() == "elise":
-        return classify_elise(title, version, year, listing.get("power"))
+        return classify_elise(title, version, year, listing.get("power"), photo)
     out = {"series": None, "engine": None, "group": None, "group_label": None}
     p = _preset(make, model)
     if p and year:

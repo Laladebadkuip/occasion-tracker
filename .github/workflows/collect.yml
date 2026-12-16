@@ -59,6 +59,8 @@ jobs:
           rm -rf data/debug
           if [ "${{ inputs.dump }}" = "true" ]; then export OT_DUMP_DIR=data/debug; fi
           python collect.py $ARGS
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
       - name: Save data
         working-directory: data

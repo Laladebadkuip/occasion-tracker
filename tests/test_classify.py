@@ -27,3 +27,16 @@ class T(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhotoTest(unittest.TestCase):
+    def test_photo_overrides_year_not_tag(self):
+        self.assertEqual(c("Lotus Elise", "120 PS", 2000, "", photo="S2")["series"], "S2")
+        self.assertEqual(c("Lotus Elise S1", "", 2000, "", photo="S2")["series"], "S1")
+        self.assertEqual(c("Lotus Elise", "120 PS", 2000, "", photo="UNSURE")["series"], "S1")
+
+    def test_needs_check(self):
+        from classify import needs_photo_check
+        self.assertTrue(needs_photo_check({"title": "Lotus Elise", "version": "120 PS", "year": 1999, "image": "x"}))
+        self.assertFalse(needs_photo_check({"title": "Lotus Elise S1", "year": 1999, "image": "x"}))
+        self.assertFalse(needs_photo_check({"title": "Lotus Elise", "year": 1999, "image": None}))

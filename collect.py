@@ -15,6 +15,7 @@ import time
 
 import classify
 import server
+import vision
 import sources
 
 INTERVALS = {"15min": 900, "minute": 900, "hour": 3600, "day": 86400, "manual": None}
@@ -77,6 +78,7 @@ def export(con, data_dir, cfg):
     names = {k: m.NAME for k, m in sources.SOURCES.items()}
     cutoff = time.time() - SOLD_VISIBLE_DAYS * 86400
     state["listings"] = {}
+    vision.init(con)
     hist_dir = os.path.join(data_dir, "history")
     os.makedirs(hist_dir, exist_ok=True)
     keep = set()
@@ -85,10 +87,16 @@ def export(con, data_dir, cfg):
         rows = [dict(r) for r in con.execute(
             "SELECT * FROM listings WHERE car_id=? AND (active=1 OR last_seen>=?) ORDER BY first_seen DESC",
             (cid, cutoff))]
+        photos = vision.cached(con)
+        if classify.is_elise(car["make"], car["model"]):
+            todo = [r for r in rows if r["active"] and r["id"] not in photos and classify.needs_photo_check(r)]
+            if vision.check(con, todo):
+                photos = vision.cached(con)
         for r in rows:
             r["source_name"] = names.get(r["source"], r["source"] or "")
             r["first_price_eur"] = server.to_eur(r["first_price"], r["currency"])
-            r.update(classify.classify(car["make"], car["model"], r))
+            r.update(classify.classify(car["make"], car["model"], r, photos.get(r["id"])))
+            r["photo_checked"] = r["id"] in photos
         car["series_list"] = classify.series_list(car["make"], car["model"])
         state["listings"][str(cid)] = rows
         ids = {r["id"] for r in rows}
