@@ -84,11 +84,25 @@ def http_get(url, headers=None, json_body=None, method="GET", timeout=30, source
             status, text = e.code, ""
         except Exception as e:
             raise FetchError(f"Could not reach {source} ({e})")
+    _dump(source, url, status, text)
     if status in (401, 403, 429, 503):
         raise FetchError(f"{source} blocked the request (HTTP {status}). Try a slower refresh interval.")
     if status >= 400:
         raise FetchError(f"{source} returned HTTP {status}")
     return text
+
+
+def _dump(source, url, status, text):
+    """Debug aid: with OT_DUMP_DIR set, save the first response per source (used to fix parsers)."""
+    import os
+    d = os.environ.get("OT_DUMP_DIR")
+    if not d:
+        return
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, slug(source) + ".html")
+    if not os.path.exists(path):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f"<!-- {status} {url} -->\n{text or ''}")
 
 
 def polite_sleep(seconds=1.5):

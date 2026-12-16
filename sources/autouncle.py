@@ -126,8 +126,14 @@ def parse_vehicle(item, country):
         mileage=_mileage_km(item.get("mileageFromOdometer")), year=digits(item.get("vehicleModelDate")),
         fuel=item.get("fuelType") or "", gear=item.get("vehicleTransmission") or "",
         power=_power(item.get("vehicleEngine")), image=image if isinstance(image, str) else None,
-        country=place.get("addressCountry") or country, city=place.get("addressLocality") or "",
+        country=_country(place.get("addressCountry")) or country, city=place.get("addressLocality") or "",
         seller=seller, currency=(offers.get("priceCurrency") or "EUR").upper())
+
+
+def _country(value):
+    if isinstance(value, dict):
+        value = value.get("name") or value.get("identifier") or ""
+    return value if isinstance(value, str) and len(value) == 2 else ""
 
 
 def parse_page(html, country):

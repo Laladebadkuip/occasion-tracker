@@ -11,6 +11,9 @@ on:
       car:
         description: "Only this car id (optional)"
         default: ""
+      dump:
+        description: "Save raw site responses to data/debug (for fixing sources)"
+        default: "false"
 
 permissions:
   contents: write
@@ -53,6 +56,8 @@ jobs:
           ARGS="--data data"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
           if [ -n "${{ inputs.car }}" ]; then ARGS="$ARGS --car ${{ inputs.car }}"; fi
+          rm -rf data/debug
+          if [ "${{ inputs.dump }}" = "true" ]; then export OT_DUMP_DIR=data/debug; fi
           python collect.py $ARGS
 
       - name: Save data
