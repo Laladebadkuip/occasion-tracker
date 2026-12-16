@@ -35,10 +35,20 @@ def _has(text, *words):
 
 
 def _explicit_series(t):
-    for n in "123":
-        if re.search(rf"\b(s{n}|series ?{n}|serie ?{n}|mk ?{n}|mk{n})\b", t):
-            return "S" + n
-    return None
+    # Match the first tag, including European spellings. "S 1.8" is a trim + displacement.
+    match = re.search(
+        r"\b(?:s|s[eé]ries?|mk|mark)[\s._-]*(iii|ii|i|[123])\b(?![.,]\d)"
+        r"|\belise[\s_-]+(iii|ii|i)\b", t)
+    if not match:
+        return None
+    tag = match.group(1) or match.group(2)
+    return "S" + (str(len(tag)) if tag.startswith("i") else tag)
+
+
+def _s2_variant(t, hp):
+    # A 111S existed in both generations. Power alone could also mean an S1 Sport 160.
+    return bool(re.search(r"\b(?:111|135)[ -]?r\b", t) or
+                (re.search(r"\b111[ -]?s\b", t) and hp and 155 <= hp <= 162))
 
 
 # group key -> label, per series (order = display order)
@@ -57,8 +67,11 @@ GROUP_LABEL = {k: v for groups in GROUPS.values() for k, v in groups}
 def classify_elise(title, version, year, power, photo=None):
     t = f" {title or ''} {version or ''} ".lower()
     hp = horsepower(power, version, title)
+    t = re.sub(r"\b(111|135)[ -]([rs])\b", r"\1\2", t)
 
-    series = _explicit_series(t)
+    tag = _explicit_series(t)
+    variant = _s2_variant(t, hp)
+    series = tag or ("S2" if variant else None)
     if not series:
         if _has(t, "type 49", "sport 135", "sport 160", "millennium", "50th", "anniversary"):
             series = "S1"
@@ -75,17 +88,18 @@ def classify_elise(title, version, year, power, photo=None):
         else:
             series = "S3"
     # hard limits that override any tag or version hint
-    if series == "S1" and year and year >= 2001 and _explicit_series(t) != "S1":
+    if series == "S1" and year and year >= 2001 and tag != "S1":
         series = "S2"
     if series == "S1" and year and year >= 2002:
         series = "S2"
-    if series == "S2" and year and year >= 2012 and not _explicit_series(t):
+    if series == "S2" and year and year >= 2012 and not tag:
         series = "S3"
-    if series in ("S2", "S3") and year and year <= 1999:
+    if series in ("S2", "S3") and year and year <= 1999 and not (tag or variant):
         series = "S1"
 
-    # a photo verdict beats year-based guesses, never an explicit S1/S2/S3 tag in the ad
-    if photo in ("S1", "S2", "S3") and not _explicit_series(t):
+    # Only use a photo to resolve uncertain years, never to undo strong model evidence.
+    if (photo in ("S1", "S2", "S3") and not (tag or variant)
+            and not (photo == "S1" and year and year >= 2002)):
         series = photo
 
     engine = group = None
@@ -166,6 +180,8 @@ def is_elise(make, model):
 def needs_photo_check(listing):
     """True when only the year/power decided S1 vs S2, i.e. the ad text has no series tag."""
     t = f" {listing.get('title') or ''} {listing.get('version') or ''} ".lower()
+    if _s2_variant(t, horsepower(listing.get("power"), listing.get("version"), listing.get("title"))):
+        return False
     return bool(listing.get("image")) and not _explicit_series(t) and \
         classify_elise(listing.get("title"), listing.get("version"), listing.get("year"), listing.get("power"))["series"] in ("S1", "S2")
 
