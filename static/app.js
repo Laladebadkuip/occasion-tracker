@@ -275,6 +275,7 @@ modeReady.then(() => {
 
 /* ------------------------------------------------------------------ icons */
 const ICON = {
+  clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>',
   chart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M5 15l4-4 3 3 6-7"/></svg>',
   chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>',
@@ -604,7 +605,7 @@ const SORTERS = {
   price_desc: (a, b) => (b.price_eur ?? -1) - (a.price_eur ?? -1),
   mileage: (a, b) => (a.mileage ?? 1e12) - (b.mileage ?? 1e12),
   year: (a, b) => (b.year ?? 0) - (a.year ?? 0),
-  newest: (a, b) => b.first_seen - a.first_seen,
+  newest: (a, b) => (b.listed_at || b.first_seen) - (a.listed_at || a.first_seen),
 };
 
 const QF = {}; // per-car selector state, kept in memory
@@ -734,6 +735,18 @@ function renderTab() {
   out.appendChild(grid);
 }
 
+const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const dateYearFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+function whenText(l) {
+  const ts = l.listed_at || l.first_seen;
+  if (!ts) return "";
+  const d = new Date(ts * 1000);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  const day = (sameYear ? dateFmt : dateYearFmt).format(d);
+  return l.listed_at ? `Listed ${day}` : `Found ${day}, ${timeFmt.format(d)}`;
+}
+
 function listingCard(l, P, now, firstScan = 0) {
   const drop = l.first_price && l.price < l.first_price ? l.first_price - l.price : 0;
   const isNew = now - l.first_seen < 86400 && l.first_seen > firstScan;
@@ -775,6 +788,7 @@ function listingCard(l, P, now, firstScan = 0) {
       <div class="title" title="${esc(title)}">${esc(title)}</div>
       <div class="meta" title="${esc(metaFull)}">${esc(meta) || "&nbsp;"}</div>
       <div class="loc">${flag(l.country)}<span class="place">${esc(cname)}${l.city ? ` · ${esc(l.city)}` : ""}</span></div>
+      <div class="when" title="${esc(l.listed_at ? "Date the ad was placed, according to the site" : "The site doesn't show when the ad was placed; this is when the tracker first found it")}">${ICON.clock || ""}${esc(whenText(l))}</div>
       <div class="loc src-row">${dom ? `<img class="src-logo" loading="lazy" alt="" width="14" height="14" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="src">${esc(srcName)}</span></div>
       <div class="actions">
         <a class="btn btn-secondary" href="${esc(l.url)}" target="_blank" rel="noopener">View listing ${ICON.arrow}</a>

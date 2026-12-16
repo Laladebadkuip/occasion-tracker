@@ -22,7 +22,7 @@ import json
 import re
 import urllib.parse
 
-from .base import BlockedError, LayoutError  # noqa: F401
+from .base import parse_listed_date, BlockedError, LayoutError  # noqa: F401
 from .base import FetchError, SearchResult, digits, http_get, make_listing, matches_text, polite_sleep, slug
 
 CARS_L1 = 91
@@ -193,7 +193,7 @@ def parse_listing(raw, key, host, country):
         mileage=digits(attrs.get("mileage")), year=year, fuel=attrs.get("fuel") or "",
         gear=attrs.get("transmission") or "", power=attrs.get("power") or attrs.get("enginePower") or "",
         image=_image(raw), country=loc.get("countryAbbreviation") or country,
-        city=loc.get("cityName") or "", seller=seller)
+        city=loc.get("cityName") or "", seller=seller, listed_at=parse_listed_date(raw.get("date")))
 
 
 def parse_page(data, key, host, country):

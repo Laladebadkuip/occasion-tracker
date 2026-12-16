@@ -1,0 +1,29 @@
+import unittest
+
+from classify import classify_elise as c
+from sources.base import parse_listed_date
+
+
+class T(unittest.TestCase):
+    def test_series_limits(self):
+        self.assertEqual(c("Lotus Elise", "120 ch", 2001, "120 ch (88 kW)")["series"], "S2")
+        self.assertEqual(c("Lotus Elise S1", "", 2003, "")["series"], "S2")
+        self.assertEqual(c("Lotus Elise S1", "Sport 135", 2001, "")["series"], "S1")
+        self.assertEqual(c("Lotus Elise", "120 PS", 1999, "")["series"], "S1")
+        self.assertEqual(c("Lotus Elise 111S Series 1", "", None, "")["series"], "S1")
+        self.assertEqual(c("Lotus Elise", "1.6", 2013, "136 PS")["group"], "s3-16")
+
+    def test_s2_engines(self):
+        self.assertEqual(c("Lotus Elise", "", 2002, "122 PS")["engine"], "rover")
+        self.assertEqual(c("Lotus Elise 111R", "", 2005, "")["group"], "s2-toy-r")
+        self.assertEqual(c("Lotus Elise", "", 2008, "136 PS")["group"], "s2-toy-s")
+        self.assertEqual(c("Lotus Elise SC", "", 2009, "220 PS")["group"], "s2-toy-sc")
+
+    def test_dates(self):
+        self.assertIsNotNone(parse_listed_date("5 dec 26"))
+        self.assertIsNotNone(parse_listed_date("02.12.2026"))
+        self.assertIsNone(parse_listed_date("datum"))
+
+
+if __name__ == "__main__":
+    unittest.main()

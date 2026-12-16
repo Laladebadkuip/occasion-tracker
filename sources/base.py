@@ -166,13 +166,13 @@ def slug(text):
 
 
 def make_listing(source, id, url, title, price, *, version="", mileage=None, year=None, fuel="", gear="",
-                 power="", image=None, country="", city="", seller="", currency="EUR"):
+                 power="", image=None, country="", city="", seller="", currency="EUR", listed_at=None):
     """Normalised listing. `price` is an int in `currency` (the app converts GBP/CHF to EUR for display)."""
     return {
         "id": f"{source}:{id}", "source": source, "url": url, "title": (title or "Listing").strip(),
         "version": (version or "").strip(), "price": price, "currency": currency, "mileage": mileage, "year": year,
         "fuel": fuel or "", "gear": gear or "", "power": power or "", "image": image, "country": (country or "").upper(),
-        "city": city or "", "seller": seller or "",
+        "city": city or "", "seller": seller or "", "listed_at": listed_at,
     }
 
 
@@ -211,3 +211,53 @@ def apply_filters(car, listings):
         if f.get("keyword") and f["keyword"].lower() not in f"{l['title']} {l['version']}".lower(): continue
         out.append(l)
     return out
+
+
+_MONTHS = {m: i + 1 for i, names in enumerate([
+    ("jan", "januari", "januar", "janv"), ("feb", "februari", "februar", "févr", "fev"), ("mrt", "maart", "mar", "märz", "mars"),
+    ("apr", "april", "avr"), ("mei", "mai", "may"), ("jun", "juni", "juin"), ("jul", "juli", "juil"),
+    ("aug", "augustus", "august", "août"), ("sep", "sept", "september"), ("okt", "oct", "oktober", "october"),
+    ("nov", "november"), ("dec", "dez", "december", "dezember", "déc")]) for m in names}
+
+
+def parse_listed_date(text, now=None):
+    """'Vandaag', 'Gisteren', 'Heute, 14:05', 'Gestern', '5 dec 26', '02.12.2026', ISO -> unix ts (local midnight-ish) or None."""
+    import datetime as _dt
+    if not text:
+        return None
+    s = str(text).strip().lower()
+    now = now or time.time()
+    today = _dt.datetime.fromtimestamp(now).replace(hour=12, minute=0, second=0, microsecond=0)
+    tm = re.search(r"(\d{1,2}):(\d{2})", s)
+    def at(d):
+        if tm:
+            d = d.replace(hour=int(tm.group(1)), minute=int(tm.group(2)))
+        return d.timestamp()
+    if s.startswith(("vandaag", "heute", "today", "aujourd")):
+        return at(today)
+    if s.startswith(("gisteren", "gestern", "yesterday", "hier")):
+        return at(today - _dt.timedelta(days=1))
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", s)
+    if m:
+        try:
+            return _dt.datetime(int(m.group(1)), int(m.group(2)), int(m.group(3)), 12).timestamp()
+        except ValueError:
+            return None
+    m = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{2,4})", s)
+    if m:
+        y = int(m.group(3)); y += 2000 if y < 100 else 0
+        try:
+            return _dt.datetime(y, int(m.group(2)), int(m.group(1)), 12).timestamp()
+        except ValueError:
+            return None
+    m = re.search(r"(\d{1,2})\s+([a-zäéû]+)\.?\s*(\d{2,4})?", s)
+    if m and m.group(2)[:4] in _MONTHS or (m and m.group(2) in _MONTHS):
+        mon = _MONTHS.get(m.group(2)) or _MONTHS.get(m.group(2)[:4]) or _MONTHS.get(m.group(2)[:3])
+        y = int(m.group(3)) if m.group(3) else today.year
+        y += 2000 if y < 100 else 0
+        try:
+            ts = _dt.datetime(y, mon, int(m.group(1)), 12).timestamp()
+        except (ValueError, TypeError):
+            return None
+        return ts if ts <= now + 86400 else None
+    return None

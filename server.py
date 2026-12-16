@@ -86,6 +86,7 @@ def init_db():
     _add_column(con, "listings", "source", "TEXT")
     _add_column(con, "listings", "currency", "TEXT DEFAULT 'EUR'")
     _add_column(con, "listings", "price_eur", "INTEGER")
+    _add_column(con, "listings", "listed_at", "REAL")
     con.commit()
     con.close()
 
@@ -145,21 +146,21 @@ def _store(con, cid, src, items, now):
         row = con.execute("SELECT price FROM listings WHERE car_id=? AND id=?", (cid, it["id"])).fetchone()
         if row is None:
             con.execute("""INSERT INTO listings(car_id,id,url,title,version,price,first_price,mileage,year,fuel,gear,
-                           power,image,country,city,seller,first_seen,last_seen,active,source,currency,price_eur)
-                           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)""",
+                           power,image,country,city,seller,first_seen,last_seen,active,source,currency,price_eur,listed_at)
+                           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)""",
                         (cid, it["id"], it["url"], it["title"], it["version"], it["price"], it["price"], it["mileage"],
                          it["year"], it["fuel"], it["gear"], it["power"], it["image"], it["country"], it["city"],
-                         it["seller"], now, now, src, cur, eur))
+                         it["seller"], now, now, src, cur, eur, it.get("listed_at")))
             con.execute("INSERT INTO prices VALUES(?,?,?,?)", (cid, it["id"], now, it["price"]))
         else:
             if row["price"] != it["price"]:
                 con.execute("INSERT INTO prices VALUES(?,?,?,?)", (cid, it["id"], now, it["price"]))
             con.execute("""UPDATE listings SET url=?,title=?,version=?,price=?,mileage=?,year=?,fuel=?,gear=?,power=?,
                            image=COALESCE(?,image),country=?,city=?,seller=?,last_seen=?,active=1,source=?,currency=?,
-                           price_eur=? WHERE car_id=? AND id=?""",
+                           price_eur=?, listed_at=COALESCE(listed_at, ?) WHERE car_id=? AND id=?""",
                         (it["url"], it["title"], it["version"], it["price"], it["mileage"], it["year"], it["fuel"],
                          it["gear"], it["power"], it["image"], it["country"], it["city"], it["seller"], now, src, cur,
-                         eur, cid, it["id"]))
+                         eur, it.get("listed_at"), cid, it["id"]))
 
 
 def refresh_car(con, car, full):

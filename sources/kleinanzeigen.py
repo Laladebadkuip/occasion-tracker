@@ -12,7 +12,7 @@ import re
 import urllib.parse
 
 from .base import BlockedError, LayoutError  # noqa: F401
-from .base import (FetchError, SearchResult, http_get, polite_sleep, digits, make_listing, matches_text)
+from .base import (parse_listed_date, FetchError, SearchResult, http_get, polite_sleep, digits, make_listing, matches_text)
 
 KEY = "kleinanzeigen"
 NAME = "Kleinanzeigen.de"
@@ -116,8 +116,10 @@ def parse_card(chunk):
         dm = re.search(r'data-imgsrc="([^"]+)"', chunk)
         image = _large_image(_html.unescape(dm.group(1))) if dm else None
 
+    dm = re.search(r">\s*((?:Heute|Gestern)[^<]{0,12}|\d{2}\.\d{2}\.\d{4})\s*<", chunk)
+    when = dm.group(1) if dm else ""
     listing = make_listing(KEY, ad_id, url, title, price, mileage=mileage, year=year, image=image,
-                           country="DE", city=city, seller=seller)
+                           country="DE", city=city, seller=seller, listed_at=parse_listed_date(when.strip()))
     listing["_snippet"] = snippet
     return listing
 

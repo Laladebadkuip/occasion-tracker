@@ -67,16 +67,22 @@ def classify_elise(title, version, year, power):
         elif _has(t, "sport 220", "sport220", "sport 240", "cup 250", "cup250", "cup 260", "sprint", " 1.6", "final edition"):
             series = "S3"
     if not series and year:
+        # S1 production ended in 2000; nearly every car first registered in 2001 or later is an S2.
         if year <= 2000:
             series = "S1"
-        elif year == 2001:
-            series = "S1" if hp and hp <= 121 else "S2"
         elif year <= 2010:
             series = "S2"
         else:
             series = "S3"
-    if series == "S1" and year and year >= 2002 and not _explicit_series(t):
+    # hard limits that override any tag or version hint
+    if series == "S1" and year and year >= 2001 and _explicit_series(t) != "S1":
         series = "S2"
+    if series == "S1" and year and year >= 2002:
+        series = "S2"
+    if series == "S2" and year and year >= 2012 and not _explicit_series(t):
+        series = "S3"
+    if series in ("S2", "S3") and year and year <= 1999:
+        series = "S1"
 
     engine = group = None
     if series == "S1":
