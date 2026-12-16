@@ -13,6 +13,7 @@ import html as _html
 import re
 import urllib.parse
 
+from .base import BlockedError, LayoutError  # noqa: F401
 from .base import FetchError, SearchResult, http_get, make_listing, matches_text, polite_sleep, year_of
 from ._cardscan import attr_urls, chunks, mileage_km, text_of
 
@@ -22,6 +23,9 @@ KIND = "classic"
 COUNTRIES = ["NL", "BE", "DE", "LU", "FR", "AT", "CH", "IT", "ES", "GB"]
 NOTES = ("UK-centred classic marketplace with many EU adverts. Keyword list pages (site default order, not "
          "newest-first); prices in the advert's own currency; POA adverts skipped; auctions show the current bid.")
+NOTES += " Blocks GitHub's servers; works when run on your own computer."
+DEFAULT_ON = False
+
 BASE = "https://www.carandclassic.com"
 PER_PAGE = 24
 
@@ -100,12 +104,12 @@ def parse_card(m, chunk):
 def parse_page(page):
     low = page[:5000].lower()
     if "captcha" in low or "cf-challenge" in low or "just a moment" in low:
-        raise FetchError("Car & Classic showed a bot check. Try again later.")
+        raise BlockedError("Car & Classic showed a bot check. Try again later.")
     t = TOTAL_RE.search(text_of(page))
     total = int(re.sub(r"\D", "", t.group(1))) if t else None
     items = [parse_card(m, c) for m, c in chunks(page, LINK_RE, key=_lid)]
     if not items and total is None:
-        raise FetchError("Car & Classic changed its page layout (no listings found). The tracker needs an update.")
+        raise LayoutError("Car & Classic changed its page layout (no listings found). The tracker needs an update.")
     return items, total
 
 

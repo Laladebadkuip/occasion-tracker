@@ -14,6 +14,7 @@ import json
 import re
 import urllib.parse
 
+from .base import BlockedError, LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits, make_listing, matches_text)
 
 KEY = "autouncle"
@@ -141,7 +142,7 @@ def parse_page(html, country):
     if item_list is None:
         if found_ld:  # a real AutoUncle page without results (unknown model or nothing in stock)
             return [], 0
-        raise FetchError("AutoUncle changed its page layout (no listing data found). The tracker needs an update.")
+        raise LayoutError("AutoUncle changed its page layout (no listing data found). The tracker needs an update.")
     items = []
     for el in item_list.get("itemListElement") or []:
         it = parse_vehicle((el or {}).get("item") if isinstance(el, dict) else None, country)
@@ -154,6 +155,8 @@ def search(car, countries, max_pages=4):
     out, seen = [], set()
     total, complete = 0, True
     errors = []
+    blocked_any = False
+    last_err = None
     first = True
     for country in [c for c in countries if c in DOMAINS]:
         got, country_total, done = 0, None, False
@@ -163,11 +166,18 @@ def search(car, countries, max_pages=4):
             first = False
             try:
                 items, t = parse_page(http_get(build_search_url(car, country, page), source=NAME), country)
+            except BlockedError:
+                if not out:  # nothing yet: stop, don't hammer the other countries
+                    raise BlockedError(f"Blocked by {NAME} (HTTP 403)")
+                blocked_any = True
+                errors.append(country)
+                break
             except FetchError as e:
                 if "HTTP 404" in str(e) and page == 1:  # model unknown on this country site
                     items, t = [], 0
                 else:
-                    errors.append(f"{country}: {e}")
+                    errors.append(country)
+                    last_err = e
                     break
             country_total = t if t is not None else country_total
             new = 0
@@ -182,6 +192,10 @@ def search(car, countries, max_pages=4):
                 break
         total += country_total or 0
         complete = complete and done
+        if blocked_any:
+            break
     if errors and not out:
-        raise FetchError("; ".join(errors))
+        if blocked_any:
+            raise BlockedError(f"Blocked by {NAME} (HTTP 403)")
+        raise FetchError(f"{NAME} failed in {', '.join(errors)}: {last_err}")
     return SearchResult(out, total if complete else (total or None), complete and not errors)

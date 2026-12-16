@@ -11,6 +11,7 @@ parameter in the URL, so countries are filtered here on the card's flag.
 import re
 import urllib.parse
 
+from .base import BlockedError, LayoutError  # noqa: F401
 from .base import FetchError, SearchResult, http_get, make_listing, polite_sleep, slug
 from ._cardscan import attr_urls, chunks, mileage_km, power_hp, text_of
 
@@ -115,12 +116,12 @@ def parse_page(page):
     """Returns (listings, total). Raises FetchError if the page is not a recognisable result page."""
     low = page[:5000].lower()
     if "captcha" in low or "cf-challenge" in low or "just a moment" in low:
-        raise FetchError("Classic Trader showed a bot check. Try again later.")
+        raise BlockedError("Classic Trader showed a bot check. Try again later.")
     t = TOTAL_RE.search(text_of(page))
     total = int(re.sub(r"\D", "", t.group(1))) if t else None
     items = [parse_card(m, c) for m, c in chunks(page, LINK_RE)]
     if not items and total is None:
-        raise FetchError("Classic Trader changed its page layout (no listings found). The tracker needs an update.")
+        raise LayoutError("Classic Trader changed its page layout (no listings found). The tracker needs an update.")
     return items, total
 
 

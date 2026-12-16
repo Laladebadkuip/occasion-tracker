@@ -14,6 +14,7 @@ import json
 import re
 import urllib.parse
 
+from .base import BlockedError, LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits, year_of, slug, make_listing)
 
 KEY = "gaspedaal"
@@ -398,10 +399,10 @@ def parse_page(html, search_url=BASE + "/zoeken"):
                 l["url"] = f"{search_url.split('?')[0]}#{l['id'].split(':', 1)[1]}"
         return out, None  # ItemList numberOfItems is the page count, not the total
     if is_block_page(html):
-        raise FetchError("Gaspedaal blocked the request (bot check). Try again later.")
+        raise BlockedError("Gaspedaal blocked the request (bot check). Try again later.")
     if data is not None or re.search(r"geen (resultaten|auto'?s) gevonden|0 auto'?s", html, re.I):
         return [], 0
-    raise FetchError("Gaspedaal changed its page layout (no listing data found). The tracker needs an update.")
+    raise LayoutError("Gaspedaal changed its page layout (no listing data found). The tracker needs an update.")
 
 
 def search(car, countries, max_pages=10):

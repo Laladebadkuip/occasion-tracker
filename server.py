@@ -17,7 +17,7 @@ from urllib.parse import urlsplit, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sources  # noqa: E402
-from sources.base import FetchError  # noqa: E402
+from sources.base import FetchError, classify_error  # noqa: E402
 
 DB_PATH = os.environ.get("OT_DB", os.path.join(HERE, "tracker.db"))
 PORT = int(os.environ.get("OT_PORT", "8642"))
@@ -81,6 +81,7 @@ def init_db():
     CREATE INDEX IF NOT EXISTS ix_snap ON snapshots(car_id, ts);
     """)
     _add_column(con, "cars", "sources", "TEXT")
+    _add_column(con, "car_sources", "state", "TEXT")
     _add_column(con, "listings", "source", "TEXT")
     _add_column(con, "listings", "currency", "TEXT DEFAULT 'EUR'")
     _add_column(con, "listings", "price_eur", "INTEGER")
@@ -104,7 +105,7 @@ def car_dict(row):
     d["countries"] = json.loads(d["countries"] or "[]") or list(DEFAULT_COUNTRIES)
     d["filters"] = json.loads(d["filters"] or "{}")
     srcs = json.loads(d.get("sources") or "null")
-    d["sources"] = [s for s in srcs if s in sources.SOURCES] if srcs is not None else list(sources.SOURCES)
+    d["sources"] = [s for s in srcs if s in sources.SOURCES] if srcs is not None else sources.default_keys()
     d["name"] = d["label"] or " ".join(x for x in [d["make"], d["model"]] if x)
     return d
 
@@ -128,12 +129,12 @@ def _run_source(mod, car, countries, full):
     try:
         res = mod.search(car, countries, FULL_PAGES if full else QUICK_PAGES)
         items = sources.apply_filters(car, [l for l in res.listings if l.get("price")])
-        return mod.KEY, items, res.total, bool(res.complete), None
+        return mod.KEY, items, res.total, bool(res.complete), None, None
     except FetchError as e:
-        return mod.KEY, None, None, False, str(e)
+        return mod.KEY, None, None, False, str(e), classify_error(e)
     except Exception as e:
         traceback.print_exc()
-        return mod.KEY, None, None, False, f"Unexpected error: {e.__class__.__name__}: {e}"
+        return mod.KEY, None, None, False, f"Unexpected error: {e.__class__.__name__}: {e}", "broken"
 
 
 def _store(con, cid, src, items, now):
@@ -168,11 +169,11 @@ def refresh_car(con, car, full):
     if jobs:
         with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as ex:
             results = list(ex.map(lambda j: _run_source(j[0], car, j[1], full), jobs))
-    for key, items, total, complete, err in results:
+    for key, items, total, complete, err, err_state in results:
         if err:
-            con.execute("""INSERT INTO car_sources(car_id,source,last_run,last_error) VALUES(?,?,?,?)
+            con.execute("""INSERT INTO car_sources(car_id,source,last_run,last_error,state) VALUES(?,?,?,?,?)
                            ON CONFLICT(car_id,source) DO UPDATE SET last_run=excluded.last_run,
-                           last_error=excluded.last_error""", (cid, key, now, err))
+                           last_error=excluded.last_error, state=excluded.state""", (cid, key, now, err, err_state))
             continue
         _store(con, cid, key, items, now)
         if full:  # only sources whose scan succeeded may retire listings
@@ -182,7 +183,8 @@ def refresh_car(con, car, full):
                           (cid, key)).fetchone()[0]
         con.execute("""INSERT INTO car_sources(car_id,source,last_run,last_error,count,total) VALUES(?,?,?,NULL,?,?)
                        ON CONFLICT(car_id,source) DO UPDATE SET last_run=excluded.last_run, last_error=NULL,
-                       count=excluded.count, total=excluded.total""", (cid, key, now, cnt, total))
+                       count=excluded.count, total=excluded.total,
+                       state=?""", (cid, key, now, cnt, total, "ok" if cnt else "empty"))
     if full:
         prices = [r[0] for r in con.execute(
             "SELECT price_eur FROM listings WHERE car_id=? AND active=1 AND price_eur>0", (cid,))]
@@ -235,6 +237,25 @@ def scheduler():
 
 # ---------------------------------------------------------------- API
 
+def short_message(text, limit=60):
+    text = " ".join((text or "").replace("Try again later.", "").replace("The tracker needs an update.", "").split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def source_state(covered, r):
+    """(state, message) for one source of a car, from its car_sources row."""
+    if not covered:
+        return "off", "Not available in the selected countries"
+    if not r or r.get("last_run") is None:
+        return None, "Waiting for the first check"
+    err = r.get("last_error")
+    if err:
+        st = r.get("state") or classify_error(err)
+        return st, short_message(err)
+    st = r.get("state") or ("ok" if r.get("count") else "empty")
+    return st, (f"{r['count']} found" if st == "ok" else "No matching cars")
+
+
 def car_payload(con, row):
     c = car_dict(row)
     prices = sorted(r[0] for r in con.execute(
@@ -248,10 +269,20 @@ def car_payload(con, row):
     for key in c["sources"]:
         mod = sources.SOURCES[key]
         r = rows.get(key, {})
+        state, message = source_state(key in covered, r)
         status.append({"key": key, "name": mod.NAME, "covered": key in covered, "last_run": r.get("last_run"),
-                       "error": r.get("last_error"), "count": r.get("count")})
+                       "error": r.get("last_error"), "count": r.get("count"), "state": state, "message": message,
+                       "previously_ok": r.get("count") is not None})
     c["source_status"] = status
-    c["has_error"] = any(s["error"] and s["covered"] for s in status)
+    summary = {"ok": 0, "empty": 0, "blocked": 0, "broken": 0}
+    for s in status:
+        if s["state"] in summary:
+            summary[s["state"]] += 1
+    c["status_summary"] = summary
+    covered_status = [s for s in status if s["covered"] and s["state"] is not None]
+    failed = [s for s in covered_status if s["state"] in ("blocked", "broken")]
+    c["has_error"] = bool((covered_status and len(failed) == len(covered_status))
+                          or any(s["state"] == "broken" and s["previously_ok"] for s in covered_status))
     c.pop("custom_url", None)
     return c
 
@@ -276,7 +307,7 @@ def clean_car(body):
         raise ValueError("Make is required")
     countries = [c for c in body.get("countries") or [] if c in sources.COUNTRY_NAMES] or list(DEFAULT_COUNTRIES)
     srcs = body.get("sources")
-    srcs = [s for s in srcs if s in sources.SOURCES] if srcs is not None else list(sources.SOURCES)
+    srcs = [s for s in srcs if s in sources.SOURCES] if srcs is not None else sources.default_keys()
     if not srcs:
         raise ValueError("Pick at least one site")
     f = body.get("filters") or {}

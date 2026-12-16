@@ -3,7 +3,7 @@ import importlib
 import pkgutil
 import traceback
 
-from .base import FetchError, SearchResult, apply_filters  # noqa: F401
+from .base import BlockedError, FetchError, LayoutError, SearchResult, apply_filters  # noqa: F401
 
 COUNTRY_NAMES = {
     "NL": "Netherlands", "BE": "Belgium", "DE": "Germany", "LU": "Luxembourg", "FR": "France",
@@ -22,6 +22,11 @@ for _m in pkgutil.iter_modules(__path__):
         traceback.print_exc()
 
 
+def default_keys():
+    return [k for k, m in SOURCES.items() if getattr(m, "DEFAULT_ON", True)]
+
+
 def describe():
     return [{"key": m.KEY, "name": m.NAME, "countries": m.COUNTRIES, "kind": getattr(m, "KIND", ""),
-             "notes": getattr(m, "NOTES", "")} for m in SOURCES.values()]
+             "notes": getattr(m, "NOTES", ""),
+             "default_on": getattr(m, "DEFAULT_ON", True)} for m in SOURCES.values()]

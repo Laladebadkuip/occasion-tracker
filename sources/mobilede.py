@@ -26,6 +26,7 @@ import json
 import re
 import urllib.parse
 
+from .base import LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits as _digits, year_of, slug,
                    make_listing, matches_text)
 
@@ -34,6 +35,9 @@ NAME = "mobile.de"
 KIND = "marketplace"
 NOTES = ("Germany's biggest marketplace, also lists dealers from other EU countries. Akamai bot protection: "
          "works only at low volume from a home IP (needs curl_cffi); expect occasional blocks.")
+NOTES += " Blocks GitHub's servers; works when run on your own computer."
+DEFAULT_ON = False
+
 BASE = "https://suchen.mobile.de"
 COUNTRIES = ["DE", "AT", "NL", "BE", "LU", "FR", "IT", "ES", "CH"]
 
@@ -353,7 +357,7 @@ def parse_page(html):
     if obj is None:
         variant, obj = "legacy", _find_search_results(html)
     if obj is None:
-        raise FetchError("mobile.de changed its page layout (no listing data found). The tracker needs an update.")
+        raise LayoutError("mobile.de changed its page layout (no listing data found). The tracker needs an update.")
     raw_items = obj.get("listings") if isinstance(obj.get("listings"), list) else obj.get("items")
     items = [r for r in raw_items if isinstance(r, dict) and re.fullmatch(r"\d+", str(r.get("id", "")))]
     if variant == "rsc" and any(_clean(r.get("title")) is None and _clean(r.get("shortTitle")) is None

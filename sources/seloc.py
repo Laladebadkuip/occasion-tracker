@@ -12,6 +12,7 @@ import html as _html
 import re
 import urllib.parse
 
+from .base import BlockedError, LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits, make_listing, matches_text,
                    year_of)
 
@@ -134,8 +135,8 @@ def parse_card(slug_, url, chunk):
 def parse_page(html):
     if "/ads/" not in html:
         if re.search(r"cf-challenge|captcha|Just a moment", html, re.I):
-            raise FetchError("SELOC Classifieds showed a bot check. Try again later.")
-        raise FetchError("SELOC Classifieds changed its page layout (no adverts found). The tracker needs an update.")
+            raise BlockedError("SELOC Classifieds showed a bot check. Try again later.")
+        raise LayoutError("SELOC Classifieds changed its page layout (no adverts found). The tracker needs an update.")
     items = []
     for slug_, url, chunk in _groups(html):
         it = parse_card(slug_, url, chunk)

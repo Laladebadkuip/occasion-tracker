@@ -7,6 +7,7 @@ A source module lives in sources/<key>.py and defines:
     COUNTRIES = ["NL"]                        # ISO 3166-1 alpha-2 codes it covers ("GB" for the UK)
     KIND      = "marketplace" | "classic" | "dealer" | "aggregator"
     NOTES     = "one line on reliability / limits"
+    DEFAULT_ON = True                         # optional; False = not pre-selected for new cars
 
     def search(car: dict, countries: list[str], max_pages: int) -> SearchResult
 
@@ -26,6 +27,7 @@ a dict made with make_listing(). Raise FetchError with a short, human message
 (it is shown in the UI) when the site blocks us or the layout changed.
 Never invent data: if a field is unknown leave it None/"".
 """
+import random
 import re
 import time
 from dataclasses import dataclass, field
@@ -49,6 +51,14 @@ class FetchError(Exception):
     pass
 
 
+class BlockedError(FetchError):
+    """The site refused us (HTTP 401/403/429/503 or a bot check)."""
+
+
+class LayoutError(FetchError):
+    """The page or API no longer looks the way the parser expects."""
+
+
 @dataclass
 class SearchResult:
     listings: list = field(default_factory=list)
@@ -56,8 +66,26 @@ class SearchResult:
     complete: bool = False   # True only if every matching listing on the site was returned
 
 
+RETRY_STATUSES = (403, 429, 503)
+
+
 def http_get(url, headers=None, json_body=None, method="GET", timeout=30, source="the site"):
-    """GET/POST a URL and return the response text. Raises FetchError on blocks/errors."""
+    """GET/POST a URL and return the response text. Raises FetchError on blocks/errors.
+
+    A 403/429/503 is retried once after a short random pause before giving up."""
+    status, text = _request(url, headers, json_body, method, timeout, source)
+    if status in RETRY_STATUSES:
+        time.sleep(random.uniform(3, 6))
+        status, text = _request(url, headers, json_body, method, timeout, source)
+    _dump(source, url, status, text)
+    if status in (401, 403, 429, 503):
+        raise BlockedError(f"Blocked by {source} (HTTP {status})")
+    if status >= 400:
+        raise FetchError(f"{source} returned HTTP {status}")
+    return text
+
+
+def _request(url, headers, json_body, method, timeout, source):
     h = dict(HEADERS)
     h.update(headers or {})
     if _session is not None:
@@ -68,28 +96,33 @@ def http_get(url, headers=None, json_body=None, method="GET", timeout=30, source
                 r = _session.get(url, headers=h, timeout=timeout)
         except Exception as e:
             raise FetchError(f"Could not reach {source} ({e.__class__.__name__})")
-        status, text = r.status_code, r.text
-    else:
-        import json as _json
-        import urllib.error
-        import urllib.request
-        data = _json.dumps(json_body).encode() if json_body is not None else None
-        if data is not None:
-            h["Content-Type"] = "application/json"
-        req = urllib.request.Request(url, headers=h, data=data, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                status, text = resp.status, resp.read().decode("utf-8", "replace")
-        except urllib.error.HTTPError as e:
-            status, text = e.code, ""
-        except Exception as e:
-            raise FetchError(f"Could not reach {source} ({e})")
-    _dump(source, url, status, text)
-    if status in (401, 403, 429, 503):
-        raise FetchError(f"{source} blocked the request (HTTP {status}). Try a slower refresh interval.")
-    if status >= 400:
-        raise FetchError(f"{source} returned HTTP {status}")
-    return text
+        return r.status_code, r.text
+    import json as _json
+    import urllib.error
+    import urllib.request
+    data = _json.dumps(json_body).encode() if json_body is not None else None
+    if data is not None:
+        h["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, headers=h, data=data, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+    except Exception as e:
+        raise FetchError(f"Could not reach {source} ({e})")
+
+
+def classify_error(err):
+    """Map an exception or message to 'blocked' or 'broken'."""
+    if isinstance(err, BlockedError):
+        return "blocked"
+    if isinstance(err, LayoutError):
+        return "broken"
+    t = str(err).lower()
+    if re.search(r"http (401|403|429|503)|blocked|bot check", t):
+        return "blocked"
+    return "broken"
 
 
 def _dump(source, url, status, text):

@@ -8,6 +8,7 @@ import json
 import re
 import urllib.parse
 
+from .base import LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits as _digits, slug, make_listing)
 
 KEY = "autoscout24"
@@ -108,7 +109,7 @@ def parse_listing(raw):
 def parse_page(html):
     m = _NEXT_RE.search(html)
     if not m:
-        raise FetchError("AutoScout24 changed its page layout (no listing data found). The tracker needs an update.")
+        raise LayoutError("AutoScout24 changed its page layout (no listing data found). The tracker needs an update.")
     data = json.loads(m.group(1))
     props = data.get("props", {}).get("pageProps", {})
     raw = props.get("listings")

@@ -76,9 +76,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(c["price_eur"], round(20000 * 1.17))
 
         st = [x for x in self.call("state")["cars"] if x["id"] == cid][0]
-        self.assertTrue(st["has_error"])
+        self.assertFalse(st["has_error"])  # one site blocked, the other fine: not alarming
         broken_status = [s for s in st["source_status"] if s["key"] == "broken"][0]
         self.assertIn("403", broken_status["error"])
+        self.assertEqual(broken_status["state"], "blocked")
+        self.assertLessEqual(len(broken_status["message"]), 60)
+        fake_status = [s for s in st["source_status"] if s["key"] == "fake"][0]
+        self.assertEqual(fake_status["state"], "ok")
+        self.assertEqual(st["status_summary"], {"ok": 1, "empty": 0, "blocked": 1, "broken": 0})
         self.assertEqual(st["active"], 3)
 
         # price drop -> 2 history points, snapshot exists
@@ -127,3 +132,34 @@ class ServerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusTest(unittest.TestCase):
+    def test_source_state(self):
+        ss = server.source_state
+        self.assertEqual(ss(False, {})[0], "off")
+        self.assertEqual(ss(True, {"last_run": 1, "last_error": None, "count": 0})[0], "empty")
+        self.assertEqual(ss(True, {"last_run": 1, "last_error": None, "count": 4})[0], "ok")
+        self.assertEqual(ss(True, {"last_run": 1, "last_error": "x", "state": "broken"})[0], "broken")
+        self.assertEqual(ss(True, {"last_run": 1, "last_error": "Blocked by X (HTTP 403)"})[0], "blocked")
+        self.assertEqual(ss(True, {"last_run": 1, "last_error": "X returned HTTP 404"})[0], "broken")
+
+    def test_classify(self):
+        from sources.base import BlockedError, LayoutError, classify_error
+        self.assertEqual(classify_error(BlockedError("x")), "blocked")
+        self.assertEqual(classify_error(LayoutError("HTTP 403")), "broken")
+        self.assertEqual(classify_error(FetchError("Site showed a bot check")), "blocked")
+
+    def test_default_sources(self):
+        saved = dict(sources.SOURCES)
+        try:
+            sources.SOURCES["off"] = types.SimpleNamespace(KEY="off", NAME="Off", COUNTRIES=["NL"], DEFAULT_ON=False,
+                                                           search=fake_search)
+            self.assertNotIn("off", sources.default_keys())
+            self.assertIn("fake", sources.default_keys())
+            self.assertEqual(server.clean_car({"make": "Lotus"})["sources"], json.dumps(sources.default_keys()))
+            d = [x for x in sources.describe() if x["key"] == "off"][0]
+            self.assertFalse(d["default_on"])
+        finally:
+            sources.SOURCES.clear()
+            sources.SOURCES.update(saved)

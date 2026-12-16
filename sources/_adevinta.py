@@ -22,6 +22,7 @@ import json
 import re
 import urllib.parse
 
+from .base import BlockedError, LayoutError  # noqa: F401
 from .base import FetchError, SearchResult, digits, http_get, make_listing, matches_text, polite_sleep, slug
 
 CARS_L1 = 91
@@ -118,10 +119,10 @@ def parse_json(text, name):
     except ValueError:
         low = (text or "")[:4000].lower()
         if "captcha" in low or "access denied" in low or "challenge" in low:
-            raise FetchError(f"{name} showed a bot check instead of results. Try again later.")
-        raise FetchError(f"{name} returned an unexpected page (no JSON). The tracker needs an update.")
+            raise BlockedError(f"{name} showed a bot check instead of results. Try again later.")
+        raise LayoutError(f"{name} returned an unexpected page (no JSON). The tracker needs an update.")
     if not isinstance(data, dict) or "listings" not in data:
-        raise FetchError(f"{name} changed its search API (no listings field). The tracker needs an update.")
+        raise LayoutError(f"{name} changed its search API (no listings field). The tracker needs an update.")
     return data
 
 

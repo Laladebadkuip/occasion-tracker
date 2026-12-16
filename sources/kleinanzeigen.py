@@ -11,6 +11,7 @@ import html as _html
 import re
 import urllib.parse
 
+from .base import BlockedError, LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits, make_listing, matches_text)
 
 KEY = "kleinanzeigen"
@@ -123,7 +124,7 @@ def parse_card(chunk):
 
 def parse_page(html):
     if re.search(r"captcha|Ich bin kein Roboter|Zugriff verweigert", html[:20000], re.I) and "data-adid" not in html:
-        raise FetchError("Kleinanzeigen.de showed a bot check. Try again later.")
+        raise BlockedError("Kleinanzeigen.de showed a bot check. Try again later.")
     cut = html.find('id="srchrslt-adtable-altads"')  # "alternative ads" further away / other searches
     main = html[:cut] if cut > 0 else html
     chunks = re.split(r"(?=<article\b)", main)
@@ -143,7 +144,7 @@ def parse_page(html):
     elif re.search(r"Es wurden keine Ergebnisse", text, re.I):
         total = 0
     if not items and total is None and "srchrslt" not in html and "<article" not in html:
-        raise FetchError("Kleinanzeigen.de changed its page layout (no result list found). The tracker needs an update.")
+        raise LayoutError("Kleinanzeigen.de changed its page layout (no result list found). The tracker needs an update.")
     return items, total
 
 

@@ -20,6 +20,7 @@ import json
 import re
 import urllib.parse
 
+from .base import BlockedError, LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits, year_of, slug, make_listing,
                    matches_text)
 
@@ -210,7 +211,7 @@ def parse_cards(html, title_hint=""):
 def parse_page(html, car=None, title_hint=""):
     """Returns (listings, total) for a PistonHeads search or landing page."""
     if re.search(r"captcha|cf-chl|Attention Required|Access denied", html[:5000], re.I):
-        raise FetchError("PistonHeads showed a bot check. Try again later or slow the refresh interval.")
+        raise BlockedError("PistonHeads showed a bot check. Try again later or slow the refresh interval.")
     raw = find_adverts(html)
     items = [parse_advert(r, car) for r in raw if _g(r, "id", "advertId")]
     if not items:
@@ -268,7 +269,7 @@ def search(car, countries, max_pages=1):
         pages.append((search_url(mid, car), False))
     if not pages:
         if not mid:
-            raise FetchError("PistonHeads changed its page layout (no make id found). The tracker needs an update.")
+            raise LayoutError("PistonHeads changed its page layout (no make id found). The tracker needs an update.")
         pages.append((search_url(mid, car), False))
 
     out, seen, total = [], set(), 0

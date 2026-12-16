@@ -8,6 +8,7 @@ from JSON-LD ItemList / Car blocks. Photos are relative paths served from cdn.au
 import re
 import urllib.parse
 
+from .base import BlockedError, LayoutError  # noqa: F401
 from .base import FetchError, SearchResult, http_get, polite_sleep, slug, make_listing, matches_text
 from .gaspedaal import (ad_fields, find_ads, find_total, first, g, is_block_page, json_ld_cars, ld_fields, next_data, rsc_occasions)
 
@@ -16,6 +17,9 @@ NAME = "AutoTrack"
 COUNTRIES = ["NL"]
 KIND = "marketplace"
 NOTES = "Large Dutch marketplace (mostly dealers). Reads embedded JSON; 30 results per page, newest first."
+NOTES += " Search address not confirmed; Gaspedaal already includes AutoTrack listings."
+DEFAULT_ON = False
+
 BASE = "https://www.autotrack.nl"
 CDN = "https://cdn.autotrack.nl"
 PAGE_SIZE = 30
@@ -104,10 +108,10 @@ def parse_page(html):
     if cars:
         return [parse_ld(c) for c in cars], None
     if is_block_page(html):
-        raise FetchError("AutoTrack blocked the request (bot check). Try again later.")
+        raise BlockedError("AutoTrack blocked the request (bot check). Try again later.")
     if data is not None or re.search(r"geen (resultaten|auto'?s|occasions) gevonden", html, re.I):
         return [], 0
-    raise FetchError("AutoTrack changed its page layout (no listing data found). The tracker needs an update.")
+    raise LayoutError("AutoTrack changed its page layout (no listing data found). The tracker needs an update.")
 
 
 def search(car, countries, max_pages=10):

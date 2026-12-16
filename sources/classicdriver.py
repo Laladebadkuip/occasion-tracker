@@ -15,6 +15,7 @@ import json
 import re
 import urllib.parse
 
+from .base import BlockedError, LayoutError  # noqa: F401
 from .base import FetchError, SearchResult, http_get, make_listing, matches_text, polite_sleep
 
 KEY = "classicdriver"
@@ -23,6 +24,9 @@ KIND = "classic"
 COUNTRIES = ["NL", "BE", "DE", "LU", "FR", "AT", "CH", "IT", "ES", "GB"]
 NOTES = ("Premium dealer marketplace across Europe, via Classic Driver's public JSON API. Prices in the dealer's "
          "currency; 'price on request' cars are skipped. Newest first.")
+NOTES += " Blocks GitHub's servers; works when run on your own computer."
+DEFAULT_ON = False
+
 BASE = "https://www.classicdriver.com"
 API = BASE + "/en/api"
 PAGE_SIZE = 50
@@ -35,8 +39,8 @@ def _get_json(url):
         return json.loads(text)
     except ValueError:
         if "captcha" in text.lower() or "<html" in text[:500].lower():
-            raise FetchError("Classic Driver returned a web page instead of data (blocked or API changed).")
-        raise FetchError("Classic Driver's API answered with unreadable data. The tracker needs an update.")
+            raise BlockedError("Classic Driver returned a web page instead of data (blocked or API changed).")
+        raise LayoutError("Classic Driver's API answered with unreadable data. The tracker needs an update.")
 
 
 def _norm(s):
@@ -126,7 +130,7 @@ def parse_item(raw):
 
 def parse_page(data):
     if not isinstance(data, dict) or "items" not in data:
-        raise FetchError("Classic Driver's API changed (no 'items' in the answer). The tracker needs an update.")
+        raise LayoutError("Classic Driver's API changed (no 'items' in the answer). The tracker needs an update.")
     raw = [r for r in data.get("items") or [] if isinstance(r, dict)]
     items = [parse_item(r) for r in raw if not r.get("sold")]
     count = data.get("count")
