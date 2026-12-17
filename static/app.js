@@ -221,7 +221,7 @@ async function ghApi(path, opts) {
     const all = new URLSearchParams(query).get("show") === "all";
     return { listings: all ? rows : rows.filter((l) => l.active) };
   }
-  if (seg[0] === "cars" && seg[2] === "history" && seg.length === 3) return { snapshots: (await ghHistory(seg[1])).snapshots || [] };
+  if (seg[0] === "cars" && seg[2] === "history" && seg.length === 3) return ghHistory(seg[1]);
   if (seg[0] === "cars" && seg[2] === "listings" && seg[4] === "history") {
     return { prices: (await ghHistory(seg[1])).prices?.[decodeURIComponent(seg[3])] || [] };
   }
@@ -289,6 +289,12 @@ modeReady.then(() => {
 
 /* ------------------------------------------------------------------ icons */
 const ICON = {
+  grid: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  list: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M9 4v6m0 4v6"/></svg>',
+  compact: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12"/></svg>',
+  year: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h2m4 0h2"/></svg>',
+  mileage: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19a10 10 0 1 1 16 0H4ZM12 15l4-6M6 12l1 .5M12 6v1m6 5-1 .5"/><circle cx="12" cy="15" r="1"/></svg>',
+  power: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 2-11 12h8l-1 8 11-12h-8z"/></svg>',
   clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>',
   chart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M5 15l4-4 3 3 6-7"/></svg>',
@@ -349,7 +355,10 @@ function srcMessage(s, state) {
 const STATE_LABEL = { ok: "OK", empty: "Nothing found", blocked: "Blocked", broken: "Not working", off: "Off" };
 
 /* ------------------------------------------------------------------ state */
+const VIEWS = { grid: "Grid", list: "Stacked", compact: "Compact" };
+const savedView = localStorage.getItem("listing-view");
 const S = {
+  view: Object.hasOwn(VIEWS, savedView) ? savedView : "grid",
   state: null,
   carId: Number(localStorage.getItem("car")) || null,
   tab: location.hash === "#history" ? "history" : "listings",
@@ -392,6 +401,14 @@ $("#refresh").onclick = async () => {
     if (GH.on) afterWrite(); else schedulePoll(1500);
   } catch (err) { toast(err.message); }
 };
+const findListings = $("#find");
+findListings.oninput = () => { if (car()) renderTab(); };
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || !car() || S.tab !== "listings" ||
+      e.target.matches("input,textarea,select") || document.querySelector("dialog[open]")) return;
+  e.preventDefault();
+  findListings.focus();
+});
 $("#add-car").onclick = () => openCarDialog(null);
 
 function renderTop() {
@@ -414,7 +431,7 @@ function renderSidebar() {
     const b = document.createElement("button");
     b.className = "car-item" + (c.id === S.carId ? " active" : "");
     if (c.id === S.carId) b.setAttribute("aria-current", "page");
-    b.innerHTML = `<span class="name">${esc(c.name)}</span>${c.has_error ? '<span class="warn-dot" title="Some sites could not be checked"></span>' : ""}<span class="count">${c.waiting ? "…" : nf.format(c.active)}</span>`;
+    b.innerHTML = `${ICON.car}<span class="name">${esc(c.name)}</span>${c.has_error ? '<span class="warn-dot" title="Some sites could not be checked"></span>' : ""}<span class="count">${c.waiting ? "…" : nf.format(c.active)}</span>`;
     b.onclick = () => selectCar(c.id);
     nav.appendChild(b);
   }
@@ -428,6 +445,7 @@ function renderSidebar() {
 
 async function selectCar(id) {
   S.qf = QF[id] ||= { series: "", group: "", hide: true };
+  findListings.value = "";
   S.carId = id;
   localStorage.setItem("car", id);
   S.listings = [];
@@ -449,21 +467,49 @@ async function loadCarData() {
       api(`cars/${c.id}/history`).catch(() => ({ snapshots: [] })),
     ]);
     if (S.carId !== c.id) return;
-    S.listings = l.listings || [];
+    S.listings = (l.listings || []).map((row) => {
+      // The hosted dashboard already loads all price events with the market chart.
+      const events = h.prices?.[row.id];
+      return events?.length > 1 && events.at(-1).price === row.price
+        ? { ...row, previous_price: events.at(-2).price } : row;
+    });
     S.history = h.snapshots || [];
   } catch (err) {
     console.error(err);
     if (S.carId === c.id) toastOnce(err.message);
   } finally {
-    if (S.carId === c.id) { S.loading = false; renderTab(); }
+    if (S.carId === c.id) { S.loading = false; renderMarket(c); renderTab(); }
   }
 }
 
 /* ------------------------------------------------------------------ main */
+function renderMarket(c) {
+  const box = $("#market");
+  if (!c?.active) { box.innerHTML = ""; return; }
+  const prices = S.history.slice(-40).map((s) => s.median).filter(Number.isFinite);
+  const lo = Math.min(...prices), span = Math.max(...prices) - lo;
+  const points = prices.map((price, i) => [i * 180 / Math.max(1, prices.length - 1),
+    span ? 44 - (price - lo) * 38 / span : 25].join(",")).join(" ");
+  box.innerHTML = `
+    <div class="eyebrow">Market overview</div>
+    <div class="market-card">
+      <span>Median price</span><strong>${eur(c.median_price)}</strong>
+      ${prices.length > 1 ? `<svg viewBox="0 0 180 52" preserveAspectRatio="none" role="img" aria-label="Median asking price over the last ${prices.length} scans">
+        <defs><linearGradient id="trend" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".36"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+        <polygon points="0,52 ${points} 180,52" fill="url(#trend)" stroke="none"/>
+        <polyline points="${points}" stroke-width="2" vector-effect="non-scaling-stroke"/>
+      </svg>` : ""}
+      <div>Lowest price <b>${eur(c.min_price)}</b></div>
+      <div>For sale <b>${nf.format(c.active)}</b></div>
+    </div>`;
+}
+
 function renderMain() {
   const main = $("#main");
   const st = S.state;
+  findListings.closest(".find").hidden = !st.cars.length || S.tab !== "listings";
   if (!st.cars.length) {
+    renderMarket(null);
     const noMeta = !st.sources.length;
     main.innerHTML = `<div class="empty"><div class="ico">${ICON.car}</div><h2>Add your first car</h2><p>Pick a make and model, choose countries and sites, and every listing for sale shows up here.${noMeta ? " The list of sites appears after the first scan." : ""}</p><button class="btn btn-primary" id="empty-add">${ICON.plus}Add a car</button></div>`;
     $("#empty-add").onclick = () => openCarDialog(null);
@@ -472,6 +518,7 @@ function renderMain() {
   const c = car();
   if (!c) { selectCar(st.cars[0].id); return; }
 
+  renderMarket(c);
   const filt = describeFilters(c.filters);
   const summary = c.waiting
     ? `<span>Waiting for the first scan, usually a few minutes</span>`
@@ -480,21 +527,24 @@ function renderMain() {
       : `<span>Nothing for sale right now</span>`;
   main.innerHTML = `
     <div class="car-head">
-      <div style="min-width:0">
-        <h1 class="clamp1">${esc(c.name)}</h1>
-        <div class="summary">${summary}</div>
-        ${filt ? `<div class="filters-line">${esc(filt)}</div>` : ""}
+      <div class="heading">
+        <div class="headline"><h1 class="clamp1">${esc(c.name)}</h1>
+          <button class="icon-btn sm" id="edit-car" aria-label="Edit search" title="Edit search">${ICON.edit}</button>
+        </div>
+        <div class="summary">${summary}${filt ? `<span class="sep">·</span><span>${esc(filt)}</span>` : ""}</div>
       </div>
-      <button class="btn btn-secondary sm" id="edit-car">${ICON.edit}Edit</button>
+      <div class="meta-row">
+        <div class="pop-wrap" id="cc-wrap"></div>
+        <div class="pop-wrap" id="src-wrap"></div>
+      </div>
     </div>
-    <div class="meta-row">
-      <div class="pop-wrap" id="cc-wrap"></div>
-      <div class="pop-wrap" id="src-wrap"></div>
-    </div>
-    <div class="tabs-row" role="tablist">
-      <button class="tab ${S.tab === "listings" ? "active" : ""}" role="tab" aria-selected="${S.tab === "listings"}" data-tab="listings">Listings</button>
-      <button class="tab ${S.tab === "history" ? "active" : ""}" role="tab" aria-selected="${S.tab === "history"}" data-tab="history"><span class="cname">Price history</span><span class="ccode">History</span></button>
+    <div class="tabs-row">
+      <div class="tabs" role="tablist">
+        <button class="tab ${S.tab === "listings" ? "active" : ""}" role="tab" aria-selected="${S.tab === "listings"}" data-tab="listings">Listings</button>
+        <button class="tab ${S.tab === "history" ? "active" : ""}" role="tab" aria-selected="${S.tab === "history"}" data-tab="history"><span class="cname">Price history</span><span class="ccode">History</span></button>
+      </div>
       <span class="spacer"></span>
+      <div id="exclude"></div>
       <div class="toolbar-end" id="tabs-end"></div>
     </div>
     <div id="tab-body"></div>`;
@@ -622,7 +672,11 @@ function renderSourceStatus(c) {
   const order = { ok: 0, empty: 1, blocked: 2, broken: 3, null: 4, off: 5 };
   rows.sort((a, b) => order[a.st] - order[b.st] || a.name.localeCompare(b.name));
   wrap.innerHTML = `
-    <button class="pill" aria-haspopup="true"><span class="status-dot s-${dot}"></span><span>${esc(text)}</span>${rows.length ? ICON.chev : ""}</button>
+    <button class="pill" aria-haspopup="true" aria-label="${esc(text)}">
+      <span class="status-dot s-${dot}"></span><span class="site-detail">${esc(text)}</span>
+      <span class="site-short">${dot === "wait" ? "Checking…" : checked.length + (checked.length === 1 ? " site" : " sites")}</span>
+      ${rows.length ? ICON.chev : ""}
+    </button>
     <div class="popover" hidden>
       <div class="pop-title"><span>Sites</span><span>${checked.length - unavailable} of ${rows.length} working</span></div>
       <div class="pop-list">${rows.map((r) => `
@@ -661,6 +715,7 @@ function renderTab() {
   const body = $("#tab-body");
   const c = car();
   if (!body || !c) return;
+  $("#exclude").replaceChildren();
   if (S.tab === "history") { $("#tabs-end").innerHTML = ""; return renderHistory(body); }
 
   const P = presetFor(c.make, c.model);
@@ -676,11 +731,20 @@ function renderTab() {
   const inSeries = q.series === "_none" ? base.filter((l) => !l.series) : q.series ? base.filter((l) => l.series === q.series) : base;
   const groups = (cur?.groups || []).map((g) => ({ ...g, count: cnt(inSeries, (l) => l.group === g.key) })).filter((g) => g.count);
   if (q.group && !groups.some((g) => g.key === q.group)) q.group = "";
-  const rows = q.group ? inSeries.filter((l) => l.group === q.group) : [...inSeries];
+  const terms = findListings.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const rows = inSeries.filter((l) => {
+    if (q.group && l.group !== q.group) return false;
+    if (!terms.length) return true;
+    const text = [l.title, l.version, l.year, l.source_name, l.city, S.state.countries?.[l.country],
+      l.country, l.series, l.group_label, l.seller].join(" ").toLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
   rows.sort(SORTERS[S.sort] || SORTERS.newest);
-  const anyQf = !!q.series;
+  const anyQf = !!q.series || terms.length;
+  const clearFilters = () => { findListings.value = q.series = q.group = ""; renderTab(); };
 
   const prevScroll = [...body.querySelectorAll(".qf")].map((e) => e.scrollLeft);
+  const seriesScroll = body.querySelector(".seg")?.scrollLeft || 0;
   body.innerHTML = `
     <div class="toolbar"><div class="qf-rows"><div class="qf" id="qf"></div><div class="qf" id="qf2"></div></div></div>
     <div id="results"></div>`;
@@ -692,7 +756,18 @@ function renderTab() {
       <option value="price_desc">Price: high to low</option>
       <option value="mileage">Lowest mileage</option>
       <option value="year">Year: newest</option>
-    </select>`;
+    </select>
+    <div class="views" role="group" aria-label="Listing layout">
+      ${Object.entries(VIEWS).map(([key, name]) => `<button class="icon-btn" data-view="${key}" aria-label="${name} view" title="${name} view" aria-pressed="${S.view === key}">${ICON[key]}</button>`).join("")}
+    </div>`;
+  const views = $("#tabs-end").querySelectorAll("[data-view]");
+  for (const b of views) b.onclick = () => {
+    S.view = b.dataset.view;
+    localStorage.setItem("listing-view", S.view);
+    for (const btn of views) btn.setAttribute("aria-pressed", String(btn === b));
+    $("#results").dataset.layout = S.view;
+  };
+  $("#results").dataset.layout = S.view;
   const qf = $("#qf"), qf2 = $("#qf2");
   const pick = (series, group = "") => () => { q.series = series; q.group = group; renderTab(); };
   if (SL.length) {
@@ -700,7 +775,10 @@ function renderTab() {
     seg.className = "seg";
     seg.setAttribute("role", "group");
     const add = (key, label, n) => {
-      const b = qfBtn(`${esc(label)} <span class="count">${n}</span>`, q.series === key, pick(key));
+      const name = /^Series \d+$/i.test(label)
+        ? `<span class="long-label">${esc(label)}</span><span class="short-label">${esc(key)}</span>` : esc(label);
+      const b = qfBtn(`${name} <span class="count">${n}</span>`, q.series === key, pick(key));
+      b.setAttribute("aria-label", `${label} ${n}`);
       b.className = "seg-btn" + (q.series === key ? " on" : "");
       seg.appendChild(b);
     };
@@ -709,6 +787,7 @@ function renderTab() {
     const unk = cnt(base, (l) => !l.series);
     if (unk) add("_none", "Unknown", unk);
     qf.appendChild(seg);
+    seg.scrollLeft = seriesScroll;
   }
   if (excl) {
     const model = P.key.split("|")[1];
@@ -717,8 +796,7 @@ function renderTab() {
     t.title = `Hides parts, other ${P.key.split("|")[0]} models and similar results`;
     t.innerHTML = `<input type="checkbox" ${q.hide ? "checked" : ""}><span class="track"></span>Hide non-${esc(model)}${otherCount ? ` <span class="muted num">(${otherCount})</span>` : ""}`;
     t.querySelector("input").onchange = (e) => { q.hide = e.target.checked; renderTab(); };
-    t.style.marginLeft = "auto";
-    qf.appendChild(t);
+    $("#exclude").appendChild(t);
   }
   if (groups.length) {
     const cluster = (label, gs) => {
@@ -756,12 +834,12 @@ function renderTab() {
         ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>Searching…</h2><p>Looking through the selected sites. Results appear in a few minutes.</p></div>`
         : `<div class="empty"><div class="ico">${ICON.car}</div><h2>Nothing for sale right now</h2><p>Try more countries or sites, or loosen the filters.</p></div>`;
     const clr = $("#qf-clear");
-    if (clr) clr.onclick = () => { S.qf.series = S.qf.group = ""; renderTab(); };
+    if (clr) clr.onclick = clearFilters;
     return;
   }
   if (anyQf) {
     out.insertAdjacentHTML("beforeend", `<p class="result-note">Showing ${nf.format(rows.length)} of ${nf.format(base.length)} · <button id="qf-clear">Clear</button></p>`);
-    $("#qf-clear").onclick = () => { S.qf.series = S.qf.group = ""; renderTab(); };
+    $("#qf-clear").onclick = clearFilters;
   }
   const grid = document.createElement("div");
   grid.className = "grid";
@@ -784,55 +862,71 @@ function whenText(l) {
   return l.listed_at ? `Listed ${day}` : `Found ${day}, ${timeFmt.format(d)}`;
 }
 
-function listingCard(l, P, now, firstScan = 0) {
-  const drop = l.first_price && l.price < l.first_price ? l.first_price - l.price : 0;
-  const isNew = now - l.first_seen < 86400 && l.first_seen > firstScan;
-  const power = l.power ? String(l.power).split("(")[0].trim() : "";
-  const meta = [l.year, l.mileage != null ? `${nf.format(l.mileage)} km` : null, power].filter(Boolean).join(" · ");
-  const metaFull = [meta, l.fuel, l.gear].filter(Boolean).join(" · ");
-  const title = [l.title, l.version].filter(Boolean).join(" ") || "Listing";
-  const band = typicalBand(P, l);
-  let ctx = "";
-  if (band && l.price_eur) {
-    const range = `Typical ${band.label} asking price ${eur(band.lo)}–${eur(band.hi)}`;
-    if (l.price_eur < band.lo) ctx = `<span class="ctx low" title="${esc(range)}">Below typical</span>`;
-    else if (l.price_eur > band.hi) ctx = `<span class="ctx" title="${esc(range)}">Above typical</span>`;
+// Source feeds mix mechanical horsepower, metric horsepower and kilowatts.
+function powerBhp(l) {
+  for (const raw of [l.power, l.version, l.title]) {
+    const text = String(raw || "");
+    const bhp = text.match(/\b(\d{1,4})\s*bhp\b/i);
+    const metric = text.match(/\b(\d{1,4})\s*(?:ps|pk|cv|ch|pferde)\b/i);
+    const kw = text.match(/\b(\d{1,4})\s*kw\b/i);
+    const hp = text.match(/\b(\d{1,4})\s*hp\b/i);
+    if (bhp) return +bhp[1];
+    if (metric) return Math.round(+metric[1] * 0.98632);
+    if (kw) return Math.round(+kw[1] * 1.34102);
+    if (hp) return +hp[1];
   }
-  const cname = S.state.countries?.[l.country] || l.country || "";
-  const srcName = l.source_name || l.source || "";
+  return null;
+}
+
+function priceArrow(l) {
+  const previous = l.previous_price ?? l.first_price;
+  if (previous == null || l.price == null || previous === l.price) return "";
+  const down = previous > l.price;
+  const label = `Price ${down ? "down" : "up"} ${money(Math.abs(l.price - previous), l.currency)} from ${money(previous, l.currency)}`;
+  return `<span class="change ${down ? "down" : "up"}" role="img" aria-label="${esc(label)}" title="${esc(label)}">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"/></svg></span>`;
+}
+
+function listingCard(l, P, now, firstScan = 0) {
+  const isNew = now - l.first_seen < 86400 && l.first_seen > firstScan;
+  const bhp = powerBhp(l);
+  const title = [l.title, l.version].filter(Boolean).join(" ").replace(/\s+/g, " ") || "Listing";
+  const band = typicalBand(P, l);
+  const country = S.state.countries?.[l.country] || l.country || "";
+  const place = [country, l.city].filter(Boolean).join(" · ");
+  const src = l.source_name || l.source || "";
   const dom = SRC_DOMAIN[l.source];
-  const alt = l.currency !== "EUR" && l.price != null ? `<span class="price-alt">${esc(money(l.price, l.currency))}</span>` : "";
-  const hasEur = l.price_eur != null;
+  const alt = l.price_eur != null && l.currency !== "EUR" && l.price != null;
   const card = document.createElement("article");
   card.className = "card" + (l.active ? "" : " sold");
   card.innerHTML = `
     <a class="photo" href="${esc(l.url)}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">
       ${l.image ? `<img loading="lazy" decoding="async" src="${esc(l.image)}" alt="" referrerpolicy="no-referrer">` : ""}
       <span class="noimg" ${l.image ? "hidden" : ""}>${ICON.photo}</span>
-      <span class="badges">
-        ${!l.active ? '<span class="badge">Sold</span>' : ""}
-        ${isNew && l.active ? '<span class="badge new">New</span>' : ""}
-        ${drop ? `<span class="badge drop">↓ ${esc(money(drop, l.currency))}</span>` : ""}
-      </span>
     </a>
-    <div class="body">
-      <div class="price-row">
-        <span class="price">${esc(hasEur ? eur(l.price_eur) : money(l.price, l.currency))}</span>
-        ${hasEur ? alt : ""}
-        ${drop ? `<span class="price-was">${esc(l.first_price_eur != null ? eur(l.first_price_eur) : money(l.first_price, l.currency))}</span>` : ""}
-        ${ctx}
-      </div>
-      <div class="title" title="${esc(title)}">${esc(title)}</div>
-      <div class="meta" title="${esc(metaFull)}">${esc(meta) || "&nbsp;"}</div>
-      <div class="loc">${flag(l.country)}<span class="place">${esc(cname)}${l.city ? ` · ${esc(l.city)}` : ""}</span></div>
-      <div class="when" title="${esc(l.listed_at ? "Date the ad was placed, according to the site" : "The site doesn't show when the ad was placed; this is when the tracker first found it")}">${ICON.clock || ""}${esc(whenText(l))}</div>
-      <div class="loc src-row">${dom ? `<img class="src-logo" loading="lazy" alt="" width="14" height="14" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="src">${esc(srcName)}</span></div>
-      <div class="actions">
-        <a class="btn btn-secondary" href="${esc(l.url)}" target="_blank" rel="noopener">View listing ${ICON.arrow}</a>
-        <button class="icon-btn bordered" data-hist title="Price history" aria-label="Price history">${ICON.chart}</button>
-      </div>
-    </div>`;
-  const img = card.querySelector("img");
+    <div class="loc" title="${esc(place)}">${flag(l.country)}<span class="clamp1">${esc(place)}</span></div>
+    <div class="badges">
+      ${!l.active ? '<span class="badge">Sold</span>' : isNew ? '<span class="badge new">New</span>' : ""}
+      ${band && l.price_eur && (l.price_eur < band.lo || l.price_eur > band.hi) ?
+        `<span class="badge" title="Typical ${esc(band.label)} asking price ${eur(band.lo)}–${eur(band.hi)}">${l.price_eur < band.lo ? "Below" : "Above"} typical</span>` : ""}
+    </div>
+    <button class="icon-btn hist" data-hist title="Price history" aria-label="Price history for ${esc(title)}">${ICON.chart}</button>
+    <div class="title clamp1" title="${esc(title)}">${esc(title)}</div>
+    <div class="byline">
+      <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="clamp1">${esc(src)}</span></span>
+      <span class="when" title="${l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}${esc(whenText(l))}</span>
+    </div>
+    <div class="facts">
+      <span title="Build year" aria-label="Build year ${esc(l.year || "unknown")}">${ICON.year}${esc(l.year || "—")}</span>
+      <span title="Mileage">${ICON.mileage}${l.mileage == null ? "—" : nf.format(l.mileage)} km</span>
+      <span title="${esc([l.power, l.fuel, l.gear].filter(Boolean).join(" · ") || "Engine power")}">${ICON.power}${bhp ?? "—"} bhp</span>
+    </div>
+    <div class="price-row">
+      <span class="price">${esc(l.price_eur != null ? eur(l.price_eur) : money(l.price, l.currency))}${priceArrow(l)}</span>
+      ${alt ? `<span class="price-alt">${esc(money(l.price, l.currency))}</span>` : ""}
+    </div>
+    <a class="btn visit" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing for ${esc(title)}"><span>View listing</span>${ICON.arrow}</a>`;
+  const img = card.querySelector(".photo img");
   const logo = card.querySelector(".src-logo");
   if (logo) logo.onerror = () => { logo.hidden = true; };
   if (img) img.onerror = () => { img.remove(); card.querySelector(".noimg").hidden = false; };
@@ -987,7 +1081,7 @@ async function openListingHistory(l) {
   const change = last && first ? last.price - first.price : 0;
   body.innerHTML = `
     <p class="hist-meta">${flag(l.country)} ${esc(l.source_name)} · listed since ${esc(fmtDate(l.first_seen, false))} · ${prices.length} price${prices.length === 1 ? "" : "s"} recorded
-    ${change ? ` · <span style="color:var(${change < 0 ? "--good" : "--text"})">${change < 0 ? "↓" : "↑"} ${esc(money(Math.abs(change), l.currency))}</span>` : ""}</p>
+    ${change ? ` · <span style="color:var(${change < 0 ? "--good" : "--bad"})">${change < 0 ? "↓" : "↑"} ${esc(money(Math.abs(change), l.currency))}</span>` : ""}</p>
     <div id="listing-chart"></div>
     ${prices.length < 2 ? `<p class="muted small">No price changes yet. Every change is recorded from now on.</p>` : ""}
     <details class="table-toggle"><summary>Show as table</summary>
@@ -1188,7 +1282,7 @@ async function refreshState() {
     renderTop();
     renderSidebar();
     const sig = (st) => JSON.stringify(st?.cars.find((c) => c.id === S.carId) || null);
-    if (!prev || sig(prev) !== sig(S.state) || wasRefreshing !== S.state.refreshing) {
+    if (!prev || prev.generated !== S.state.generated || sig(prev) !== sig(S.state) || wasRefreshing !== S.state.refreshing) {
       const dialogOpen = document.querySelector("dialog[open]");
       if (!dialogOpen) renderMain();
       await loadCarData();

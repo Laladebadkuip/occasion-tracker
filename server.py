@@ -433,7 +433,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if p[2:] == ["listings"]:
                 show = (q.get("show") or ["active"])[0]
-                sql = "SELECT * FROM listings WHERE car_id=?" + (" AND active=1" if show == "active" else "")
+                sql = """SELECT l.*, (SELECT price FROM prices
+                         WHERE car_id=l.car_id AND listing_id=l.id
+                         ORDER BY ts DESC, rowid DESC LIMIT 1 OFFSET 1) AS previous_price
+                         FROM listings l WHERE l.car_id=?""" + (" AND active=1" if show == "active" else "")
                 rows = [dict(r) for r in con.execute(sql + " ORDER BY first_seen DESC", (cid,))]
                 names = {k: m.NAME for k, m in sources.SOURCES.items()}
                 car = con.execute("SELECT make, model FROM cars WHERE id=?", (cid,)).fetchone()

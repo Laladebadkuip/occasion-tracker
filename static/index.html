@@ -16,11 +16,16 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Occasions">
 <link rel="stylesheet" href="style.css">
-<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";</script>
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 15l1.6-4.6A2 2 0 0 1 8.5 9h7a2 2 0 0 1 1.9 1.4L19 15M4 15h16v3H4zM7 18v1.5M17 18v1.5"/></svg></span><span class="brand-name">Occasion Tracker</span></div>
+  <div class="brand"><img class="logo" src="icon.svg" width="36" height="36" alt=""><span class="brand-name">Occasion Tracker</span></div>
+  <label class="find">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+    <input id="find" type="search" aria-label="Search listings" placeholder="Search listings…" autocomplete="off">
+    <kbd>/</kbd>
+  </label>
   <div class="top-actions">
     <span id="updated" class="updated"></span>
     <label class="interval-wrap" title="How often to check the sites">
@@ -48,12 +53,13 @@
 <div class="layout">
   <aside class="sidebar">
     <div class="side-head">
-      <span class="eyebrow">Searches</span>
+      <span class="eyebrow">Saved searches</span>
       <button id="add-car" class="icon-btn sm" title="Add a car" aria-label="Add a car"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
     </div>
     <nav id="car-list" class="car-list" aria-label="Cars">
       <span class="sk sk-line"></span><span class="sk sk-line"></span>
     </nav>
+    <div id="market"></div>
   </aside>
 
   <main id="main" class="main">

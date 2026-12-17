@@ -96,6 +96,16 @@ class ServerTest(unittest.TestCase):
         self.assertGreaterEqual(len(snaps), 2)
         self.assertEqual(snaps[-1]["min"], 23400)
 
+        def previous():
+            return next(r for r in self.call(f"cars/{cid}/listings")["listings"] if r["id"] == "fake:a")["previous_price"]
+
+        self.assertEqual(previous(), 30000)
+        PRICES["a"] = 29000  # rises from 28k, still below the initial price
+        self.call("refresh", "POST", {"car_id": cid, "full": True})
+        self.wait_idle()
+        self.assertEqual(previous(), 28000)
+        PRICES["a"] = 28000
+
         # listing removed from site -> marked sold after a full successful scan
         del PRICES["b"]
         self.call("refresh", "POST", {"car_id": cid, "full": True})
