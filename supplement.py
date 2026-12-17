@@ -1,4 +1,5 @@
 """Build a small, public Elise inventory file for the scheduled collector."""
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -64,7 +65,7 @@ def inventory(mod, countries):
     return {"at": int(time.time()), "countries": countries, "items": items}
 
 
-def build(config, previous):
+def build(config, previous, *, github=False):
     feed = {}
     if config.get("interval") == "manual":
         return previous
@@ -78,9 +79,14 @@ def build(config, previous):
                 continue
             try:
                 entry = inventory(mod, countries)
+                if github:
+                    entry["via"] = "GitHub"
                 print(mod.KEY, len(entry["items"]), "listings")
             except (FetchError, ValueError, TypeError, KeyError) as exc:
-                print(mod.KEY, str(exc), file=sys.stderr)
+                if github:
+                    print(f"::warning::{mod.NAME} refresh failed ({type(exc).__name__}). No new observation.")
+                else:
+                    print(mod.KEY, str(exc), file=sys.stderr)
                 entry = previous.get(cid, {}).get(mod.KEY)
                 if not entry or entry["countries"] != countries or time.time() - entry["at"] > MAX_AGE:
                     continue
@@ -106,21 +112,30 @@ def read(directory, car, now):
                     or not 0 <= now - at <= MAX_AGE or not isinstance(items, list)
                     or not all(valid(r, mod.KEY, countries) for r in items)):
                 continue
-            results[mod.KEY] = at, apply_filters(car, items)
+            via = "GitHub" if entry.get("via") == "GitHub" else "local scan"
+            results[mod.KEY] = at, apply_filters(car, items), via
         except (KeyError, TypeError, ValueError):
             continue
     return results
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--github", action="store_true", help="Read the checked-out data branch in data/")
+    args = parser.parse_args(argv)
+
     def remote(path):
         return json.loads(subprocess.check_output(["git", "show", "origin/data:" + path]))
 
-    config = remote("config.json")
-    previous = remote(FILE) if subprocess.check_output(
-        ["git", "ls-tree", "--name-only", "origin/data", FILE]).strip() else {}
-    feed = build(config, previous)
     path = Path("data") / FILE
+    if args.github:
+        config = json.loads((path.parent / "config.json").read_bytes())
+        previous = json.loads(path.read_bytes()) if path.exists() else {}
+    else:
+        config = remote("config.json")
+        previous = remote(FILE) if subprocess.check_output(
+            ["git", "ls-tree", "--name-only", "origin/data", FILE]).strip() else {}
+    feed = build(config, previous, github=args.github)
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(feed, separators=(",", ":")), encoding="utf-8")
     print("Updated" if feed != previous else "Unchanged", path)

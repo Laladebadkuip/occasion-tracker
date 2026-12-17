@@ -197,14 +197,14 @@ def refresh_car(con, car, full):
                 items[:] = [r for r in items if r not in syndicated]
         if syndicated:
             results = [r for r in results if r[0] != "mobilede"]
-            feed.setdefault("mobilede", (now, []))
+            feed.setdefault("mobilede", (now, [], "AutoUncle"))
             _store(con, cid, "mobilede", syndicated, now)
-    for key, (_, items) in feed.items():
+    for key, (_, items, _) in feed.items():
         if key in enabled:
             results.append((key, items, None, False, None, None))
     for key, items, total, complete, err, err_state in results:
         observed = feed[key][0] if key in feed else now
-        via = ("AutoUncle" if key == "mobilede" else "local scan") if key in feed else None
+        via = ("AutoUncle" if key == "mobilede" else feed[key][2]) if key in feed else None
         if err:
             con.execute("""INSERT INTO car_sources(car_id,source,last_run,last_error,state) VALUES(?,?,?,?,?)
                            ON CONFLICT(car_id,source) DO UPDATE SET last_run=excluded.last_run,

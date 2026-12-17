@@ -68,6 +68,26 @@ class SupplementTest(unittest.TestCase):
             get.side_effect = BlockedError("Unavailable")
             self.assertEqual(supplement.build(config, feed), feed)
 
+    def test_github_reads_checked_out_data_and_preserves_failed_results(self):
+        import contextlib
+        config = {"cars": [self.car]}
+        path = self.root / "data"
+        path.mkdir()
+        (path / "config.json").write_text(json.dumps(config))
+        with (contextlib.chdir(self.root), patch.object(supplement.subprocess, "check_output",
+                                                       side_effect=AssertionError),
+              patch.object(autouncle, "search", return_value=SearchResult([self.item])) as get):
+            supplement.main(["--github"])
+            observation = supplement.read(path, self.car, time.time())["mobilede"]
+            self.assertEqual(observation[1:], ([self.item], "GitHub"))
+            get.side_effect = BlockedError("Unavailable")
+            supplement.main(["--github"])
+            self.assertEqual(supplement.read(path, self.car, time.time())["mobilede"], observation)
+            self.car["sources"] = []
+            (path / "config.json").write_text(json.dumps(config))
+            supplement.main(["--github"])
+            self.assertEqual(supplement.read(path, self.car, time.time()), {})
+
     def test_repeated_import_preserves_exact_id_and_newer_price(self):
         self.read()
         live = dict(self.item, price=29000)
