@@ -79,19 +79,24 @@ The dashboard groups likely duplicates across sites after filtering by series. M
 
 ## Supplemental Elise scans
 
-On a computer with the project dependencies installed, fetch the current data branch
-with `git fetch origin data`, then run `python supplement.py`. Publish only the resulting
-`data/supplement.json` as `supplement.json` on the data branch. The scheduled collector
-reads this file during the next normal scan. No local database, raw pages, tokens or
-configuration changes belong in that upload.
+GitHub Actions runs **Refresh supplemental listings** at 07:23 and 17:23 UTC.
+You can also start it from the Actions tab. It reads the current watches from
+the data branch, runs `python supplement.py --github` and publishes only
+`supplement.json`. **Collect listings** imports the feed on its next normal
+scan. Neither workflow requires a personal computer to stay online.
 
-The local job reads Car & Classic, Classic Driver and, when the UK is selected,
+The scan checks Car & Classic, Classic Driver and, when the UK is selected,
 LotusForSale. For Germany it imports only AutoUncle cards whose outbound link
 identifies both mobile.de and the same vehicle. This covers a subset of mobile.de.
 AutoUncle IDs are retained so the same ad keeps one price history.
 
-The local job follows source and country selections and skips manual-only watches.
-The collector reapplies dashboard filters, uses the original observation time and
-ignores snapshots older than 36 hours. Expired or missing entries fall back to
-normal collection. Failed scans cannot mark listings sold. A PC running the local
-job must be awake and online for updates.
+The job follows source and country selections and skips manual-only watches.
+Check the **Refresh selected sources** step for counts and warnings. A successful
+run can still have blocked sources. Each failed source keeps its last successful
+timestamp. The collector reapplies dashboard filters and ignores snapshots older
+than 36 hours. Expired or missing entries fall back to normal collection. Failed
+scans cannot mark listings sold.
+
+For an optional local scan, install the project dependencies, fetch the current
+data branch with `git fetch origin data`, then run `python supplement.py`. Publish
+only the resulting `data/supplement.json` as `supplement.json` on the data branch.

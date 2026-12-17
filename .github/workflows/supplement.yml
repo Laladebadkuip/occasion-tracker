@@ -13,14 +13,17 @@ on:
 permissions:
   contents: write
 
-# Serialize with the main collector, which also writes to the data branch.
+# A delayed runner must not hold up the regular listing collector.
 concurrency:
-  group: collect
+  group: supplement
   cancel-in-progress: false
 
 jobs:
   scan:
-    runs-on: macos-latest
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 15
     steps:
       - name: Check out scanner and current watches
@@ -46,6 +49,11 @@ jobs:
           git config user.name "occasion-tracker-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Refresh supplemental listings on GitHub"
-          git fetch --depth 50 origin data
-          git rebase origin/data
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:data
+          for attempt in 1 2 3; do
+            git fetch --depth 50 origin data
+            # Keep unrelated dashboard updates. Stop if the feed itself conflicts.
+            git rebase origin/data
+            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:data && exit 0
+            sleep 5
+          done
+          exit 1
