@@ -4,7 +4,10 @@ import re
 import xml.etree.ElementTree as ET
 from urllib.parse import urlparse
 
-from .base import LayoutError, SearchResult, slug, digits, http_get, make_listing, matches_text, year_of
+from bs4 import BeautifulSoup
+
+from .base import LayoutError, SearchResult, slug, digits, make_listing, matches_text, year_of
+from ._inventory import public_text, photo
 
 KEY = "autowereld"
 NAME = "AutoWereld.nl"
@@ -13,6 +16,7 @@ KIND = "aggregator"
 NOTES = "AutoWereld Lotus Elise RSS feed; listings may overlap with other Dutch portals."
 
 DEFAULT_ON = False
+BASE = "https://www.autowereld.nl"
 
 
 def _text(node, *names):
@@ -35,7 +39,8 @@ def parse_feed(xml_text):
     for item in items:
         title = _text(item, "title")
         url = _text(item, "link")
-        desc = html.unescape(re.sub(r"<[^>]*>", " ", _text(item, "description")))
+        description = BeautifulSoup(_text(item, "description"), "html.parser")
+        desc = html.unescape(description.get_text(" ", strip=True))
         if not title or not url:
             continue
         if urlparse(url).scheme != "https" or urlparse(url).hostname not in ("autowereld.nl", "www.autowereld.nl"):
@@ -45,7 +50,7 @@ def parse_feed(xml_text):
         price = digits(price_match.group(1)) if price_match else None
         km = re.search(r"([\d.]+)\s*km\b", blob, re.I)
         listings.append(make_listing(KEY, urlparse(url).path.removesuffix("/details.html").strip("/").split("/")[-1], url, title, price,
-            mileage=digits(km.group(1)) if km else None, year=year_of(blob), country="NL"))
+            mileage=digits(km.group(1)) if km else None, year=year_of(blob), country="NL", image=photo(description, BASE)))
     if items and not any(row["price"] for row in listings):
         raise LayoutError("AutoWereld: no priced RSS items recognised")
     return listings
@@ -55,6 +60,6 @@ def search(car, countries, max_pages):
     if "NL" not in countries:
         return SearchResult([], 0, True)
     path = "/".join(slug(car[k]) for k in ("make", "model") if car.get(k))
-    xml_text = http_get(f"https://www.autowereld.nl/rss/{path}/", headers={"Accept": "application/rss+xml,application/xml,text/xml"}, source=NAME)
+    xml_text = public_text(f"{BASE}/rss/{path}/", NAME)
     listings = [x for x in parse_feed(xml_text) if matches_text(car, x["title"])]
     return SearchResult(listings, complete=False)

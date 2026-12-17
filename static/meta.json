@@ -46,7 +46,7 @@
     "NL"
    ],
    "kind": "marketplace",
-   "notes": "Large Dutch marketplace (mostly dealers). Reads embedded JSON; 30 results per page, newest first. Search address not confirmed; Gaspedaal already includes AutoTrack listings.",
+   "notes": "Dutch dealer inventory. Searches the make and filters the model locally. Also covered by Gaspedaal.",
    "default_on": false
   },
   {
@@ -200,6 +200,16 @@
    "default_on": false
   },
   {
+   "key": "luxauto",
+   "name": "Luxauto",
+   "countries": [
+    "LU"
+   ],
+   "kind": "marketplace",
+   "notes": "Lotus Elise listings in and around Luxembourg, first page only.",
+   "default_on": false
+  },
+  {
    "key": "marktplaats",
    "name": "Marktplaats",
    "countries": [
@@ -225,6 +235,16 @@
    ],
    "kind": "marketplace",
    "notes": "Germany's biggest marketplace, also lists dealers from other EU countries. Akamai bot protection: works only at low volume from a home IP (needs curl_cffi); expect occasional blocks. Blocks GitHub's servers; works when run on your own computer.",
+   "default_on": false
+  },
+  {
+   "key": "paruvendu",
+   "name": "ParuVendu",
+   "countries": [
+    "FR"
+   ],
+   "kind": "marketplace",
+   "notes": "French private and trade Lotus Elise adverts, first page only.",
    "default_on": false
   },
   {
@@ -258,6 +278,16 @@
    "default_on": true
   },
   {
+   "key": "uksportscars",
+   "name": "UK Sports Cars",
+   "countries": [
+    "GB"
+   ],
+   "kind": "dealer",
+   "notes": "UK specialist's Lotus Elise showroom. Miles converted to kilometres.",
+   "default_on": false
+  },
+  {
    "key": "viabovag",
    "name": "viaBOVAG.nl",
    "countries": [
@@ -266,14 +296,24 @@
    "kind": "marketplace",
    "notes": "Nederlandse occasions. Alleen de eerste resultaatpagina wordt opgehaald.",
    "default_on": false
+  },
+  {
+   "key": "youcar",
+   "name": "Youcar",
+   "countries": [
+    "BE"
+   ],
+   "kind": "marketplace",
+   "notes": "Belgian Lotus Elise adverts, first page only.",
+   "default_on": false
   }
  ],
  "fuels": {
-  "2": "Hybrid (petrol)",
-  "3": "Hybrid (diesel)",
   "B": "Petrol",
   "D": "Diesel",
   "E": "Electric",
+  "2": "Hybrid (petrol)",
+  "3": "Hybrid (diesel)",
   "L": "LPG"
  },
  "gears": {
@@ -282,7 +322,7 @@
   "S": "Semi-automatic"
  },
  "rates": {
-  "EUR": 1,
+  "EUR": 1.0,
   "GBP": 1.17,
   "CHF": 1.06,
   "USD": 0.92,

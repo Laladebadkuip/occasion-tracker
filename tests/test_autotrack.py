@@ -35,8 +35,9 @@ class T(unittest.TestCase):
 
     def test_url(self):
         url = src.build_search_url({"make": "Lotus", "model": "Elise", "filters": {}}, ["NL"], 3)
-        self.assertTrue(url.startswith("https://www.autotrack.nl/aanbod/merk/lotus/model/elise?"))
-        for part in ("sortField=datumGeplaatst", "sortOrder=desc", "pageNumber=3"):
+        self.assertEqual(src.build_search_url({"make": "Lotus", "model": "Elise"}), "https://www.autotrack.nl/aanbod/merk/lotus")
+        self.assertIn("data.merkModel.filter.0.slug=lotus", url)
+        for part in ("pageNumber=3", "pageSize=30"):
             self.assertIn(part, url)
 
 

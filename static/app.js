@@ -364,6 +364,7 @@ const S = {
   tab: location.hash === "#history" ? "history" : "listings",
   sort: localStorage.getItem("sort") || "newest",
   showSold: false,
+  groupMatches: localStorage.getItem("group-matches") !== "false",
   listings: [],
   history: [],
   loading: false,
@@ -636,6 +637,11 @@ const ELISE_SEARCH = {
   carandclassic: "https://www.carandclassic.com/nl/autos/lotus/elise",
   classicdriver: "https://www.classicdriver.com/en/cars/lotus/elise",
   autowereld: "https://www.autowereld.nl/lotus/elise/",
+  autotrack: "https://www.autotrack.nl/aanbod/merk/lotus",
+  youcar: "https://www.youcar.be/fr/buy/lotus/elise",
+  paruvendu: "https://www.paruvendu.fr/a/voiture-occasion/lotus/elise/",
+  luxauto: "https://www.luxauto.lu/fr/vente/voiture/lotus/elise",
+  uksportscars: "https://www.uksportscars.com/sales/lotus-elise-sales/",
   viabovag: "https://www.viabovag.nl/auto/merk-lotus/model-elise/occasion",
   lotusforsale: "https://www.lotusforsale.com/ad-category/cars/elise/",
   allonwhite: "https://www.allonwhite.co.uk/cars-for-sale/",
@@ -700,7 +706,7 @@ const SORTERS = {
 };
 
 const QF = {}; // per-car selector state, kept in memory
-const SRC_DOMAIN = { autoscout24: "autoscout24.com", marktplaats: "marktplaats.nl", twodehands: "2dehands.be", mobilede: "mobile.de", gaspedaal: "gaspedaal.nl", autotrack: "autotrack.nl", kleinanzeigen: "kleinanzeigen.de", autouncle: "autouncle.nl", classictrader: "classic-trader.com", carandclassic: "carandclassic.com", classicdriver: "classicdriver.com", pistonheads: "pistonheads.com", collectingcars: "collectingcars.com", seloc: "seloc.org" };
+const SRC_DOMAIN = { youcar: "youcar.be", paruvendu: "paruvendu.fr", luxauto: "luxauto.lu", uksportscars: "uksportscars.com", autoscout24: "autoscout24.com", marktplaats: "marktplaats.nl", twodehands: "2dehands.be", mobilede: "mobile.de", gaspedaal: "gaspedaal.nl", autotrack: "autotrack.nl", kleinanzeigen: "kleinanzeigen.de", autouncle: "autouncle.nl", classictrader: "classic-trader.com", carandclassic: "carandclassic.com", classicdriver: "classicdriver.com", pistonheads: "pistonheads.com", collectingcars: "collectingcars.com", seloc: "seloc.org" };
 
 /** Builds one selector button; `html` must already be escaped. */
 function qfBtn(html, on, onclick, title = "") {
@@ -709,6 +715,39 @@ function qfBtn(html, on, onclick, title = "") {
   b.setAttribute("aria-pressed", String(on));
   b.onclick = onclick;
   return b;
+}
+
+// Group only after applying filters. Keep every source, price history and series tag intact.
+function groupListings(rows) {
+  const groups = new Map(), cards = [];
+  for (const row of rows) {
+    if (!row.active || !row.country || !row.year || !row.price || !row.currency || !(row.mileage > 0)) {
+      cards.push(row);
+      continue;
+    }
+    const key = [row.country, row.year, row.mileage, row.currency, row.price].join("|");
+    const matches = groups.get(key);
+    if (!matches) {
+      groups.set(key, [row]);
+      cards.push(row);
+      continue;
+    }
+    if (matches.some(m => m.source === row.source || (m.series && row.series && m.series !== row.series))) {
+      cards.push(row);
+      continue;
+    }
+    matches.push(row);
+  }
+  // Prefer an ad with a price change, then one with a photo and fuller specifications.
+  const quality = ad => (ad.previous_price != null && ad.previous_price !== ad.price ? 8 : 0)
+    + (ad.image && ad.source !== "autowereld" ? 4 : 0) + (ad.power ? 2 : 0) + (ad.series ? 1 : 0);
+  const primary = new Map();
+  for (const ads of groups.values()) {
+    if (ads.length < 2) continue;
+    const best = ads.reduce((a, b) => quality(b) > quality(a) ? b : a);
+    primary.set(ads[0].id, { ...best, matches: ads.filter(ad => ad !== best) });
+  }
+  return cards.map(row => primary.get(row.id) || row);
 }
 
 function renderTab() {
@@ -789,6 +828,14 @@ function renderTab() {
     qf.appendChild(seg);
     seg.scrollLeft = seriesScroll;
   }
+  if (isElise(c) && c.countries.includes("FR")) {
+    qf.insertAdjacentHTML("beforeend", `
+      <div class="manual-search" title="Search Leboncoin separately. These ads are not imported directly.">
+        <span>Manual search</span>
+        <a href="https://www.leboncoin.fr/c/voitures/u_car_brand%3ALOTUS%2Bu_car_model%3ALOTUS_Elise" target="_blank" rel="noopener noreferrer">Leboncoin ${ICON.arrow}</a>
+        <a href="https://www.leboncoin.fr/ck/voitures/lotus-elise-s1" aria-label="Search Leboncoin for Elise S1" target="_blank" rel="noopener noreferrer">S1 ${ICON.arrow}</a>
+      </div>`);
+  }
   if (excl) {
     const model = P.key.split("|")[1];
     const t = document.createElement("label");
@@ -837,16 +884,28 @@ function renderTab() {
     if (clr) clr.onclick = clearFilters;
     return;
   }
-  if (anyQf) {
-    out.insertAdjacentHTML("beforeend", `<p class="result-note">Showing ${nf.format(rows.length)} of ${nf.format(base.length)} · <button id="qf-clear">Clear</button></p>`);
-    $("#qf-clear").onclick = clearFilters;
+  const grouped = groupListings(rows).sort(SORTERS[S.sort] || SORTERS.newest);
+  const visible = S.groupMatches ? grouped : rows;
+  if (anyQf || grouped.length < rows.length) {
+    out.insertAdjacentHTML("beforeend", `<div class="result-note">
+      <span>${nf.format(rows.length)}${anyQf ? " of " + nf.format(base.length) : ""} ads${visible.length < rows.length ? " · " + nf.format(visible.length) + " cards" : ""}</span>
+      ${grouped.length < rows.length ? `<button id="group-matches" title="Match ads by country, year, exact mileage, price and currency">${S.groupMatches ? "Show all ads" : "Group likely duplicates"}</button>` : ""}
+      ${anyQf ? '<button id="qf-clear">Clear filters</button>' : ""}
+    </div>`);
+    if (anyQf) $("#qf-clear").onclick = clearFilters;
+    const toggle = $("#group-matches");
+    if (toggle) toggle.onclick = () => {
+      S.groupMatches = !S.groupMatches;
+      localStorage.setItem("group-matches", String(S.groupMatches));
+      renderTab();
+    };
   }
   const grid = document.createElement("div");
   grid.className = "grid";
   const now = Date.now() / 1000;
   // "New" only for listings that appeared after the first scan, not for everything found on day one
   const firstScan = (S.history[0]?.ts || c.created || 0) + 3600;
-  for (const l of rows) grid.appendChild(listingCard(l, P, now, firstScan));
+  for (const l of visible) grid.appendChild(listingCard(l, P, now, firstScan));
   out.appendChild(grid);
 }
 
@@ -888,7 +947,8 @@ function priceArrow(l) {
 }
 
 function listingCard(l, P, now, firstScan = 0) {
-  const isNew = now - l.first_seen < 86400 && l.first_seen > firstScan;
+  const seen = l.matches ? Math.min(l.first_seen, ...l.matches.map(m => m.first_seen)) : l.first_seen;
+  const isNew = now - seen < 86400 && seen > firstScan;
   const bhp = powerBhp(l);
   const title = [l.title, l.version].filter(Boolean).join(" ").replace(/\s+/g, " ") || "Listing";
   const band = typicalBand(P, l);
@@ -913,7 +973,8 @@ function listingCard(l, P, now, firstScan = 0) {
     <button class="icon-btn hist" data-hist title="Price history" aria-label="Price history for ${esc(title)}">${ICON.chart}</button>
     <div class="title clamp1" title="${esc(title)}">${esc(title)}</div>
     <div class="byline">
-      <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="clamp1">${esc(src)}</span></span>
+      <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="clamp1">${esc(src)}</span>
+        ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
       <span class="when" title="${l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}${esc(whenText(l))}</span>
     </div>
     <div class="facts">
@@ -930,7 +991,7 @@ function listingCard(l, P, now, firstScan = 0) {
   const logo = card.querySelector(".src-logo");
   if (logo) logo.onerror = () => { logo.hidden = true; };
   if (img) img.onerror = () => { img.remove(); card.querySelector(".noimg").hidden = false; };
-  card.querySelector("[data-hist]").onclick = () => openListingHistory(l);
+  for (const btn of card.querySelectorAll("[data-hist], .more-ads")) btn.onclick = () => openListingHistory(l);
   return card;
 }
 
@@ -1082,6 +1143,9 @@ async function openListingHistory(l) {
   body.innerHTML = `
     <p class="hist-meta">${flag(l.country)} ${esc(l.source_name)} · listed since ${esc(fmtDate(l.first_seen, false))} · ${prices.length} price${prices.length === 1 ? "" : "s"} recorded
     ${change ? ` · <span style="color:var(${change < 0 ? "--good" : "--bad"})">${change < 0 ? "↓" : "↑"} ${esc(money(Math.abs(change), l.currency))}</span>` : ""}</p>
+    ${l.matches ? `<div class="other-ads"><strong>Possible matches</strong>
+      <p class="muted small">Same country, year, kilometres and asking price. Each ad keeps its own history.</p>
+      ${l.matches.map(m => `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.source_name)} ${ICON.arrow}</a>`).join("")}</div>` : ""}
     <div id="listing-chart"></div>
     ${prices.length < 2 ? `<p class="muted small">No price changes yet. Every change is recorded from now on.</p>` : ""}
     <details class="table-toggle"><summary>Show as table</summary>

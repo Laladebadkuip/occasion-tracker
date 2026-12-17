@@ -69,4 +69,10 @@ These sources can be selected in the car's site settings. Keep a site selected e
 
 A blocked or unreadable page can still need a manual check. Open Sites and follow a linked name to view the original search. Those links do not import ads or apply dashboard filters. A successful scan is still needed for tracking prices.
 
-On an Elise card, select Series 1, 2 or 3 to correct an automatic label in this browser. Auto restores the calculated label. Changing series clears incompatible subgroup information on the card.
+## December 2026 coverage update
+
+The saved Elise search includes [Youcar](https://www.youcar.be/fr/buy/lotus/elise), [ParuVendu](https://www.paruvendu.fr/a/voiture-occasion/lotus/elise/), [Luxauto](https://www.luxauto.lu/fr/vente/voiture/lotus/elise) and [UK Sports Cars](https://www.uksportscars.com/sales/lotus-elise-sales/). These collectors read the first page of priced Elise adverts. AutoTrack uses its Lotus inventory and filters by model. AutoWereld uses the RSS feed.
+
+With France selected, the dashboard offers [Leboncoin Elise](https://www.leboncoin.fr/c/voitures/u_car_brand%3ALOTUS%2Bu_car_model%3ALOTUS_Elise) and [S1](https://www.leboncoin.fr/ck/voitures/lotus-elise-s1) as manual searches. AutoUncle may include some of the same adverts. The number of matching Leboncoin ads is unknown. Direct automated collection requires prior permission under [Leboncoin’s terms](https://www.leboncoin.fr/dc/cgu).
+
+The dashboard groups likely duplicates across sites after filtering by series. Matches need the same country, year, distance, price and currency, with no conflicting series. Choose **Show all ads** to see each record separately. The source count and market statistics still count individual ads. A matching ad never supplies a series tag to another listing.
