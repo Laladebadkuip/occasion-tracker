@@ -20,10 +20,7 @@ concurrency:
 
 jobs:
   scan:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Check out scanner and current watches
@@ -31,7 +28,7 @@ jobs:
           git clone --depth 1 --branch main "https://github.com/${GITHUB_REPOSITORY}.git" .
           git clone --depth 1 --branch data "https://github.com/${GITHUB_REPOSITORY}.git" data
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip

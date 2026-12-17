@@ -1,6 +1,7 @@
 """Build a small, public Elise inventory file for the scheduled collector."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -65,6 +66,13 @@ def inventory(mod, countries):
     return {"at": int(time.time()), "countries": countries, "items": items}
 
 
+def _report(name, result):
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as summary:
+            summary.write(f"- **{name}** — {result}\n")
+
+
 def build(config, previous, *, github=False):
     feed = {}
     if config.get("interval") == "manual":
@@ -81,9 +89,11 @@ def build(config, previous, *, github=False):
                 entry = inventory(mod, countries)
                 if github:
                     entry["via"] = "GitHub"
+                    _report(mod.NAME, f"Checked {len(entry['items'])} listing" + ("" if len(entry["items"]) == 1 else "s"))
                 print(mod.KEY, len(entry["items"]), "listings")
             except (FetchError, ValueError, TypeError, KeyError) as exc:
                 if github:
+                    _report(mod.NAME, f"no fresh data ({type(exc).__name__})")
                     print(f"::warning::{mod.NAME} refresh failed ({type(exc).__name__}). No new observation.")
                 else:
                     print(mod.KEY, str(exc), file=sys.stderr)

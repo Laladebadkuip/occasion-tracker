@@ -74,8 +74,9 @@ class SupplementTest(unittest.TestCase):
         path = self.root / "data"
         path.mkdir()
         (path / "config.json").write_text(json.dumps(config))
-        with (contextlib.chdir(self.root), patch.object(supplement.subprocess, "check_output",
-                                                       side_effect=AssertionError),
+        with (contextlib.chdir(self.root),
+              patch.dict(supplement.os.environ, GITHUB_STEP_SUMMARY="summary.md"),
+              patch.object(supplement.subprocess, "check_output", side_effect=AssertionError),
               patch.object(autouncle, "search", return_value=SearchResult([self.item])) as get):
             supplement.main(["--github"])
             observation = supplement.read(path, self.car, time.time())["mobilede"]
@@ -83,6 +84,9 @@ class SupplementTest(unittest.TestCase):
             get.side_effect = BlockedError("Unavailable")
             supplement.main(["--github"])
             self.assertEqual(supplement.read(path, self.car, time.time())["mobilede"], observation)
+            summary = Path("summary.md").read_text(encoding="utf-8")
+            self.assertIn("Checked 1 listing", summary)
+            self.assertIn("no fresh data (BlockedError)", summary)
             self.car["sources"] = []
             (path / "config.json").write_text(json.dumps(config))
             supplement.main(["--github"])
