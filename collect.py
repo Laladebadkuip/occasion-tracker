@@ -66,6 +66,8 @@ def sync_cars(con, cfg):
                           set(json.loads(old["sources"]) or []) <= set(json.loads(v["sources"])))
             if not only_added:
                 con.execute("UPDATE listings SET active=0 WHERE car_id=?", (cid,))
+                # Results under the old search cannot supersede a matching feed for the new one.
+                con.execute("DELETE FROM car_sources WHERE car_id=?", (cid,))
             con.execute("UPDATE cars SET last_full=NULL WHERE id=?", (cid,))
             changed.append(cid)
         con.execute("UPDATE cars SET make=?,model=?,label=?,countries=?,filters=?,sources=? WHERE id=?",

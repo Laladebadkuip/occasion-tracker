@@ -144,14 +144,19 @@ def _run_source(mod, car, countries, full):
         return mod.KEY, None, None, False, f"Unexpected error: {e.__class__.__name__}: {e}", "broken"
 
 
-def _store(con, cid, src, items, now):
+def _store(con, cid, src, items, now, watch=None):
     for it in items:
         cur = (it.get("currency") or "EUR").upper()
         eur = to_eur(it["price"], cur)
-        row = con.execute("SELECT price,url,title,version,year,power,last_seen FROM listings WHERE car_id=? AND id=?",
+        row = con.execute("SELECT * FROM listings WHERE car_id=? AND id=?",
                           (cid, it["id"])).fetchone()
         if row is not None and row["last_seen"] > now:
-            continue  # never let a cached observation roll back a newer price
+            # A watch edit can deactivate all rows. Recheck the newer listing
+            # against the current filters without rolling its price or date back.
+            if (watch and not row["active"] and row["source"] == src
+                    and row["country"] in watch["countries"] and sources.apply_filters(watch, [row])):
+                con.execute("UPDATE listings SET active=1 WHERE car_id=? AND id=?", (cid, it["id"]))
+            continue
         if row is None:
             con.execute("""INSERT INTO listings(car_id,id,url,title,version,price,first_price,mileage,year,fuel,gear,
                            power,image,country,city,seller,first_seen,last_seen,active,source,currency,price_eur,listed_at)
@@ -180,11 +185,19 @@ def refresh_car(con, car, full):
     now = time.time()
     feed = supplement.read(os.path.dirname(DB_PATH), car, now)
     enabled = {m.KEY for m, _ in jobs}
-    remote = [(m, cs) for m, cs in jobs if m.KEY not in feed]
+    # Cached data must not prevent a fresh full scan. Germany's mobile.de
+    # inventory is already checked by the live AutoUncle job below.
+    remote = [(m, cs) for m, cs in jobs if m.KEY not in feed or (full and m.KEY != "mobilede")]
     results = []
     if remote:
         with ThreadPoolExecutor(max_workers=min(4, len(remote))) as ex:
             results = list(ex.map(lambda j: _run_source(j[0], car, j[1], full), remote))
+    # A successful direct scan supersedes the snapshot, including on later
+    # quick scans. Never resurrect an advert absent from a newer full scan.
+    for key, _, _, _, error, _ in results:
+        if not error:
+            feed.pop(key, None)
+    results = [r for r in results if r[0] not in feed]
     # When direct access fails, attribute explicit mobile.de offers without
     # duplicating the AutoUncle ID or overwriting newer prices with cached ones.
     syndicated = []
@@ -199,9 +212,14 @@ def refresh_car(con, car, full):
             results = [r for r in results if r[0] != "mobilede"]
             feed.setdefault("mobilede", (now, [], "AutoUncle"))
             _store(con, cid, "mobilede", syndicated, now)
-    for key, (_, items, _) in feed.items():
-        if key in enabled:
-            results.append((key, items, None, False, None, None))
+    for key, (at, items, _) in feed.items():
+        if key not in enabled:
+            continue
+        if key != "mobilede" and con.execute(
+                "SELECT 1 FROM car_sources WHERE car_id=? AND source=? AND last_error IS NULL AND last_run>?",
+                (cid, key, at)).fetchone():
+            continue
+        results.append((key, items, None, False, None, None))
     for key, items, total, complete, err, err_state in results:
         observed = feed[key][0] if key in feed else now
         via = ("AutoUncle" if key == "mobilede" else feed[key][2]) if key in feed else None
@@ -210,7 +228,7 @@ def refresh_car(con, car, full):
                            ON CONFLICT(car_id,source) DO UPDATE SET last_run=excluded.last_run,
                            last_error=excluded.last_error, state=excluded.state, via=NULL""", (cid, key, now, err, err_state))
             continue
-        _store(con, cid, key, items, observed)
+        _store(con, cid, key, items, observed, watch=car if key in feed else None)
         if full:  # only sources whose scan succeeded may retire listings
             cutoff = observed if complete else observed - STALE_AFTER
             con.execute("UPDATE listings SET active=0 WHERE car_id=? AND source=? AND last_seen<?", (cid, key, cutoff))

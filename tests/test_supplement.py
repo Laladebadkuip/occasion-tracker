@@ -9,7 +9,7 @@ import collect
 import server
 import sources
 import supplement
-from sources import autouncle, mobilede, lotusforsale
+from sources import autouncle, mobilede, lotusforsale, carandclassic
 from sources.base import BlockedError, SearchResult, make_listing
 
 
@@ -91,6 +91,41 @@ class SupplementTest(unittest.TestCase):
             (path / "config.json").write_text(json.dumps(config))
             supplement.main(["--github"])
             self.assertEqual(supplement.read(path, self.car, time.time()), {})
+
+    def test_cloud_refresh_after_country_change(self):
+        self.car["sources"] = ["carandclassic"]
+        cached = make_listing("carandclassic", "C11", "https://www.carandclassic.com/car/C11",
+                              "Lotus Elise", 30000, country="DE")
+        entry = dict(self.entry, items=[cached], via="GitHub")
+        (self.root / supplement.FILE).write_text(json.dumps({"10": {"carandclassic": entry}}))
+        with (patch.dict(sources.SOURCES, carandclassic=carandclassic),
+              patch.object(server, "DB_PATH", str(self.root / "tracker.db")),
+              patch.object(server.elise_text, "refresh_hints"),
+              patch.object(carandclassic, "search", side_effect=[BlockedError("blocked"), SearchResult([], 0, True)])):
+            server.init_db()
+            con = server.db()
+            self.addCleanup(con.close)
+            collect.sync_cars(con, {"cars": [self.car]})
+            server._store(con, 10, "carandclassic", [dict(cached, price=29000)], self.at + 60)
+            con.execute("INSERT INTO car_sources(car_id,source,last_run) VALUES(10,'carandclassic',?)",
+                        (self.at + 60,))
+            self.car["countries"].append("GB")
+            collect.sync_cars(con, {"cars": [self.car]})
+            self.car["countries"].remove("GB")
+            collect.sync_cars(con, {"cars": [self.car]})
+            def row():
+                return tuple(con.execute("SELECT active, price, last_seen FROM listings").fetchone())
+            self.car["filters"] = {"price_from": 29500}
+            server.refresh_car(con, self.car, full=False)
+            self.assertEqual(row(), (0, 29000, self.at + 60))
+            self.car["filters"] = {}
+            server.refresh_car(con, self.car, full=True)
+            self.assertEqual(row(), (1, 29000, self.at + 60))
+            self.assertEqual(con.execute("SELECT via FROM car_sources").fetchone()[0], "GitHub")
+            server.refresh_car(con, self.car, full=True)
+            server.refresh_car(con, self.car, full=False)
+            self.assertEqual(row(), (0, 29000, self.at + 60))
+            self.assertEqual(con.execute("SELECT count(*) FROM prices").fetchone()[0], 1)
 
     def test_repeated_import_preserves_exact_id_and_newer_price(self):
         self.read()

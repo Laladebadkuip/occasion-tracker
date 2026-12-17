@@ -4,11 +4,6 @@ on:
   schedule:
     - cron: "23 7,17 * * *"
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/supplement.yml"
-      - "supplement.py"
 
 permissions:
   contents: write
@@ -20,7 +15,7 @@ concurrency:
 
 jobs:
   scan:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - name: Check out scanner and current watches

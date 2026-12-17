@@ -3,6 +3,9 @@ name: Collect listings
 on:
   schedule:
     - cron: "*/15 * * * *"   # GitHub may start these a few minutes late
+  push:
+    branches: [main]
+    paths: ["collect.py", "server.py", ".github/workflows/collect.yml"]
   workflow_dispatch:
     inputs:
       force:

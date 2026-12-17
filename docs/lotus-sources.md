@@ -83,7 +83,9 @@ GitHub Actions runs **Refresh supplemental listings** at 07:23 and 17:23 UTC.
 You can also start it from the Actions tab. It reads the current watches from
 the data branch, runs `python supplement.py --github` and publishes only
 `supplement.json`. **Collect listings** imports the feed on its next normal
-scan. Neither workflow requires a personal computer to stay online.
+scan. Full scans also check Car & Classic, Classic Driver and LotusForSale
+directly when enabled. Fresh results take precedence over a saved snapshot.
+Neither workflow requires a personal computer to stay online.
 
 The scan checks Car & Classic, Classic Driver and, when the UK is selected,
 LotusForSale. For Germany it imports only AutoUncle cards whose outbound link
