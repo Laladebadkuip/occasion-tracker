@@ -341,6 +341,7 @@ function srcState(s) {
   return s.count ? "ok" : "empty";
 }
 function srcMessage(s, state) {
+  if (s.via && ["ok", "empty"].includes(state)) return `${nf.format(s.count || 0)} · ${s.via}`;
   if (state === "ok") return `${nf.format(s.count || 0)} found`;
   if (state === "empty") return "No matching cars";
   if (state === "off") return "Not in selected countries";
@@ -686,7 +687,7 @@ function renderSourceStatus(c) {
     <div class="popover" hidden>
       <div class="pop-title"><span>Sites</span><span>${checked.length - unavailable} of ${rows.length} working</span></div>
       <div class="pop-list">${rows.map((r) => `
-        <div class="pop-row ${r.st === "off" || r.st === "empty" ? "dim" : ""}" title="${esc(r.error || "")}">
+        <div class="pop-row ${r.st === "off" || r.st === "empty" ? "dim" : ""}" title="${esc(r.error || (r.via ? `Last checked ${fmtDate(r.last_run, false)}` : ""))}">
           <span class="status-dot s-${r.st == null ? "wait" : esc(r.st)}" aria-label="${esc(STATE_LABEL[r.st] || "Waiting")}"></span>
           <span class="nm">${sourceName(c, r)}</span><span class="msg">${esc(srcMessage(r, r.st))}</span>
         </div>`).join("")}</div>
@@ -828,14 +829,6 @@ function renderTab() {
     qf.appendChild(seg);
     seg.scrollLeft = seriesScroll;
   }
-  if (isElise(c) && c.countries.includes("FR")) {
-    qf.insertAdjacentHTML("beforeend", `
-      <div class="manual-search" title="Search Leboncoin separately. These ads are not imported directly.">
-        <span>Manual search</span>
-        <a href="https://www.leboncoin.fr/c/voitures/u_car_brand%3ALOTUS%2Bu_car_model%3ALOTUS_Elise" target="_blank" rel="noopener noreferrer">Leboncoin ${ICON.arrow}</a>
-        <a href="https://www.leboncoin.fr/ck/voitures/lotus-elise-s1" aria-label="Search Leboncoin for Elise S1" target="_blank" rel="noopener noreferrer">S1 ${ICON.arrow}</a>
-      </div>`);
-  }
   if (excl) {
     const model = P.key.split("|")[1];
     const t = document.createElement("label");
@@ -954,7 +947,8 @@ function listingCard(l, P, now, firstScan = 0) {
   const band = typicalBand(P, l);
   const country = S.state.countries?.[l.country] || l.country || "";
   const place = [country, l.city].filter(Boolean).join(" · ");
-  const src = l.source_name || l.source || "";
+  const src = l.source === "mobilede" && l.id.startsWith("autouncle:")
+    ? "mobile.de via AutoUncle" : l.source_name || l.source || "";
   const dom = SRC_DOMAIN[l.source];
   const alt = l.price_eur != null && l.currency !== "EUR" && l.price != null;
   const card = document.createElement("article");

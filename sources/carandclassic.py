@@ -84,8 +84,7 @@ def parse_card(m, chunk):
         title = lines[si - 1].strip() if si > 0 else ""
     title = re.sub(r"\s*\d{3,4}\s?cc\b.*$", "", title).strip()
     img = _image(chunk)
-    ym = re.search(r"/((?:19|20)\d{2})-[a-z]", img or "")
-    year = year_of(title) or (int(ym.group(1)) if ym else None)  # photo file names start with the model year
+    year = year_of(title)
     specs = [s.strip() for s in re.split(r"\s*·\s*", text.replace("\n", " · ")) if s.strip()]
     fuel = next((s for s in specs if s.lower() in FUELS), "")
     gear = next((s for s in specs if s.lower() in GEARS), "")

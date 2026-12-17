@@ -234,7 +234,7 @@
     "CH"
    ],
    "kind": "marketplace",
-   "notes": "Germany's biggest marketplace, also lists dealers from other EU countries. Akamai bot protection: works only at low volume from a home IP (needs curl_cffi); expect occasional blocks. Blocks GitHub's servers; works when run on your own computer.",
+   "notes": "Direct searches may be blocked. For German Elises, explicitly attributed mobile.de adverts can also arrive via AutoUncle. This covers only part of the market.",
    "default_on": false
   },
   {

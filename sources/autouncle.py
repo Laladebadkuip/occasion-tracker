@@ -151,9 +151,18 @@ def parse_page(html, country):
     # The JSON-LD name often contains only the power. The adjacent seller
     # headline identifies the variant even when the detail page is unavailable.
     headlines = {}
+    mobile_ids = set()
     if "listing-item--details" in html:
         soup = BeautifulSoup(html, "html.parser")
         for link in soup.select('h3 > a[data-testid="listing-item--details"][href]'):
+            # Match the outbound provider to the same vehicle, never to surrounding cards.
+            article = link.find_parent("article")
+            if country == "DE" and article:
+                for offer in article.select('a[href*="/mobile/"][title]'):
+                    match = re.fullmatch(r"/de/das_wiedersehen/mobile/(\d+)/\d+", offer["href"])
+                    if (match and " bei mobile.de " in offer["title"].lower()
+                            and re.search(r"/d/" + match[1] + r"(?:-|$)", link["href"])):
+                        mobile_ids.add("autouncle:de-" + match[1])
             subtitle = link.parent.find_next_sibling()
             if subtitle and subtitle.name == "p":
                 headlines[urllib.parse.urlsplit(link["href"]).path] = subtitle.get_text(" ", strip=True)
@@ -163,6 +172,8 @@ def parse_page(html, country):
             headline = headlines.get(urllib.parse.urlsplit(it["url"]).path)
             if headline and it["title"].lower() == "lotus elise" and series_tags(headline):
                 it["version"] = headline
+            if it["id"] in mobile_ids:
+                it["publisher"] = "mobilede"
             items.append(it)
     return items, digits(item_list.get("numberOfItems"))
 

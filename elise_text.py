@@ -226,6 +226,8 @@ def refresh_hints(con, cid):
     updates = []
     for row in rows:
         url, source = row["url"], row["source"]
+        if source == "mobilede" and row["id"].startswith("autouncle:"):
+            source = "autouncle"
         if not url or not _allowed(source, url):
             continue
         host = urlsplit(url).netloc

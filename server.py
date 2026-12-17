@@ -19,6 +19,7 @@ sys.path.insert(0, HERE)
 import classify  # noqa: E402
 import elise_text  # noqa: E402
 import sources  # noqa: E402
+import supplement  # noqa: E402
 from sources.base import FetchError, classify_error  # noqa: E402
 
 DB_PATH = os.environ.get("OT_DB", os.path.join(HERE, "tracker.db"))
@@ -84,6 +85,7 @@ def init_db():
     """)
     _add_column(con, "cars", "sources", "TEXT")
     _add_column(con, "car_sources", "state", "TEXT")
+    _add_column(con, "car_sources", "via", "TEXT")
     _add_column(con, "listings", "source", "TEXT")
     _add_column(con, "listings", "currency", "TEXT DEFAULT 'EUR'")
     _add_column(con, "listings", "price_eur", "INTEGER")
@@ -146,8 +148,10 @@ def _store(con, cid, src, items, now):
     for it in items:
         cur = (it.get("currency") or "EUR").upper()
         eur = to_eur(it["price"], cur)
-        row = con.execute("SELECT price,url,title,version,year,power FROM listings WHERE car_id=? AND id=?",
+        row = con.execute("SELECT price,url,title,version,year,power,last_seen FROM listings WHERE car_id=? AND id=?",
                           (cid, it["id"])).fetchone()
+        if row is not None and row["last_seen"] > now:
+            continue  # never let a cached observation roll back a newer price
         if row is None:
             con.execute("""INSERT INTO listings(car_id,id,url,title,version,price,first_price,mileage,year,fuel,gear,
                            power,image,country,city,seller,first_seen,last_seen,active,source,currency,price_eur,listed_at)
@@ -174,26 +178,48 @@ def refresh_car(con, car, full):
     cid = car["id"]
     jobs = active_sources(car)
     now = time.time()
+    feed = supplement.read(os.path.dirname(DB_PATH), car, now)
+    enabled = {m.KEY for m, _ in jobs}
+    remote = [(m, cs) for m, cs in jobs if m.KEY not in feed]
     results = []
-    if jobs:
-        with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as ex:
-            results = list(ex.map(lambda j: _run_source(j[0], car, j[1], full), jobs))
+    if remote:
+        with ThreadPoolExecutor(max_workers=min(4, len(remote))) as ex:
+            results = list(ex.map(lambda j: _run_source(j[0], car, j[1], full), remote))
+    # When direct access fails, attribute explicit mobile.de offers without
+    # duplicating the AutoUncle ID or overwriting newer prices with cached ones.
+    syndicated = []
+    failed_mobile = any(r[0] == "mobilede" and r[4] for r in results)
+    if "mobilede" in enabled and ("mobilede" in feed or failed_mobile):
+        cached = {r["id"] for r in feed.get("mobilede", (0, []))[1]}
+        for key, items, *_ in results:
+            if key == "autouncle" and items:
+                syndicated = [r for r in items if r.get("publisher") == "mobilede" or r["id"] in cached]
+                items[:] = [r for r in items if r not in syndicated]
+        if syndicated:
+            results = [r for r in results if r[0] != "mobilede"]
+            feed.setdefault("mobilede", (now, []))
+            _store(con, cid, "mobilede", syndicated, now)
+    for key, (_, items) in feed.items():
+        if key in enabled:
+            results.append((key, items, None, False, None, None))
     for key, items, total, complete, err, err_state in results:
+        observed = feed[key][0] if key in feed else now
+        via = ("AutoUncle" if key == "mobilede" else "local scan") if key in feed else None
         if err:
             con.execute("""INSERT INTO car_sources(car_id,source,last_run,last_error,state) VALUES(?,?,?,?,?)
                            ON CONFLICT(car_id,source) DO UPDATE SET last_run=excluded.last_run,
-                           last_error=excluded.last_error, state=excluded.state""", (cid, key, now, err, err_state))
+                           last_error=excluded.last_error, state=excluded.state, via=NULL""", (cid, key, now, err, err_state))
             continue
-        _store(con, cid, key, items, now)
+        _store(con, cid, key, items, observed)
         if full:  # only sources whose scan succeeded may retire listings
-            cutoff = now if complete else now - STALE_AFTER
+            cutoff = observed if complete else observed - STALE_AFTER
             con.execute("UPDATE listings SET active=0 WHERE car_id=? AND source=? AND last_seen<?", (cid, key, cutoff))
         cnt = con.execute("SELECT COUNT(*) FROM listings WHERE car_id=? AND source=? AND active=1",
                           (cid, key)).fetchone()[0]
-        con.execute("""INSERT INTO car_sources(car_id,source,last_run,last_error,count,total) VALUES(?,?,?,NULL,?,?)
+        con.execute("""INSERT INTO car_sources(car_id,source,last_run,last_error,count,total,state,via) VALUES(?,?,?,NULL,?,?,?,?)
                        ON CONFLICT(car_id,source) DO UPDATE SET last_run=excluded.last_run, last_error=NULL,
                        count=excluded.count, total=excluded.total,
-                       state=?""", (cid, key, now, cnt, total, "ok" if cnt else "empty"))
+                       state=excluded.state,via=excluded.via""", (cid, key, observed, cnt, total, "ok" if cnt else "empty", via))
     if full:
         prices = [r[0] for r in con.execute(
             "SELECT price_eur FROM listings WHERE car_id=? AND active=1 AND price_eur>0", (cid,))]
@@ -281,7 +307,7 @@ def car_payload(con, row):
         mod = sources.SOURCES[key]
         r = rows.get(key, {})
         state, message = source_state(key in covered, r)
-        status.append({"key": key, "name": mod.NAME, "covered": key in covered, "last_run": r.get("last_run"),
+        status.append({"key": key, "name": mod.NAME, "via": r.get("via"), "covered": key in covered, "last_run": r.get("last_run"),
                        "error": r.get("last_error"), "count": r.get("count"), "state": state, "message": message,
                        "previously_ok": r.get("count") is not None})
     c["source_status"] = status

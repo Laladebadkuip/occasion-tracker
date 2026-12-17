@@ -33,9 +33,8 @@ from .base import (FetchError, SearchResult, http_get, polite_sleep, digits as _
 KEY = "mobilede"
 NAME = "mobile.de"
 KIND = "marketplace"
-NOTES = ("Germany's biggest marketplace, also lists dealers from other EU countries. Akamai bot protection: "
-         "works only at low volume from a home IP (needs curl_cffi); expect occasional blocks.")
-NOTES += " Blocks GitHub's servers; works when run on your own computer."
+NOTES = ("Direct searches may be blocked. For German Elises, explicitly attributed mobile.de adverts "
+         "can also arrive via AutoUncle. This covers only part of the market.")
 DEFAULT_ON = False
 
 BASE = "https://suchen.mobile.de"
