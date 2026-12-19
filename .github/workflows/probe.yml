@@ -18,13 +18,3 @@ jobs:
           cache: pip
       - run: pip install -q -r requirements.txt
       - run: python -u probe.py
-        env:
-          OT_DUMP_DIR: dumps
-          KEYS: "angliacarauctions auto24 autobazareu automobileit autoplius autovit avtonet bilbasen bilweb brightwells clublotus clublotusfr cochesnet dba donedeal ebayuk handh hasznaltauto historics iconicauctioneers largus lesanciennes lotuselan lotusforumde manorpark mathewsons mobilebg otomoto route66auctions standvirtual wallapop"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: dumps
-          path: dumps
-          retention-days: 1
-          if-no-files-found: ignore
