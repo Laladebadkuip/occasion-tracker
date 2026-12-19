@@ -105,6 +105,7 @@ def export(con, data_dir, cfg):
             r["source_name"] = names.get(r["source"], r["source"] or "")
             r["first_price_eur"] = server.to_eur(r["first_price"], r["currency"])
             server.annotate_listing(car, r)
+        server.complete_matches(rows)
         car["series_list"] = classify.series_list(car["make"], car["model"])
         state["listings"][str(cid)] = rows
         ids = {r["id"] for r in rows}

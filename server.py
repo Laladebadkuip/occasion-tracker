@@ -18,6 +18,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import classify  # noqa: E402
 import exterior  # noqa: E402
+from matching import complete_matches  # noqa: E402
+from sources.autoscout24 import offer_paint  # noqa: E402
 import vehicle_specs  # noqa: E402
 import elise_text  # noqa: E402
 import sources  # noqa: E402
@@ -93,6 +95,7 @@ def init_db():
     _add_column(con, "listings", "listed_at", "REAL")
     _add_column(con, "listings", "series_hint", "TEXT")
     _add_column(con, "listings", "series_checked", "REAL")
+    _add_column(con, "listings", "specs_checked", "REAL")
     for key, decl in (("detail_bhp", "INTEGER"), ("drive", "TEXT"), ("color", "TEXT"),
                       ("color_estimated", "INTEGER DEFAULT 0"), ("color_checked", "REAL"),
                       ("skip_estimate", "INTEGER DEFAULT 0")):
@@ -152,12 +155,17 @@ def annotate_listing(car, row):
     row.update(classify.classify(car["make"], car["model"], row))
     values = vehicle_specs.specs(dict(row, make=car["make"], model=car["model"]))
     detail = row.pop("detail_bhp", None)
-    skip = row.pop("skip_estimate", False)
+    skip = row.get("skip_estimate", False)
     if values["bhp_estimated"] or values["bhp"] is None:
         if detail or skip:
             values.update(bhp=detail, bhp_estimated=False)
     row.update(values)
+    row.pop("specs_checked", None)
     row.pop("color_checked", None)
+    if row.get("source") == "autoscout24" and (not row.get("color") or row.get("color_estimated")):
+        paint = offer_paint(row.get("url") or "")
+        if paint:
+            row.update(color=exterior.color_from_text({"color": paint}), color_estimated=False)
     row["color"] = row.get("color") or exterior.color_from_text(row)
     row["color_estimated"] = bool(row.get("color_estimated"))
 
@@ -188,7 +196,7 @@ def _store(con, cid, src, items, now, watch=None):
             if row["price"] != it["price"]:
                 con.execute("INSERT INTO prices VALUES(?,?,?,?)", (cid, it["id"], now, it["price"]))
             if changed:
-                con.execute("UPDATE listings SET series_hint=NULL, series_checked=NULL WHERE car_id=? AND id=?",
+                con.execute("UPDATE listings SET series_hint=NULL, series_checked=NULL, specs_checked=NULL WHERE car_id=? AND id=?",
                             (cid, it["id"]))
             con.execute("""UPDATE listings SET url=?,title=?,version=?,price=?,mileage=?,year=?,fuel=?,gear=?,power=?,
                            image=COALESCE(?,image),country=?,city=?,seller=?,last_seen=?,active=1,source=?,currency=?,
@@ -508,6 +516,7 @@ class Handler(SimpleHTTPRequestHandler):
                     r["first_price_eur"] = to_eur(r["first_price"], r["currency"])
                     if car:
                         annotate_listing(car, r)
+                complete_matches(rows)
                 return self.send_json({"listings": rows})
             if p[2:] == ["history"]:
                 snaps = [dict(r) for r in con.execute(

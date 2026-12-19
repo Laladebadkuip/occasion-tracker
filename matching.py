@@ -1,0 +1,28 @@
+"""Use consistent, directly advertised specifications for likely duplicate listings."""
+from collections import defaultdict
+
+
+def complete_matches(rows):
+    groups = defaultdict(list)
+    for row in rows:
+        key = tuple(row.get(k) for k in ("country", "year", "mileage", "currency", "price"))
+        if row.get("active") and all(key) and key[2] >= 100 and row.get("source"):
+            groups[key].append(row)
+    for group in groups.values():
+        if len(group) < 2 or len({r["source"] for r in group}) != len(group):
+            continue
+        if any(len({r[k] for r in group if r.get(k)}) > 1 for k in ("series", "drive")):
+            continue
+        paints = {r["color"] for r in group if r.get("color") and not r.get("color_estimated")}
+        ratings = {r["bhp"] for r in group if r.get("bhp") and not r.get("bhp_estimated")}
+        if len(paints) > 1 or (ratings and max(ratings) - min(ratings) > 2):
+            continue
+        # A match remains an inference. Never write these values to the database
+        # or reuse a photo guess or factory estimate as evidence for another ad.
+        for row in group:
+            if paints and (not row.get("color") or row.get("color_estimated")):
+                row.update(color=next(iter(paints)), color_estimated=True)
+            if len(ratings) == 1 and not row.get("bhp") and not row.get("skip_estimate"):
+                row.update(bhp=next(iter(ratings)), bhp_estimated=True)
+    for row in rows:
+        row.pop("skip_estimate", None)

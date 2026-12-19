@@ -76,6 +76,20 @@ def _image(images):
     return re.sub(r"/\d+x\d+\.(webp|jpg|jpeg)$", r"/720x540.\1", first)
 
 
+def offer_paint(url):
+    """The token after the fuel is paint. Ignore color words in trim names."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return ""
+    if parts.netloc not in ("www.autoscout24.com", "autoscout24.com") or not parts.path.startswith("/offers/"):
+        return ""
+    match = re.search(r"-(?:gasoline|diesel|electric|hybrid|lpg|cng|ethanol|hydrogen|petrol)-"
+                      r"(black|white|red|blue|green|silver|gr[ae]y|yellow|orange|brown|beige|violet|purple|gold|pink)"
+                      r"(?:-cat_[a-z0-9_]+)?-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/?$", parts.path, re.I)
+    return match[1] if match else ""
+
+
 def parse_listing(raw):
     vehicle = raw.get("vehicle") or {}
     tracking = raw.get("tracking") or {}
@@ -102,7 +116,8 @@ def parse_listing(raw):
                         version=vehicle.get("modelVersionInput") or vehicle.get("variant") or "",
                         mileage=mileage, year=year, fuel=vehicle.get("fuel") or details.get("gas_pump") or "",
                         gear=vehicle.get("transmission") or details.get("transmission") or details.get("gearbox") or "",
-                        color=vehicle.get("color") or vehicle.get("exteriorColor") or tracking.get("color"),
+                        color=vehicle.get("color") or vehicle.get("exteriorColor") or vehicle.get("bodyColor")
+                              or tracking.get("color") or offer_paint(url),
                         description=raw.get("description") or vehicle.get("description"),
                         power=details.get("speedometer") or "", image=_image(raw.get("images")),
                         country=location.get("countryCode") or "", city=location.get("city") or "", seller=seller_name)

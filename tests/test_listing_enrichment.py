@@ -62,3 +62,52 @@ class EnrichmentTests(unittest.TestCase):
         self.assertEqual(set(countries), set(autouncle.COUNTRIES))
         self.assertEqual(pages, server.FULL_PAGES)
         self.assertEqual(server.get_setting(self.con, "last_refresh"), "1234")
+
+    def test_color_even_when_power_already_known(self):
+        ad = dict(self.ad, power="141 kW", title="Lotus Elise S2 111R")
+        server._store(self.con, 1, "autouncle", [ad], 1)
+        page = "<span>Couleur extérieure :</span> Old English White <span>Couleur intérieure :</span> Green"
+        with patch.object(elise_text, "_read", return_value=page) as read:
+            elise_text.refresh_hints(self.con, 1)
+            elise_text.refresh_hints(self.con, 1)
+            read.assert_called_once()
+        self.assertEqual(self.snapshot()["color"], "White")
+
+    def test_vehicle_fields_and_localized_specs(self):
+        page = """<script type="application/ld+json">{"@type":"Car", "color":"Bleu clair",
+            "vehicleInteriorColor":"Red","vehicleEngine":{"enginePower":{"value":141,"unitCode":"KWT"}}}</script>"""
+        evidence = {}
+        elise_text.page_hint(page, "paruvendu", evidence)
+        self.assertEqual(evidence, {"color": "Blue", "detail_bhp": 189})
+        evidence = {}
+        elise_text.page_hint("<li>Außenfarbe <span>Schwarz</span></li><li>Leistung <span>136 PS</span></li>",
+                             "kleinanzeigen", evidence)
+        self.assertEqual(evidence, {"color": "Black", "detail_bhp": 134})
+
+    def test_match_only_consistent_direct_values(self):
+        ad = dict(source="one", active=1, country="NL", price=32100, year=2002, mileage=54321,
+                  currency="EUR", color="Green", bhp=120)
+        other = dict(ad, source="two", color=None, bhp=None)
+        for conflict in (dict(ad, source="three", bhp=189), dict(ad, source="three", color="Red"), ad):
+            server.complete_matches([ad, other, conflict])
+            self.assertIsNone(other["color"])
+            self.assertIsNone(other["bhp"])
+        for different in (dict(ad, active=0), dict(ad, year=2004), dict(ad, price=33100),
+                          dict(ad, bhp_estimated=True, color_estimated=True)):
+            server.complete_matches([different, other])
+            self.assertIsNone(other["color"])
+            self.assertIsNone(other["bhp"])
+        server.complete_matches([ad, other])
+        self.assertEqual((other["color"], other["bhp"]), ("Green", 120))
+        self.assertTrue(other["color_estimated"] and other["bhp_estimated"])
+
+    def test_autoscout_paint_position_and_precedence(self):
+        from sources import autoscout24
+        path = "/offers/lotus-elise-type-49-gold-leaf-gasoline-red-cat_ma44mo1833-5b2b29ad-7840-4c63-a36d-27004a93bb3d"
+        raw = {"url": path, "vehicle": {"make": "Lotus", "model": "Elise", "variant": "Gold Leaf"}}
+        self.assertEqual(autoscout24.parse_listing(raw)["color"], "Red")
+        raw["vehicle"]["color"] = "Silber"
+        self.assertEqual(autoscout24.parse_listing(raw)["color"], "Silver")
+        for url in ("https://www.autoscout24.com" + path.replace("-red-", "-"),
+                    "https://example.org" + path, "https://www.autoscout24.com/offers/elise?color=blue"):
+            self.assertEqual(autoscout24.offer_paint(url), "")

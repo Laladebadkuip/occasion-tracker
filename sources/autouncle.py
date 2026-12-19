@@ -17,6 +17,8 @@ import urllib.parse
 from bs4 import BeautifulSoup
 
 from classify import series_tags
+from exterior import color_from_text
+from vehicle_specs import advertised
 
 from .base import BlockedError, LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits, make_listing, matches_text)
@@ -171,6 +173,11 @@ def parse_page(html, country):
         it = parse_vehicle((el or {}).get("item") if isinstance(el, dict) else None, country)
         if it:
             headline = headlines.get(urllib.parse.urlsplit(it["url"]).path)
+            if headline:
+                if not it.get("color"):
+                    it["color"] = color_from_text({"title": headline})
+                for field, value in advertised(headline).items():
+                    it.setdefault(field, value)
             if headline and it["title"].lower() == "lotus elise" and series_tags(headline):
                 it["version"] = headline
             if it["id"] in mobile_ids:
