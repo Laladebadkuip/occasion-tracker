@@ -14,6 +14,7 @@ import classify
 import exterior
 import vehicle_specs
 import sources
+from sources import carandclassic
 from sources.base import UA
 
 
@@ -31,11 +32,20 @@ def _ad_fields(soup, source, structured=None):
     desc = soup.select_one('[class*="SellerNotesSection_content"], [data-cy="sellerNotesSection"], '
                            '#viewad-description-text, .Description-description, .Description-module-description, '
                            '.section-description, [data-testid="description"], '
-                           '[itemprop="description"], #vehicle-description, .vehicle-description, .car-description')
+                           '[itemprop="description"]:not(meta), #vehicle-description, .vehicle-description, '
+                           '.car-description, [data-testid="vehicle-description"], .advert-description, '
+                           '.listing-description, [data-testid="seller-description"], #vehicleDescription')
     if desc:
         for br in desc.find_all("br"):
             br.replace_with("\n")
         yield desc.get_text(" ").strip(), False
+    elif source == "seller":
+        heading = soup.find(string=re.compile(r"^\s*Mot du vendeur\s*/\s*Description\s*$", re.I))
+        if heading:
+            for block in heading.parent.find_next_siblings(limit=10):
+                if block.name not in ("p", "div") or block.find(["h2", "h3", "article", "nav"]):
+                    break
+                yield block.get_text(" ", strip=True), False
     products = []
     for tag in soup.select('script[type="application/ld+json"]'):
         try:
@@ -117,13 +127,18 @@ def _specs(soup, source):
 
 
 _MANUFACTURER = ("manufacturer colour", "manufacturer color", "manufacturer's colour", "fabriekskleur",
+                 "exterior brand colour", "exterior brand color", "paint name", "kleur fabrikant",
+                 "farbe laut hersteller", "herstellerfarbbezeichnung", "teinte constructeur",
                  "kleurbeschrijving van fabrikant", "oorspronkelijke kleur", "farbe (hersteller)",
                  "herstellerfarbe", "couleur constructeur", "colore originale")
 _PAINT = _MANUFACTURER + (
     "exterior colour", "exterior color", "body colour", "body color", "paint colour", "paint color",
     "carrosseriekleur", "kleur exterieur", "buitenkleur", "lakkleur", "aussenfarbe", "lackfarbe",
     "couleur extérieure", "couleur exterieure", "couleur carrosserie", "couleur de carrosserie",
-    "colore esterno", "color exterior", "exterior", "colour", "color", "kleur", "farbe", "couleur", "colore")
+    "carrosserie kleur", "exterieurkleur", "exterieur kleur", "lak", "lackierung", "karosseriefarbe",
+    "couleur de la carrosserie", "coloris extérieur", "teinte extérieure", "colore carrozzeria",
+    "colore della carrozzeria", "color de la carrocería", "colore esterno", "color exterior",
+    "exterior", "colour", "color", "kleur", "farbe", "couleur", "colore")
 _POWER = ("power", "engine power", "horsepower", "vermogen kw (pk)", "vermogen", "leistung",
           "motorleistung", "puissance réelle", "puissance", "potenza")
 
@@ -134,13 +149,28 @@ def _detail_values(soup):
     for node in soup.find_all(string=True):
         if len(node) > 110 or node.parent.name not in ("dt", "td", "th", "div", "span", "b", "strong", "li", "label", "p"):
             continue
-        name, _, inline = " ".join(node.split()).partition(":")
+        line = " ".join(node.split())
+        name, _, inline = line.partition(":")
         key = name.rstrip().casefold()
+        if node.parent.name == "li" and key not in _PAINT:
+            # Some comparison portals use a single text node for both fields.
+            for field in _PAINT:
+                if key.startswith(field + " ") and not re.match(
+                        r"(?:int[eé]rieur|intern[io]|interior|innen|bekleding)", key[len(field)+1:]):
+                    key, inline = field, key[len(field)+1:]
+                    break
         if key not in _PAINT + _POWER or key in values:
             continue
         label = node.parent
         if label.find_parent(["aside", "nav", "footer"]):
             continue
+        # A generic Colour label in a separate interior table is not body paint.
+        if key in ("colour", "color", "kleur", "farbe", "couleur", "colore"):
+            section = label.find_parent(["section", "fieldset", "table"])
+            heading = section.find(["legend", "caption", "h2", "h3", "h4"]) if section else None
+            if heading and re.fullmatch(r"(interior|interieur|intérieur|innenraum|interni|upholstery|bekleding)",
+                                        heading.get_text(" ", strip=True), re.I):
+                continue
         if inline.strip():
             value = inline.strip()
         elif label.name == "li":
@@ -148,15 +178,19 @@ def _detail_values(soup):
         else:
             value = ""
             # Labels are frequently wrapped in a span inside a dt, th or td.
-            if label.parent.name in ("dt", "th", "td"):
+            if label.parent.name in ("dt", "th", "td") and label.parent.get_text(strip=True) == label.get_text(strip=True):
                 label = label.parent
+            elif label.parent.name in ("div", "span", "p") and label.parent.get_text(strip=True) == label.get_text(strip=True):
+                # Cards often wrap the label separately from the value.
+                if label.parent.find_next_sibling() and not label.find_next_sibling():
+                    label = label.parent
             for sibling in label.next_siblings:
                 if getattr(sibling, "name", None) in ("dt", "th", "tr", "li"):
                     break
                 value = (sibling.get_text(" ", strip=True) if sibling.name else str(sibling)).strip(" :\n\t")
                 if value:
                     break
-        if 0 < len(value) <= 70:
+        if 0 < len(value) <= 70 and (key in _POWER or exterior.explicit_paint(value) or exterior.mixed_paint(value)):
             values[key] = value
     return values
 
@@ -174,11 +208,29 @@ def _paint_evidence(soup, data, structured, fields, source):
             except (ValueError, TypeError, KeyError, RecursionError):
                 pass
     direct = exterior.SELLER if source == "seller" else exterior.DETAIL
+    # Schema.org PropertyValue lists carry localized names. Only inspect
+    # properties of the primary vehicle and require a complete matching label.
+    properties = structured.get("additionalProperty") or []
+    if isinstance(properties, dict):
+        properties = [properties]
+    if isinstance(properties, list):
+        for prop in properties:
+            if isinstance(prop, dict) and isinstance(prop.get("name"), str):
+                key = prop["name"].casefold().strip(" :")
+                if key in _PAINT and prop.get("value"):
+                    data.setdefault(key, prop["value"])
     values = [data.get(k) for k in _MANUFACTURER]
     values += [vehicle.get("bodyColorOriginal"), structured.get("manufacturerColor")]
     values += [data.get(k) for k in _PAINT[len(_MANUFACTURER):]]
     values += [vehicle.get("bodyColor"), vehicle.get("bodyColorRaw")]
-    values += [structured.get(k) for k in ("exteriorColor", "exteriorColour", "bodyColor", "color", "colour")]
+    values += [structured.get(k) for k in ("exteriorColor", "exteriorColour", "bodyColor", "bodyColour",
+                                          "exterior_color", "exterior_colour", "color", "colour")]
+    for tag in soup.select('[itemprop="color"], [itemprop="exteriorColor"], [itemprop="bodyColor"]'):
+        scope = tag.find_parent(attrs={"itemscope": True})
+        if scope and not re.search(r"/(?:Vehicle|Car|Product)$", scope.get("itemtype", "")):
+            continue
+        if not tag.find_parent(["article", "li"]) or scope:
+            values.append(tag.get("content") or tag.get_text(" ", strip=True))
     # A seller can give a precise paint name while portals disagree on the
     # generic category (e.g. New Aluminium listed as both Gris and Red).
     named = {exterior.named_paint(t) for t, headline in fields if not headline}
@@ -196,7 +248,7 @@ def _paint_evidence(soup, data, structured, fields, source):
     paints.discard("")
     if len(paints) == 1:
         return paints.pop(), exterior.SELLER if source == "seller" else exterior.DESCRIPTION
-    if paints or any(values):
+    if paints or any(values) or source == "carandclassic":
         return "", 0
     title = " ".join(t for t, headline in fields if headline)
     color = exterior.color_from_text({"title": title})
@@ -219,7 +271,8 @@ def page_hint(page, source, evidence=None):
     """Keep only model markers and normalized specifications."""
     soup = BeautifulSoup(page, "html.parser")
     for extra in soup.select('aside, nav, footer, [data-testid="similar-listings"], '
-                             '.related-listings, .related-vehicles, .recommended-cars'):
+                             '.related-listings, .related-vehicles, .recommended-cars, '
+                             '.similar-cars, .related-products, [itemtype$="/ItemList"]'):
         extra.decompose()
     signals = set(_specs(soup, source))
     structured = {}
@@ -231,7 +284,14 @@ def page_hint(page, source, evidence=None):
         evidence.update(vehicle_specs.advertised(description))
         evidence.update(vehicle_specs.advertised(_engine_power(structured)))
         evidence.update(vehicle_specs.advertised(explicit))
+        # Car & Classic often places its colour below the description and
+        # above a gallery of other adverts. Keep those boundaries intact.
+        local = carandclassic.parse_detail_paint(page) if source == "carandclassic" else None
+        if source == "carandclassic":
+            data = {key: value for key, value in data.items() if key in _POWER}
         color, rank = _paint_evidence(soup, data, structured, fields, source)
+        if local and local[1] >= rank:
+            color, rank = local
         if rank and rank >= evidence.get("color_rank", 0):
             evidence.update(color=color, color_rank=rank)
     for text, headline in fields:
@@ -279,6 +339,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 # Only follow known automotive detail URL formats, never arbitrary outbound links.
 _SELLERS = {
+    "www.auto-selection.com": r"/voiture-occasion/lotus/elise/[a-z0-9-]+-\d+/?$",
+    "www.autolina.ch": r"/auto/lotus-elise/\d+/?$",
     "www.classic-trader.com": r"/[a-z]{2}/[^?#]*/lotus/elise/",
     "www.nederlandmobiel.nl": r"/tweedehands-auto/lotus/elise",
     "autokopen.nl": r"/auto/detail/lotus-elise",

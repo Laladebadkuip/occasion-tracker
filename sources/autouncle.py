@@ -17,7 +17,7 @@ import urllib.parse
 from bs4 import BeautifulSoup
 
 from classify import series_tags
-from exterior import TITLE, color_from_text
+from exterior import paint_field, TITLE, color_from_text
 from vehicle_specs import advertised
 
 from .base import BlockedError, LayoutError  # noqa: F401
@@ -132,7 +132,7 @@ def parse_vehicle(item, country):
         KEY, f"{country.lower()}-{m.group(1)}", url, title, digits(offers.get("price")), version=version,
         mileage=_mileage_km(item.get("mileageFromOdometer")), year=digits(item.get("vehicleModelDate")),
         fuel=item.get("fuelType") or "", gear=item.get("vehicleTransmission") or "",
-        color=item.get("color"), description=item.get("description"),
+        color=paint_field(item), description=item.get("description"),
         power=_power(item.get("vehicleEngine")), image=image if isinstance(image, str) else None,
         country=_country(place.get("addressCountry")) or country, city=place.get("addressLocality") or "",
         seller=seller, currency=(offers.get("priceCurrency") or "EUR").upper())

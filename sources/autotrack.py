@@ -4,6 +4,8 @@ import urllib.parse
 
 from bs4 import BeautifulSoup
 
+from exterior import paint_field
+
 from .base import BlockedError, LayoutError, SearchResult, polite_sleep, slug, make_listing, matches_text, year_of
 from ._cardscan import mileage_km
 from ._inventory import euro, link, photo, public_text, text
@@ -70,7 +72,7 @@ def parse_ad(raw):
     url = _url(raw, f["id"])
     return make_listing(KEY, f["id"] or url, url, f["title"], f["price"], version=f["version"], mileage=f["mileage"],
                         year=f["year"], fuel=f["fuel"], gear=f["gear"], power=f["power"], image=_photo(raw),
-                        color=raw.get("color") or raw.get("kleur"), description=raw.get("description"),
+                        color=paint_field(raw), description=raw.get("description"),
                         country="NL", city=f["city"], seller=f["seller"])
 
 
@@ -81,7 +83,7 @@ def parse_ld(raw):
         f["id"] = m.group(1) if m else f["id"]
     return make_listing(KEY, f["id"], f["url"], f["title"], f["price"], version=f["version"], mileage=f["mileage"],
                         year=f["year"], fuel=f["fuel"], gear=f["gear"], power=f["power"], image=f["image"],
-                        color=raw.get("color"), description=raw.get("description"),
+                        color=paint_field(raw), description=raw.get("description"),
                         country="NL", city=f["city"], seller=f["seller"])
 
 

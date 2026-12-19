@@ -22,6 +22,7 @@ from matching import complete_matches  # noqa: E402
 import vehicle_specs  # noqa: E402
 import elise_text  # noqa: E402
 import sources  # noqa: E402
+from sources.autowereld import photo_url as autowereld_photo  # noqa: E402
 import supplement  # noqa: E402
 from sources.base import FetchError, classify_error  # noqa: E402
 
@@ -108,6 +109,10 @@ def init_db():
         con.execute("""UPDATE listings SET specs_checked=NULL WHERE active=1 AND
                        (color IN ('Silver','Gray') OR COALESCE(color,'')='')""")
         set_setting(con, "named_paint_checked", 1)
+    if not get_setting(con, "localized_paint_checked"):
+        con.execute("""UPDATE listings SET specs_checked=NULL WHERE active=1 AND
+                       (color_estimated=1 OR COALESCE(color,'')='' OR color_rank<=?)""", (exterior.TITLE,))
+        set_setting(con, "localized_paint_checked", 1)
     con.commit()
     con.close()
 
@@ -160,6 +165,8 @@ def _run_source(mod, car, countries, full):
 
 def annotate_listing(car, row):
     """Add the same filter data to the hosted snapshot and the local API."""
+    if row.get("source") == "autowereld":
+        row["image"] = autowereld_photo(row.get("image"))
     row.update(classify.classify(car["make"], car["model"], row))
     values = vehicle_specs.specs(dict(row, make=car["make"], model=car["model"]))
     detail = row.pop("detail_bhp", None)
@@ -312,6 +319,7 @@ def refresh_car(con, car, full):
     con.execute("UPDATE cars SET last_run=? WHERE id=?", (now, cid))
     con.commit()
     if live_success and full:
+        supplement.apply_paint(con, cid, os.path.dirname(DB_PATH), now)
         if classify.is_elise(car["make"], car["model"]):
             elise_text.refresh_hints(con, cid)
         exterior.refresh_photos(con, cid)

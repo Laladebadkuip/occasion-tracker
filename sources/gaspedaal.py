@@ -14,6 +14,8 @@ import json
 import re
 import urllib.parse
 
+from exterior import paint_field
+
 from .base import BlockedError, LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits, year_of, slug, make_listing)
 
@@ -305,7 +307,7 @@ def parse_ad(raw, search_url=BASE + "/zoeken"):
     url = _outbound(raw, f["id"], search_url)
     return make_listing(KEY, f["id"] or url, url, f["title"], f["price"], version=f["version"], mileage=f["mileage"],
                         year=f["year"], fuel=f["fuel"], gear=f["gear"], power=f["power"], image=_photo(raw),
-                        color=raw.get("color") or raw.get("kleur"), description=raw.get("description"),
+                        color=paint_field(raw), description=raw.get("description"),
                         country="NL", city=f["city"], seller=f["seller"])
 
 
@@ -313,7 +315,7 @@ def parse_ld(raw):
     f = ld_fields(raw, BASE)
     return make_listing(KEY, f["id"], f["url"], f["title"], f["price"], version=f["version"], mileage=f["mileage"],
                         year=f["year"], fuel=f["fuel"], gear=f["gear"], power=f["power"], image=f["image"],
-                        color=raw.get("color"), description=raw.get("description"),
+                        color=paint_field(raw), description=raw.get("description"),
                         country="NL", city=f["city"], seller=f["seller"])
 
 
@@ -377,7 +379,7 @@ def parse_occasion(o, search_url=BASE + "/zoeken"):
         KEY, ad_id, url, title, digits(g(o, "prijs", "totaalInclusiefBtw")), version=ver,
         mileage=digits(hist.get("kilometerstand")), year=year_of(hist.get("bouwjaar")),
         fuel=(alg.get("brandstofsoort") or "").capitalize(), gear=(alg.get("transmissietype") or "").capitalize(),
-        color=alg.get("kleur") or alg.get("basiskleur"),
+        color=paint_field(alg),
         power=f"{kw} kW" if kw else "", image=_big_image(first(foto.get("fotoGroot"), foto.get("fotoKlein"))),
         country="NL", city=clean(pg.get("plaatsnaam")), seller=clean(pg.get("naamsvermelding")))
 

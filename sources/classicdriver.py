@@ -15,6 +15,8 @@ import json
 import re
 import urllib.parse
 
+from exterior import paint_field
+
 from .base import BlockedError, LayoutError  # noqa: F401
 from .base import FetchError, SearchResult, http_get, make_listing, matches_text, polite_sleep
 
@@ -124,7 +126,7 @@ def parse_item(raw):
     if img and img.startswith("/"):
         img = BASE + img
     return make_listing(KEY, raw.get("nid") or alias, url, title, price, version=version.strip(), mileage=mileage,
-                        description=raw.get("description"), color=raw.get("exterior_color") or raw.get("color"),
+                        description=raw.get("description"), color=paint_field(raw, a),
                         year=year, image=img, country=raw.get("country") or a.get("country") or "",
                         seller=raw.get("seller_name") or raw.get("seller_type") or "", currency=currency)
 

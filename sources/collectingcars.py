@@ -16,6 +16,8 @@ import json
 import re
 import urllib.parse
 
+from exterior import paint_field
+
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits, year_of, make_listing, matches_text)
 
 KEY = "collectingcars"
@@ -151,7 +153,7 @@ def parse_hit(hit):
     seller = {"private": "Private seller", "trade": "Trade seller"}.get(vendor, vendor.title())
     return make_listing(KEY, hit.get("auctionId") or hit.get("objectID") or slug_, url, title,
                         digits(hit.get("currentBid")) or None, version=version,
-                        color=feats.get("exteriorColour") or feats.get("colour"),
+                        color=paint_field(feats, hit),
                         mileage=_mileage_km(feats.get("mileage")),
                         year=digits(feats.get("modelYear")) or year_of(title), fuel=feats.get("fuelType") or "",
                         gear=feats.get("transmission") or "", image=image, country=hit.get("countryCode") or "",

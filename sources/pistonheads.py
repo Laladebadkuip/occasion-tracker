@@ -20,6 +20,8 @@ import json
 import re
 import urllib.parse
 
+from exterior import paint_field
+
 from .base import BlockedError, LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits, year_of, slug, make_listing,
                    matches_text)
@@ -169,7 +171,7 @@ def parse_advert(raw, car=None):
     return make_listing(KEY, adv_id, url, title, price, version=version, mileage=_km(_g(spec, "mileage")),
                         year=digits(_g(raw, "year")) or year_of(headline), fuel=_g(spec, "fuelType") or "",
                         gear=_g(spec, "transmissionType", "transmission") or "", power=power, image=image,
-                        color=_g(spec, "colour", "color"), description=_g(raw, "description"),
+                        color=paint_field(spec, raw), description=_g(raw, "description"),
                         country="GB", city=_city(_g(sell, "location")), seller=_seller(sell),
                         currency=(_g(raw, "currencyCode") or "GBP").upper())
 

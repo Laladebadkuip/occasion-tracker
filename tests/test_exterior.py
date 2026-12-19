@@ -64,6 +64,10 @@ class TextColorTests(unittest.TestCase):
             ({"name": "Red", "value": "Blue"}, ""),
             ({"interiorColor": "Red", "id": 4}, ""),
             ("Storm-Titanium metallic", "Gray"),
+            ({"name": "White", "bodyColorOriginal": "Magnetic Blue"}, "Blue"),
+            ("TITANGRAUMETALLICLACK", "Gray"),
+            ("Blanco nacarado", "White"),
+            ("Verde metalizada", "Green"),
             ("Calypso Red over White with Black and Red leather", ""),
             ("Black Pack", ""),
             ("Gold Leaf", ""),
@@ -83,6 +87,9 @@ class TextColorTests(unittest.TestCase):
 
     def test_exterior_details_in_multiple_languages(self):
         cases = (
+            ("12/2021, colore rosso, con 15.000 km.", "Red"),
+            ("Lotus Elise British Racing Green acquistata presso il concessionario.", "Green"),
+            ("Silver with blue interior.", "Silver"),
             ("Exterior Colour: Blue Interior Colour: Red", "Blue"),
             ("Farbe: Dunkelgrün. Innenausstattung: Leder schwarz", "Green"),
             ("Couleur extérieure : Bleu métal, intérieur noir.", "Blue"),
@@ -99,10 +106,29 @@ class TextColorTests(unittest.TestCase):
             ("Calypso Red over White with Black and Red leather.", ""),
             ("Finished in Blue with Red bodywork.", ""),
             ("Colour: black and white", ""),
+            ("Relatively shiny paint in Cobalt Blue.", "Blue"),
+            ("Finition blanche avec jantes noires.", "White"),
+            ("La peinture blanche est éclatante.", "White"),
+            ("Uitgevoerd in de iconische Sprintblauw.", "Blue"),
+            ("2008 Elise in sehr seltenem Werkssondermodell IBIS WEISS lackiert.", "White"),
+            ("Ein guter Wagen in Ice-Blau Metallic.", "Blue"),
+            ("Lackierung in Storm Titanium, Sitze mit roten Nähten.", "Gray"),
+            ("Innenausstattung: Leder in Schwarz. Karosserie in Englischgrün.", "Green"),
+            ("Colore della carrozzeria: Blu metallizzato, interni in pelle rossa.", "Blue"),
+            ("Color de la carrocería: Gris metalizado con capota negra.", "Gray"),
+            ("Finished in red with a spare hardtop in pearlescent white.", "Red"),
+            ("Oorspronkelijk uitgevoerd in Norfolk Mustard, nu gespoten in blauw.", "Blue"),
+            ("The red and white exterior has been polished.", ""),
         )
         for description, expected in cases:
             with self.subTest(description=description):
                 self.assertEqual(exterior.color_from_text({"description": description}), expected)
+
+    def test_first_usable_paint_from_feed_preserves_ambiguous_values(self):
+        self.assertEqual(exterior.paint_field({"manufacturerColor": "Unknown", "bodyColour": "Noir"}), "Noir")
+        self.assertEqual(exterior.paint_field({"exteriorColour": "Red / White", "color": "Green"}), "Red / White")
+        self.assertIsNone(exterior.paint_field({"vehicleInteriorColor": "Red", "trimColour": "Black"}))
+        self.assertEqual(exterior.paint_field({"colour": ""}, {"kleur": "Groen"}), "Groen")
 
     def test_headline_color_ignores_trim(self):
         self.assertEqual(exterior.color_from_text({"title": "Lotus Elise White | Black Pack"}), "White")
@@ -113,14 +139,24 @@ class TextColorTests(unittest.TestCase):
         self.assertEqual(exterior.color_from_text({"title": "Elise in solid red with blue and white stripes"}), "Red")
         self.assertEqual(exterior.color_from_text({"title": "Elise | Wheel Colour: Blue"}), "")
         self.assertEqual(exterior.color_from_text({"title": "Lotus Elise. Red leather seats. Red mohair soft top."}), "")
+        self.assertEqual(exterior.color_from_text({"title": "Lotus Elise | Innenfarbe - Rot"}), "")
 
     def test_unrelated_text_and_interior_color_are_unknown(self):
         for description in ("A blue Lotus was seen in one of the pictures",
                             "Interieur kleur: zwart", "Finished in black leather",
                             "Wheels freshly painted in black", "Couleur de la sellerie: noir",
-                            "The black and red leather is new.", "Leather seats are finished in blue"):
+                            "The black and red leather is new.", "Leather seats are finished in blue",
+                            "Hard-top finished in Motorsport Green.",
+                            "Incluye capota pintada en Aspen White.",
+                            "I sold my previous Elise in Motorsport Green."):
             with self.subTest(description=description):
                 self.assertEqual(exterior.color_from_text({"description": description}), "")
+
+    def test_factory_paint_requires_context_for_the_advertised_vehicle(self):
+        self.assertEqual(exterior.named_paint("Finished in Lotus Magma Red."), "Red")
+        self.assertEqual(exterior.named_paint("The previous owner had another Elise in Storm Titanium."), "")
+        self.assertEqual(exterior.named_paint("An optional hardtop finished in Aspen White."), "")
+        self.assertEqual(exterior.named_paint("Oorspronkelijk uitgevoerd in Norfolk Mustard."), "")
 
 
 class PhotoColorTests(unittest.TestCase):

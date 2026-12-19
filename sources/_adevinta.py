@@ -22,6 +22,8 @@ import json
 import re
 import urllib.parse
 
+from exterior import paint_field
+
 from .base import parse_listed_date, BlockedError, LayoutError  # noqa: F401
 from .base import FetchError, SearchResult, digits, http_get, make_listing, matches_text, polite_sleep, slug
 
@@ -192,7 +194,7 @@ def parse_listing(raw, key, host, country):
         key, item_id or url, url, raw.get("title") or "", price,
         mileage=digits(attrs.get("mileage")), year=year, fuel=attrs.get("fuel") or "",
         gear=attrs.get("transmission") or "", power=attrs.get("power") or attrs.get("enginePower") or "",
-        color=attrs.get("color") or attrs.get("colour") or attrs.get("carColor"),
+        color=paint_field(attrs, raw),
         description=raw.get("description") or raw.get("descriptionText"),
         image=_image(raw), country=loc.get("countryAbbreviation") or country,
         city=loc.get("cityName") or "", seller=seller, listed_at=parse_listed_date(raw.get("date")))

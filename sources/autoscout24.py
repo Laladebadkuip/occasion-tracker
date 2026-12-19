@@ -8,6 +8,8 @@ import json
 import re
 import urllib.parse
 
+from exterior import paint_field
+
 from .base import LayoutError  # noqa: F401
 from .base import (FetchError, SearchResult, http_get, polite_sleep, digits as _digits, slug, make_listing)
 
@@ -116,8 +118,7 @@ def parse_listing(raw):
                         version=vehicle.get("modelVersionInput") or vehicle.get("variant") or "",
                         mileage=mileage, year=year, fuel=vehicle.get("fuel") or details.get("gas_pump") or "",
                         gear=vehicle.get("transmission") or details.get("transmission") or details.get("gearbox") or "",
-                        color=vehicle.get("exteriorColor") or vehicle.get("bodyColor") or vehicle.get("color")
-                              or tracking.get("color"), url_color=offer_paint(url),
+                        color=paint_field(vehicle, tracking), url_color=offer_paint(url),
                         description=raw.get("description") or vehicle.get("description"),
                         power=details.get("speedometer") or "", image=_image(raw.get("images")),
                         country=location.get("countryCode") or "", city=location.get("city") or "", seller=seller_name)

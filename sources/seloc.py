@@ -128,7 +128,7 @@ def parse_card(slug_, url, chunk):
     year = year_of(title) or (int(m.group(0)) if (m := re.match(r"(19|20)\d{2}\b", excerpt)) else None)
     mileage = _mileage_km(title) or _mileage_km(excerpt[:120])
     return make_listing(KEY, pid.group(1) if pid else slug_, urllib.parse.urljoin(BASE, url), title, price,
-                        mileage=mileage, year=year, image=image, country="GB", city=city,
+                        mileage=mileage, year=year, image=image, country="GB", city=city, description=excerpt,
                         currency=currency)
 
 

@@ -13,6 +13,8 @@ import html as _html
 import re
 import urllib.parse
 
+import exterior
+
 from .base import BlockedError, LayoutError  # noqa: F401
 from .base import FetchError, SearchResult, http_get, make_listing, matches_text, polite_sleep, year_of
 from ._cardscan import attr_urls, chunks, mileage_km, text_of
@@ -37,6 +39,50 @@ PRICE_RE = re.compile(r"(£|€|\$|CHF|GBP|EUR|USD)\s?(\d{1,3}(?:[,.]\d{3})+|\d+
 CUR = {"£": "GBP", "€": "EUR", "$": "USD", "GBP": "GBP", "EUR": "EUR", "USD": "USD", "CHF": "CHF"}
 FUELS = ("petrol", "diesel", "electric", "hybrid", "lpg")
 GEARS = ("manual", "automatic", "semi-automatic", "sequential")
+_HEADINGS = re.compile(r"<(h[1-6])\b[^>]*>(.*?)</\1\s*>", re.I | re.S)
+_LIST_ITEMS = re.compile(r"<li\b[^>]*>(.*?)</li\s*>", re.I | re.S)
+_HIDDEN = re.compile(r"<(script|style|noscript|nav|aside|footer)\b[^>]*>.*?</\1\s*>", re.I | re.S)
+_DETAIL_HEADINGS = {
+    "advert details", "auction details", "listing details", "advertentie details", "veilingdetails",
+    "anzeigen details", "auktionsdetails", "détails de l'annonce", "détails de l'enchère",
+    "dettagli dell'annuncio", "dettagli dell'asta", "detalles del anuncio", "detalles de la subasta",
+}
+_DESCRIPTION_HEADINGS = {
+    "description", "beschrijving", "beschreibung", "descrizione", "descripción", "highlights", "points forts",
+    "the appeal", "l'attrait", "der reiz", "de aantrekkingskracht", "the condition", "condition", "the exterior",
+    "l'extérieur", "exterieur", "exterior", "esterno", "außenzustand", "zustand",
+}
+_RELATED_HEADINGS = {"similar", "similar listings", "related listings", "vergelijkbare", "ähnliche", "similaires",
+                     "simili", "similares", "live auctions", "live veilingen"}
+_SELLER_TYPES = {"private seller", "dealer", "particuliere verkoper", "händler", "privater verkäufer",
+                 "vendeur particulier", "concessionnaire", "venditore privato", "rivenditore", "particular"}
+_PAINT_LABELS = (
+    ("manufacturer colour", "manufacturer color", "paint name", "fabriekskleur", "herstellerfarbe",
+     "couleur constructeur", "colore originale"),
+    ("exterior colour", "exterior color", "body colour", "body color", "paint colour", "paint color",
+     "carrosseriekleur", "lakkleur", "außenfarbe", "aussenfarbe", "lackfarbe", "couleur extérieure",
+     "couleur carrosserie", "colore esterno", "color exterior"),
+    ("colour", "color", "kleur", "farbe", "couleur", "colore"),
+)
+_LABEL_PRIORITY = tuple(label for group in _PAINT_LABELS for label in group)
+_PAINT_ROW = re.compile(
+    r"^(" + "|".join(map(re.escape, sorted(_LABEL_PRIORITY, key=len, reverse=True)))
+    + r")(?:\s*:\s*|\s+|$)(.*)$", re.I
+)
+_TITLE_TAG = re.compile(r"<title\b[^>]*>(.*?)</title\s*>", re.I | re.S)
+_SEO_TITLE = re.compile(
+    r"(?:18|19|20)\d{2} (?P<vehicle>.+?) (?:in|ad|à|a|en) .+? - "
+    r"(?:for sale|te koop|kaufen bei|[aà] vendre|in vendita|en venta) \| car & classic", re.I
+)
+_SEO_STEERING = re.compile(
+    r" (?:left hand drive|right hand drive|links|rechts|linkslenker|rechtslenker|"
+    r"conduite à (?:gauche|droite)|guida a (?:sinistra|destra)|volante a la (?:derecha|izquierda))$", re.I
+)
+_SEO_TRANSMISSION = re.compile(
+    r" (?:manual|automatic|semi-automatic|sequential|handgeschakeld|automatisch|handschaltgetriebe|"
+    r"automatik|manuel|automatique|manuale|automatico|automático)"
+    r"(?:, (?:[0-9]+\+? (?:speed|versnellingen|gänge|vitesses|marce)|velocidad [0-9]+\+?))?$", re.I
+)
 
 
 def _lid(m):
@@ -69,6 +115,86 @@ def _image(chunk):
     return _html.unescape(urls[0]) if urls else None
 
 
+def _paint_row(text, *, allow_unpunctuated=False):
+    """Read a named paint field; auction details also use 'Colour Yellow'."""
+    lines = text.splitlines()
+    fields = {}
+    for index, line in enumerate(lines):
+        match = _PAINT_ROW.fullmatch(line)
+        if not match:
+            continue
+        label, value = match.groups()
+        if value and not allow_unpunctuated and not line[len(label):].lstrip().startswith(":"):
+            continue
+        if not value and index + 1 < len(lines):
+            value = lines[index + 1].lstrip(": ")
+            if not value and index + 2 < len(lines):
+                value = lines[index + 2]
+        if exterior.explicit_paint(value) or exterior.mixed_paint(value):
+            fields.setdefault(label.casefold(), value)
+    return next((fields[label] for label in _LABEL_PRIORITY if label in fields), "")
+
+
+def _paint_evidence(value, rank):
+    if exterior.mixed_paint(value):
+        return "", rank
+    if color := exterior.explicit_paint(value):
+        return color, rank
+    return None
+
+
+def _title_paint(page):
+    title = _TITLE_TAG.search(page)
+    if not title:
+        return ""
+    match = _SEO_TITLE.fullmatch(" ".join(text_of(title[1]).split()))
+    if not match:
+        return ""
+    vehicle = _SEO_TRANSMISSION.sub("", _SEO_STEERING.sub("", match["vehicle"]))
+    model, _, value = vehicle.rpartition(" ")
+    if re.search(r"[/&-]$|\b(?:and|en|und|et|e|y)$", model, re.I):
+        return ""
+    return exterior.explicit_paint(value)
+
+
+def parse_detail_paint(page):
+    """Read the primary advert's advertised paint from HTML or a parsed document."""
+    page = _HIDDEN.sub("", str(page))
+    headings = list(_HEADINGS.finditer(page))
+    summary, details, descriptions = "", None, []
+    for index, heading in enumerate(headings):
+        name = " ".join(text_of(heading[2]).split()).casefold().replace("’", "'")
+        if name in _RELATED_HEADINGS:
+            break
+        end = headings[index + 1].start() if index + 1 < len(headings) else len(page)
+        section = page[heading.end():end]
+        if name in _DETAIL_HEADINGS and not details:
+            value = _paint_row(text_of(section), allow_unpunctuated=True)
+            details = _paint_evidence(value, exterior.DETAIL)
+        elif name in _DESCRIPTION_HEADINGS:
+            descriptions.append(section)
+        elif heading[1].lower() == "h1" and not summary:
+            # Older classifieds can lose the Details section while keeping the
+            # fact list, where the colour immediately precedes the seller type.
+            facts = [text_of(item) for item in _LIST_ITEMS.findall(section)]
+            summary = next((value for value, seller in zip(facts, facts[1:])
+                            if seller.casefold() in _SELLER_TYPES), "")
+    primary = details or _paint_evidence(summary, exterior.DETAIL)
+    notes = "\n".join(text_of(section) for section in descriptions)
+    color = exterior.color_from_text({"description": notes})
+    # Grey is often a broad portal category. Use a precise silver finish
+    # from the seller, never a mention of an interior or another car.
+    if primary and primary[0] == "Gray" and color == "Silver":
+        return color, exterior.DETAIL
+    if primary:
+        return primary
+    if color:
+        return color, exterior.DESCRIPTION
+    if color := _title_paint(page):
+        return color, exterior.TITLE
+    return None
+
+
 def parse_card(m, chunk):
     href = m.group("url")
     url = BASE + href if href.startswith("/") else href
@@ -96,7 +222,7 @@ def parse_card(m, chunk):
     flag = FLAG_RE.search(chunk)
     version = "Auction (current bid)" if auction else ""
     return make_listing(KEY, lid, url, title, price, version=version, mileage=mileage_km(text),
-                        year=year, fuel=fuel, gear=gear, description=text, image=img,
+                        year=year, fuel=fuel, gear=gear, color=_paint_row(text), description=text, image=img,
                         country=flag.group(1) if flag else "", currency=currency)
 
 

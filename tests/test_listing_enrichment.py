@@ -85,6 +85,63 @@ class EnrichmentTests(unittest.TestCase):
                              "kleinanzeigen", evidence)
         self.assertEqual(evidence, {"color": "Black", "color_rank": exterior.DETAIL, "detail_bhp": 134})
 
+    def test_more_localized_detail_formats_are_bound_to_the_vehicle(self):
+        for source, page, expected in [
+            ("autouncle", "<li>Außenfarbe Star light black</li>", "Black"),
+            ("autouncle", "<li>Außenfarbe Stormgrey</li>", "Gray"),
+            ("classicdriver", "<li><b>Exterior brand colour</b><p>Noir</p></li>", "Black"),
+            ("autowereld", "<table><tr><th>Oorspronkelijke kleur</th><td>Nightfall Blue</td></tr></table>", "Blue"),
+            ("marktplaats", "<div><span>Kleur</span></div><div><span>Geel</span></div>", "Yellow"),
+            ("seller", "<p>Mot du vendeur / Description</p><p>Présentée dans une élégante configuration noire.</p>", "Black"),
+            ("seller", "<meta itemprop='color' content='Verde'>", "Green"),
+            ("seller", "<section><h2>Intérieur</h2><dt>Couleur</dt><dd>Rouge</dd></section>", None),
+            ("seller", "<div class='related-products'><span itemprop='color'>Red</span></div>", None),
+            ("seller", '<script type="application/ld+json">{"@type":"Car","additionalProperty":'
+                       '[{"name":"Interior Colour","value":"Yellow"},{"name":"Color de la carrocería",'
+                       '"value":"Azul"}]}</script>', "Blue"),
+            ("carandclassic", "<h1>Lotus Elise</h1><h2>Advert Details</h2><p>Colour: Grey</p>"
+                              "<h2>Similar</h2><p>Colour: Red</p>", "Gray"),
+            ("carandclassic", "<h1>Elise</h1><h2>Similar</h2><h3>Advert Details</h3><p>Colour: Red</p>", None),
+            ("carandclassic", "<h1>Lotus Elise</h1><h2>Description</h2><p>Silver with blue interior.</p>"
+                              "<h2>Advert Details</h2><p>Colour: Grey</p>", "Silver"),
+            ("carandclassic", "<h1>Lotus Elise</h1><h2>Description</h2><p>Une élégante teinte New Aluminium / "
+                              "Titanium Silver, associée à un intérieur en cuir rouge bordeaux.</p>"
+                              "<h2>Advert Details</h2><p>Colour: Grey</p>", "Silver"),
+        ]:
+            with self.subTest(source=source, page=page):
+                evidence = {}
+                elise_text.page_hint(page, source, evidence)
+                self.assertEqual(evidence.get("color"), expected)
+
+    def test_supplement_only_fills_the_exact_ad_and_preserves_inventory_dates(self):
+        import supplement
+        from sources import carandclassic
+        ad = make_listing("carandclassic", "C123", "https://www.carandclassic.com/car/C123",
+                          "Lotus Elise", 25000, country="GB", year=1998)
+        server._store(self.con, 1, "carandclassic", [ad], 20)
+        self.con.execute("UPDATE listings SET color='Blue', color_estimated=1")
+        row = dict(self.con.execute("SELECT * FROM listings").fetchone())
+        doc = "<h1>1998 Lotus Elise</h1><h2>Advert Details</h2><p>Colour: Grey</p>"
+        feed, state = {}, {"listings": {"1": [row]}}
+        with patch.dict(sources.SOURCES, {"carandclassic": carandclassic}), patch.object(
+                elise_text, "_read", return_value=doc) as read:
+            supplement.refresh_paint(feed, {}, state, 100)
+            again = {}
+            supplement.refresh_paint(again, feed, state, 101)
+            read.assert_called_once_with(ad["url"])
+            self.assertEqual(again, feed)
+        item = feed["1"]["paint"][ad["id"]]
+        def apply():
+            (self.data / supplement.FILE).write_text(json.dumps(feed))
+            supplement.apply_paint(self.con, 1, self.data, 105)
+            return tuple(self.con.execute("SELECT color,color_estimated,last_seen FROM listings").fetchone())
+        for bad in ({"url": ad["url"]+"-other"}, {"first_seen": 21}, {"at": 110}, {"color": "bogus"}):
+            with patch.dict(item, bad):
+                self.assertEqual(apply(), ("Blue", 1, 20))
+        self.assertEqual(apply(), ("Gray", 0, 20))
+        self.con.execute("UPDATE listings SET color='Green',color_rank=?", (exterior.DETAIL,))
+        self.assertEqual(apply(), ("Green", 0, 20))
+
     def test_existing_color_corrected_and_not_overwritten_by_later_scans(self):
         ad = dict(self.ad, power="141 kW", color="Blue")
         server._store(self.con, 1, "autouncle", [ad], 1)
