@@ -40,7 +40,7 @@ def parse(card, car):
     hp = next((m[1] for s in spans if (m := re.match(r"(\d+) к\.с\.", s))), None)
     kw = next((m[1] for s in spans if (m := re.match(r"(\d+) kW$", s))), None)
     city = re.findall(r"(?:гр|с)\.\s*([^,]+)", text(card, ".seller .location"))
-    seller = card.select_one(".seller .name")
+    name = text(card, ".seller .name")  # private adverts repeat the "Регион:" label here
     img = card.select_one("img.pic")
     return make_listing(
         KEY, card["id"].removeprefix("ida"), url, title, price, currency=currency, country="BG",
@@ -48,7 +48,7 @@ def parse(card, car):
         fuel=next((_word(s, _FUEL) for s in spans if _word(s, _FUEL)), ""),
         gear=next((_word(s, _GEAR) for s in spans if _word(s, _GEAR)), ""), power=f"{hp} hp" if hp else "",
         image=urljoin("https:", img["src"]) if img and img.get("src") else None, city=city[-1].strip() if city else "",
-        seller=text(seller) if seller else "", color=colour or None, description=text(card, ".info"))
+        seller=name if not name.endswith(":") else "", color=colour or None, description=text(card, ".info"))
 
 
 def search(car, countries, max_pages):

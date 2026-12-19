@@ -123,6 +123,12 @@ POST_FR = """<div class="post has-profile bg2"><div class="content">Prix : 29 25
   <div class="attachbox"><img src="./download/file.php?id=194685&amp;t=1"></div></div>"""
 
 
+class MileageTest(unittest.TestCase):
+    def test_tyre_and_yearly_distances_are_not_the_mileage(self):
+        self.assertIsNone(lotusforumde.km_in("letzte 3 Jahre keine 1.000km gefahren, Reifen unter 1.000 km gefahren"))
+        self.assertEqual(lotusforumde.km_in("Reifen unter 1.000 km, Laufleistung 48.000km"), 48000)
+
+
 class ClubLotusFrTest(unittest.TestCase):
     def run_search(self, board, post=POST_FR, car=ELISE, countries=("FR",)):
         def fake(url, name, **kw):

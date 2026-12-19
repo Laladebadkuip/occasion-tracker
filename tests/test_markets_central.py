@@ -106,6 +106,10 @@ class MobileBgTest(unittest.TestCase):
         (r,) = found.listings
         self.assertEqual((r["seller"], r["city"], r["mileage"], r["year"]), ("", "Варна", 100, 1992))
 
+    def test_region_label_is_not_a_seller(self):
+        page = self.page().replace(MOBILE_PRIVATE, '<div class="name">Регион:</div>' + MOBILE_PRIVATE)
+        self.assertEqual(read(mobilebg, page)[0].listings[0]["seller"], "")
+
     def test_follows_next_page_up_to_limit(self):
         found, urls = read(mobilebg, [self.page(True), self.page()], max_pages=2)
         self.assertEqual(len(urls), 2)

@@ -15,7 +15,8 @@ from .base import (HEADERS, BlockedError, FetchError, LayoutError, SearchResult,
                    matches_text)
 
 RESULT_DAYS = 365
-_BOT = re.compile(r"verify(?:ing)? (?:that )?you are (?:a )?human|verifying your browser|captcha challenge|pardon our interruption"
+_BOT = re.compile(r"verify(?:ing)? (?:that )?you(?: are|['’]re) (?:a human|human|not a robot)|complete the automatic check"
+                  r"|verifying your browser|captcha challenge|pardon our interruption"
                   r"|<title>\s*(?:just a moment|access denied|attention required)", re.I)
 
 
@@ -157,7 +158,10 @@ def result(name, rows, *, recognised, complete=False, total=None, unavailable=()
     """
     if not rows and not recognised:
         raise LayoutError(f"{name}: no listings recognised on the page")
-    unique = {r["id"]: r for r in rows}
+    unique = {}
+    for r in rows:  # some pages hold every card twice, once for phones and with less detail
+        if r["id"] not in unique or (r["price"] and not unique[r["id"]]["price"]):
+            unique[r["id"]] = r
     return SearchResult(list(unique.values()), total, complete, unavailable)
 
 

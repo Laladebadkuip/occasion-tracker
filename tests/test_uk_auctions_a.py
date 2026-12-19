@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from sources import _bidpath, angliacarauctions, brightwells, historics, manorpark, mathewsons
-from sources.base import LayoutError
+from sources.base import FetchError, LayoutError
 
 CAR = {"make": "Lotus", "model": "Elise", "filters": {}}
 NOW = datetime.datetime(2026, 12, 19, 12, tzinfo=datetime.timezone.utc).timestamp()
@@ -235,6 +235,15 @@ BW = {
 
 
 class BrightwellsTest(unittest.TestCase):
+    def test_catalogue_without_the_model_answers_404(self):
+        def fake(url, name, **kw):
+            if "keyword=" in url:
+                raise FetchError("Brightwells returned HTTP 404")
+            return BW_HOME if url.endswith("/classic-motoring/") else BW_PAST
+        with patch.object(brightwells, "fetch", side_effect=fake), patch.object(brightwells, "polite_sleep"), \
+                patch("time.time", return_value=NOW):
+            self.assertEqual(brightwells.search(CAR, ["GB"], 20).listings, [])
+
     def run_bw(self, **kw):
         pages = {"/sale/5887": BW["/sale/5887"], "/sale/6088": BW["/sale/6088"], "past-results": BW_PAST}
         pages.update(kw)
