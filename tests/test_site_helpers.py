@@ -62,6 +62,17 @@ class SiteHelpersTest(unittest.TestCase):
         for rows in ([full, bare], [bare, full]):
             self.assertEqual([r["price"] for r in _site.result("Example", rows, recognised=2).listings], [28990])
 
+    def test_half_a_page_is_an_error(self):
+        reply = Reply(b"<html>half")
+        reply.headers["Content-Length"] = "5000"
+        with patch("urllib.request.urlopen", return_value=reply), self.assertRaises(FetchError):
+            _site.fetch("https://example.org", "Example")
+
+    def test_years(self):
+        for label, year in (("2003 Lotus Elise", 2003), ("20500 miles", None), ("19900€", None), ("05/2004", 2004),
+                            ("февруари 1992г.", 1992), (None, None)):
+            self.assertEqual(_site.year_of(label), year, label)
+
     def test_unknown_layout_is_not_an_empty_result(self):
         with self.assertRaises(LayoutError):
             _site.result("Example", [], recognised=0)

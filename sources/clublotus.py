@@ -3,7 +3,8 @@ import re
 from urllib.parse import urlencode
 
 from . import _site as site
-from .base import polite_sleep, slug, year_of
+from .base import polite_sleep, slug
+from ._site import year_of
 
 KEY = "clublotus"
 NAME = "Club Lotus"

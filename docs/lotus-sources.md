@@ -101,7 +101,7 @@ First check from GitHub Actions on 19 December 2026, for the saved Elise search.
 | Mathewsons, Historics, Manor Park Classics, H&H Classics | GB | Auctions | Show a bot check to GitHub's servers |
 
 A refused site is tried once per scan and starts working by itself if it lets the collector in.
-The tracker does not imitate a browser or solve bot checks for these sources.
+These sources get ordinary requests with a common browser User-Agent. The tracker does not solve or get around bot checks.
 
 Not built, because the site's own rules do not allow it:
 

@@ -1,7 +1,8 @@
 """Lotus listings from Automobile.it, an Italian marketplace (dealers; pages carry their data as Next.js JSON)."""
 import re
 
-from .base import polite_sleep, slug, year_of
+from .base import polite_sleep, slug
+from ._site import year_of
 from ._site import FetchError, LayoutError, SearchResult, digits, fetch, make_listing, matches_text, next_data, result
 
 KEY = "automobileit"

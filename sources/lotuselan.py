@@ -3,7 +3,8 @@ import json
 import re
 
 from . import _site as site
-from .base import polite_sleep, year_of
+from .base import polite_sleep
+from ._site import year_of
 from .clublotus import price_of
 
 KEY = "lotuselan"

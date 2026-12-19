@@ -2,7 +2,8 @@
 import re
 
 from ._site import SearchResult, fetch, make_listing, matches_text, money, result, soup, text
-from .base import FetchError, digits, polite_sleep, slug, year_of
+from .base import FetchError, digits, polite_sleep, slug
+from ._site import year_of
 
 KEY = "hasznaltauto"
 NAME = "Használtautó"
@@ -56,7 +57,7 @@ def search(car, countries, max_pages):
         try:
             page = fetch(url if number == 1 else f"{url}/page{number}", NAME)
         except FetchError as error:
-            if "HTTP 404" not in str(error):
+            if number > 1 or "HTTP 404" not in str(error):
                 raise
             return SearchResult(complete=True)
         tree = soup(page)

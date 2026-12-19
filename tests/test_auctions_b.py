@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from sources import handh, iconicauctioneers as ic, lesanciennes, route66auctions as r66
-from sources._site import BlockedError, LayoutError
+from sources._site import BlockedError, FetchError, LayoutError
 
 NOW = dt.datetime(2026, 12, 19, 12, tzinfo=dt.timezone.utc).timestamp()
 ELISE = {"make": "Lotus", "model": "Elise", "filters": {}}
@@ -132,6 +132,20 @@ class IconicTest(unittest.TestCase):
         with patch("sources.iconicauctioneers.fetch", served(pages)):
             res = ic.search(dict(ELISE, results=False), ["GB"], 3)
         self.assertIn("iconicauctioneers:38284", [r["id"] for r in res.listings])
+        self.assertFalse(res.complete)  # unsold lots in older sales were not read, so they must not be retired
+
+    @frozen
+    def test_unreadable_lot_page_does_not_blank_a_stored_result(self, *_):
+        pages = served(self.pages())
+
+        def fetch(url, name, **kw):
+            if "rs160" in url:
+                raise FetchError("Could not reach Iconic Auctioneers (TimeoutError)")
+            return pages(url, name, **kw)
+        with patch("sources.iconicauctioneers.fetch", fetch):
+            res = ic.search(ELISE, ["GB"], 3)
+        self.assertNotIn("iconicauctioneers:38284", [r["id"] for r in res.listings])
+        self.assertFalse(res.complete)
 
     @frozen
     def test_next_page_is_read_when_a_page_is_full(self, *_):

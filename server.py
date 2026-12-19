@@ -36,7 +36,7 @@ STALE_AFTER = 2 * 86400      # if a scan was capped, mark a listing sold once un
 
 # Approximate fixed exchange rates to EUR, only used for stats and the "≈ €" hint on cards.
 TO_EUR = {"EUR": 1.0, "GBP": 1.17, "CHF": 1.06, "USD": 0.92, "SEK": 0.087, "DKK": 0.134,
-          "PLN": 0.224, "HUF": 0.00273, "RON": 0.187}
+          "PLN": 0.224, "HUF": 0.00273, "RON": 0.187, "BGN": 0.5113}
 RESULTS_EVERY = 20 * 3600    # past auction results rarely change, so read the whole last year about once a day
 RESULT_DAYS = 365
 

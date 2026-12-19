@@ -3,7 +3,8 @@ import re
 from urllib.parse import quote, urljoin
 
 from ._site import SearchResult, fetch, make_listing, matches_text, money, result, soup, text
-from .base import digits, polite_sleep, year_of
+from .base import digits, polite_sleep
+from ._site import year_of
 
 KEY = "avtonet"
 NAME = "Avto.net"

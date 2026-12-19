@@ -3,7 +3,8 @@ import json
 from urllib.parse import quote
 
 from ._site import LayoutError, SearchResult, fetch, make_listing, matches_text, next_data, result
-from .base import digits, polite_sleep, slug, year_of
+from .base import digits, polite_sleep, slug
+from ._site import year_of
 
 KEY = "bilbasen"
 NAME = "Bilbasen"

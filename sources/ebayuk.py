@@ -12,7 +12,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .base import HEADERS, polite_sleep, year_of
+from .base import HEADERS, polite_sleep
+from ._site import year_of
 from ._site import BlockedError, FetchError, LayoutError, SearchResult, digits, fetch, make_listing, matches_text, result, when
 
 KEY = "ebayuk"

@@ -7,7 +7,8 @@ import re
 
 from ._site import (FetchError, BlockedError, SearchResult, fetch, make_lot, matches_text, money, recent, result, soup,
                     text, wants_results, when)
-from .base import polite_sleep, slug, year_of
+from .base import polite_sleep, slug
+from ._site import year_of
 
 KEY = "handh"
 NAME = "H&H Classics"

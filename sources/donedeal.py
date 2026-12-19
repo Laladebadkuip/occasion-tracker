@@ -3,7 +3,8 @@ import re
 from urllib.parse import quote
 
 from ._site import LayoutError, SearchResult, fetch, make_listing, matches_text, money, next_data, result
-from .base import polite_sleep, year_of
+from .base import polite_sleep
+from ._site import year_of
 
 KEY = "donedeal"
 NAME = "DoneDeal"
