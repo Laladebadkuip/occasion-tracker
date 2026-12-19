@@ -179,8 +179,14 @@ def _paint_evidence(soup, data, structured, fields, source):
     values += [data.get(k) for k in _PAINT[len(_MANUFACTURER):]]
     values += [vehicle.get("bodyColor"), vehicle.get("bodyColorRaw")]
     values += [structured.get(k) for k in ("exteriorColor", "exteriorColour", "bodyColor", "color", "colour")]
+    # A seller can give a precise paint name while portals disagree on the
+    # generic category (e.g. New Aluminium listed as both Gris and Red).
+    named = {exterior.named_paint(t) for t, headline in fields if not headline}
+    named.discard("")
     for value in values:
         if paint := exterior.explicit_paint(value):
+            if len(named) == 1 and not exterior.named_paint(value):
+                return named.pop(), direct
             return paint, direct
         if exterior.mixed_paint(value):
             return "", direct
@@ -342,7 +348,8 @@ def refresh_hints(con, cid):
     rows = con.execute("""SELECT * FROM listings WHERE car_id=? AND active=1 AND (
         ((year IS NULL OR year<=2001) AND (series_checked IS NULL OR series_checked<?))
         OR specs_checked IS NULL OR specs_checked<?)
-        ORDER BY specs_checked, (COALESCE(power,'')='' AND detail_bhp IS NULL) DESC,
+        ORDER BY specs_checked, (color_rank>0 AND COALESCE(color,'')='') DESC,
+                 (COALESCE(power,'')='' AND detail_bhp IS NULL) DESC,
                  color_estimated DESC, COALESCE(color,'')='' DESC, color_rank, first_seen DESC""",
                        (cid, now - 86400, now - 7*86400)).fetchall()
     hosts = {}
@@ -361,7 +368,7 @@ def refresh_hints(con, cid):
     # Share the budget across hosts. One sequential batch per listing host.
     # Allow a longer first pass after migration. Keep the regular hourly
     # budget small, and give each site at most one request at a time.
-    backfill = sum(r["specs_checked"] is None for r in rows) > 250
+    backfill = sum(r["specs_checked"] is None for r in rows) > 120
     deadline = time.monotonic() + (420 if backfill else 90)
     batches = {host: [] for host in hosts}
     budget = 500 if backfill else 90

@@ -43,10 +43,11 @@ _LOTUS_PAINTS = {
     "norfolk mustard": "Yellow", "solar yellow": "Yellow", "saffron yellow": "Yellow",
     "storm titanium": "Gray", "starlight black": "Black",
     "new aluminium": "Silver", "new aluminum": "Silver", "old english white": "White",
+    "titanium silver": "Silver", "arctic silver": "Silver",
 }
 _NAMES.update(_LOTUS_PAINTS)
 _NAMES.update({
-    "brg": "Green", "titanium silver": "Silver", "silver grey": "Silver",
+    "brg": "Green", "silver grey": "Silver",
     "silver gray": "Silver", "gris argent": "Silver", "gris argente": "Silver",
     "grijs zilver": "Silver", "silber grau": "Silver", "gris anthracite": "Gray",
     "bleu nuit": "Blue", "rouge bordeaux": "Red",
@@ -79,7 +80,7 @@ _TRIM = (r"interior|interieur|interni?|innenraum|innenausstattung|innenfarbe|inn
          r"alcantara|upholstery|bekleding|sellerie|(?:soft[ -]?)?top|hard[ -]?top|roof|dak|dach|verdeck|capote|toit|"
          r"wheels?|velgen?|felgen?|jantes?|cerchi|llantas?|seats?|stoelen?|sitz(?:e|en)?|sieges?|sedili|"
          r"calipers?|remklauwen|bremssattel|etriers?|pinze|brake pads?|pack(?:age)?|edition|line|bull|"
-         r"badges?|logos?|stripes?|strips?|strepen|streifen|bandes?|stitching|surpiqures?|naht|stiksels?|"
+         r"badges?|logos?|stripes?|strips?|strepen|streifen|banda|bande|bandes|striscia|strisce|stitching|surpiqures?|naht|stiksels?|"
          r"decals?|stickers?|livery|accents?|details?|mirrors?|spiegels?|retroviseurs?|steering wheel|"
          r"dashboard|roll bar|exhaust|splitter|diffuser|spoiler|wing|grilles?|covers?|couvre[ -]capote")
 _TRIM_LABEL = (r"(?:" + _TRIM + r")(?: (?:" + _LABEL + r"))?|(?:" + _LABEL + r") "
@@ -99,9 +100,10 @@ _PAINT_PHRASE = re.compile(
 )
 _PAINT_NOUN = re.compile(_COLOR_WORD.pattern + r"(?: metallic| metallisee?)? (?:exterior|bodywork|paintwork|"
                          r"carrosserie|karosserie|carrozzeria)\b")
-_LEADING_PAINT = re.compile(r"^\s*[\"']?(?:lotus )?(?:" + "|".join(map(_name_pattern, _LOTUS_PAINTS)) + r")\b")
+_NAMED_PAINT = re.compile(r"\b(?:" + "|".join(map(_name_pattern, _LOTUS_PAINTS)) + r")\b")
+_PAINT_INTRO = re.compile(r"\b(?:teinte|farbe|kleur|colou?r|couleur|colore|in|en)\s*[:=]?\s*[\"']?$")
 _TRIM_MODIFIERS = (r"painted|forged|alloy|staggered|canvas|cloth|fabric|mohair|vinyl|stoff|sport|sports|textile|tissu|"
-                   r"convertible|contrast|contrasting|carbon|metallic|alliage|alu|aluminium|corsa")
+                   r"convertible|contrast|contrasting|carbon|metallic|alliage|alu|aluminium|corsa|sportiva|sportive")
 _TRIM_AFTER = re.compile(r"^(?:" + _COLOR_JOIN + _COLOR_WORD.pattern + r"){0,2}[\s-]*(?:(?:"
                          + _TRIM_MODIFIERS + r")[ -]+){0,2}(?:" + _TRIM + r")\b")
 _TRIM_BEFORE = re.compile(r"\b(?:" + _TRIM + r")\b(?:\s+(?:" + _TRIM_MODIFIERS
@@ -166,6 +168,29 @@ def mixed_paint(value):
     return not alternatives and (len(colors) > 1 or "" in colors)
 
 
+def _named_colors(value):
+    """Include precise factory names in seller paint phrases, never a roof or trim option."""
+    colors = set()
+    for match in _NAMED_PAINT.finditer(value):
+        before = value[max(0, match.start()-100):match.start()]
+        intro = _PAINT_INTRO.search(before)
+        if not (intro or before.strip(" \t\n\"'") in ("", "lotus")
+                or re.match(r"\s+metallic\b", value[match.end():])):
+            continue
+        context = before[:intro.start()] if intro else before
+        if (_TRIM_BEFORE.search(before) or _TRIM_BEFORE.search(context)
+                or _HISTORIC_PAINT.search(context) or re.search(
+                    r"\b(?:previously|originally|formerly|not)\s+(?:finished|painted)\s*$", context)):
+            continue
+        candidate = _VALUE_END.split(value[match.start():match.end()+85], maxsplit=1)[0]
+        colors.update(_text_colors(candidate))
+    return colors
+
+
+def named_paint(text):
+    return _single_color(_named_colors(_fold(text[:10000]))) if isinstance(text, str) else ""
+
+
 def color_from_text(listing):
     """Return a single quoted or written color in English, or an empty string."""
     needs_stated_paint = False
@@ -198,9 +223,7 @@ def color_from_text(listing):
         for match in _PAINT_NOUN.finditer(value):
             candidate = _VALUE_END.split(value[max(0, match.start() - 70):match.end()])[-1]
             painted.update(_text_colors(candidate))
-        if _LEADING_PAINT.match(value):
-            candidate = _VALUE_END.split(value[:100], maxsplit=1)[0]
-            painted.update(_text_colors(candidate))
+        painted.update(_named_colors(value))
     for colors in (stated, painted):
         if colors:
             return _single_color(colors)
