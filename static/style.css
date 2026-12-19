@@ -535,7 +535,7 @@ option { background: var(--surface); color: var(--text); }
 .filter-range input::placeholder { color: var(--muted); }
 .filter-range input:invalid { border-color: var(--bad); }
 .filter-options { padding: 3px; margin: -3px; }
-.filter-options[data-choices="source"] { max-height: 146px; overflow: auto; scrollbar-width: thin; }
+.filter-options:is([data-choices="source"], [data-choices="country"]) { max-height: 146px; overflow: auto; scrollbar-width: thin; }
 .filter-choice { max-width: 100%; height: auto; min-height: 32px; padding: 4px 9px; white-space: normal; cursor: pointer; }
 .filter-choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .filter-choice input { margin: 0; accent-color: var(--accent); flex: none; }

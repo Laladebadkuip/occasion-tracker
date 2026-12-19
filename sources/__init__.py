@@ -9,7 +9,7 @@ from .base import BlockedError, FetchError, LayoutError, SearchResult, apply_fil
 COUNTRY_NAMES = {
     "NL": "Netherlands", "BE": "Belgium", "DE": "Germany", "LU": "Luxembourg", "FR": "France",
     "AT": "Austria", "CH": "Switzerland", "IT": "Italy", "ES": "Spain", "GB": "United Kingdom",
-    "IE": "Ireland", "DK": "Denmark", "SE": "Sweden", "FI": "Finland", "PL": "Poland", "PT": "Portugal",
+    "IE": "Ireland", "DK": "Denmark", "SE": "Sweden", "PL": "Poland", "PT": "Portugal",
     "HU": "Hungary", "RO": "Romania", "BG": "Bulgaria", "SK": "Slovakia", "SI": "Slovenia",
     "EE": "Estonia", "LT": "Lithuania",
 }
