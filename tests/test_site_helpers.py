@@ -50,6 +50,18 @@ class SiteHelpersTest(unittest.TestCase):
                 _site.fetch("https://example.org", "Example")
             self.assertEqual(str(caught.exception), message)
 
+    def test_bot_checks_seen_on_the_sites_are_reported_as_blocked(self):
+        for page in (b"<noscript>we need to verify that you're not a robot.</noscript>",
+                     b"<div>Your browser could not complete the automatic check.</div>"):
+            with patch("urllib.request.urlopen", return_value=Reply(page)), self.assertRaises(BlockedError):
+                _site.fetch("https://example.org", "Example")
+
+    def test_second_copy_of_a_card_does_not_lose_the_price(self):
+        full = _site.make_listing("x", "1", "u", "Lotus Elise", 28990)
+        bare = _site.make_listing("x", "1", "u", "Lotus Elise", None)
+        for rows in ([full, bare], [bare, full]):
+            self.assertEqual([r["price"] for r in _site.result("Example", rows, recognised=2).listings], [28990])
+
     def test_unknown_layout_is_not_an_empty_result(self):
         with self.assertRaises(LayoutError):
             _site.result("Example", [], recognised=0)

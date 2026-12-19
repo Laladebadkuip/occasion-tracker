@@ -7,7 +7,7 @@ import time
 from urllib.parse import quote_plus
 
 from .base import polite_sleep, year_of
-from ._site import (LayoutError, SearchResult, fetch, make_lot, matches_text, money, recent, result, soup, text,
+from ._site import (FetchError, LayoutError, SearchResult, fetch, make_lot, matches_text, money, recent, result, soup, text,
                     wants_results, when)
 
 KEY = "brightwells"
@@ -114,7 +114,13 @@ def search(car, countries, max_pages):
     rows, seen = [], 0
     for sale_id, _ in future + old:
         polite_sleep()
-        page = fetch(f"{BASE}/classic-motoring/sale/{sale_id}?keyword={keyword}&pageSize=100", NAME)
+        try:
+            page = fetch(f"{BASE}/classic-motoring/sale/{sale_id}?keyword={keyword}&pageSize=100", NAME)
+        except FetchError as error:
+            if "HTTP 404" not in str(error):
+                raise
+            seen += 1  # the site answers 404 when a published catalogue has no lot for the keyword
+            continue
         found, count = lots(page, sale_id, car, now)
         rows += found
         seen += count + ("No lots found" in page)
