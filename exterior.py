@@ -100,8 +100,8 @@ _PAINT_PHRASE = re.compile(
 _PAINT_NOUN = re.compile(_COLOR_WORD.pattern + r"(?: metallic| metallisee?)? (?:exterior|bodywork|paintwork|"
                          r"carrosserie|karosserie|carrozzeria)\b")
 _LEADING_PAINT = re.compile(r"^\s*[\"']?(?:lotus )?(?:" + "|".join(map(_name_pattern, _LOTUS_PAINTS)) + r")\b")
-_TRIM_MODIFIERS = (r"painted|forged|alloy|staggered|canvas|cloth|fabric|sport|sports|textile|tissu|"
-                   r"contrast|contrasting|carbon|metallic|alliage|alu|aluminium|corsa")
+_TRIM_MODIFIERS = (r"painted|forged|alloy|staggered|canvas|cloth|fabric|mohair|vinyl|stoff|sport|sports|textile|tissu|"
+                   r"convertible|contrast|contrasting|carbon|metallic|alliage|alu|aluminium|corsa")
 _TRIM_AFTER = re.compile(r"^(?:" + _COLOR_JOIN + _COLOR_WORD.pattern + r"){0,2}[\s-]*(?:(?:"
                          + _TRIM_MODIFIERS + r")[ -]+){0,2}(?:" + _TRIM + r")\b")
 _TRIM_BEFORE = re.compile(r"\b(?:" + _TRIM + r")\b(?:\s+(?:" + _TRIM_MODIFIERS
@@ -158,6 +158,12 @@ def explicit_paint(value):
     """Normalize a structured exterior paint value to a single color."""
     colors, _ = _explicit_colors(value)
     return _single_color(colors)
+
+
+def mixed_paint(value):
+    """A stated two-tone finish cannot be reduced to a single swatch."""
+    colors, alternatives = _explicit_colors(value)
+    return not alternatives and (len(colors) > 1 or "" in colors)
 
 
 def color_from_text(listing):
@@ -581,7 +587,7 @@ def refresh_photos(con, cid, deadline=None):
     end = time.monotonic() + PHOTO_SECONDS
     deadline = end if deadline is None else min(end, deadline)
     rows = con.execute("""SELECT id, image, color_checked FROM listings
-        WHERE car_id = ? AND active = 1 AND COALESCE(color, '') = '' AND image LIKE 'https://%'
+        WHERE car_id = ? AND active = 1 AND color_rank = 0 AND COALESCE(color, '') = '' AND image LIKE 'https://%'
         AND (color_checked IS NULL OR color_checked < ?)
         ORDER BY color_checked IS NOT NULL, first_seen DESC, id LIMIT ?""",
                        (cid, now - PHOTO_RETRY, 8 * PHOTO_LIMIT)).fetchall()
@@ -593,5 +599,5 @@ def refresh_photos(con, cid, deadline=None):
                for listing_id, previous_check in photos[image]]
     con.executemany("""UPDATE listings SET color = ?, color_estimated = ?, color_checked = ?
         WHERE car_id = ? AND id = ? AND image = ? AND active = 1 AND color_checked IS ?
-        AND COALESCE(color, '') = ''""", checked)
+        AND color_rank = 0 AND COALESCE(color, '') = ''""", checked)
     con.commit()

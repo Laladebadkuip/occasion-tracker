@@ -174,7 +174,7 @@ def parse_page(html, country):
         if it:
             headline = headlines.get(urllib.parse.urlsplit(it["url"]).path)
             if headline:
-                if not it.get("color") and (paint := color_from_text({"title": headline})):
+                if "color" not in it and (paint := color_from_text({"title": headline})):
                     it.update(color=paint, color_rank=TITLE)
                 for field, value in advertised(headline).items():
                     it.setdefault(field, value)

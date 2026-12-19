@@ -20,9 +20,10 @@ def complete_matches(rows):
         # A match remains an inference. Never write these values to the database
         # or reuse a photo guess or factory estimate as evidence for another ad.
         for row in group:
-            if paints and (not row.get("color") or row.get("color_estimated")):
+            if paints and (row.get("color_estimated") or (not row.get("color") and not row.get("color_rank"))):
                 row.update(color=next(iter(paints)), color_estimated=True)
             if len(ratings) == 1 and not row.get("bhp") and not row.get("skip_estimate"):
                 row.update(bhp=next(iter(ratings)), bhp_estimated=True)
     for row in rows:
         row.pop("skip_estimate", None)
+        row.pop("color_rank", None)

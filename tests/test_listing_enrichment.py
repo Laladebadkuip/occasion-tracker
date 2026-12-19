@@ -137,6 +137,22 @@ class EnrichmentTests(unittest.TestCase):
                             description="Finished in Ardent Yellow with a black soft top")
         self.assertEqual((item["color"], item["color_rank"]), ("Yellow", exterior.DESCRIPTION))
 
+    def test_two_tone_spec_blocks_weaker_tags_and_can_be_corrected(self):
+        ad = make_listing("autouncle", "33", self.ad["url"], "Red Elise", 30000, year=2006,
+                          color="Red / White", image=self.ad["image"])
+        server._store(self.con, 1, "autouncle", [ad], 1)
+        with patch.object(exterior, "_photo_results", return_value=[]) as read:
+            exterior.refresh_photos(self.con, 1)
+            self.assertFalse(read.called and read.call_args.args[0])
+        self.assertEqual(self.snapshot()["color"], "")
+        with patch.object(elise_text, "_read", return_value="<dt>Colour</dt><dd>Yellow</dd>"):
+            elise_text.refresh_hints(self.con, 1)
+        self.assertEqual(self.snapshot()["color"], "Yellow")
+        self.con.execute("UPDATE listings SET specs_checked=1")
+        with patch.object(elise_text, "_read", return_value="<dt>Colour</dt><dd>Black / Gold</dd>"):
+            elise_text.refresh_hints(self.con, 1)
+        self.assertEqual(self.snapshot()["color"], "")
+
     def test_match_only_consistent_direct_values(self):
         ad = dict(source="one", active=1, country="NL", price=32100, year=2002, mileage=54321,
                   currency="EUR", color="Green", bhp=120)

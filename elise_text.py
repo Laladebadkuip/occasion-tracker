@@ -182,6 +182,8 @@ def _paint_evidence(soup, data, structured, fields, source):
     for value in values:
         if paint := exterior.explicit_paint(value):
             return paint, direct
+        if exterior.mixed_paint(value):
+            return "", direct
     # Examine each field separately. Joining meta text and the seller's notes
     # lets an unrelated headline change the meaning of the last paint phrase.
     paints = {exterior.color_from_text({"description": text}) for text, headline in fields if not headline}
@@ -191,7 +193,8 @@ def _paint_evidence(soup, data, structured, fields, source):
     if paints or any(values):
         return "", 0
     title = " ".join(t for t, headline in fields if headline)
-    return exterior.color_from_text({"title": title}), exterior.TITLE
+    color = exterior.color_from_text({"title": title})
+    return color, exterior.TITLE if color else 0
 
 
 def _engine_power(item):
@@ -223,7 +226,7 @@ def page_hint(page, source, evidence=None):
         evidence.update(vehicle_specs.advertised(_engine_power(structured)))
         evidence.update(vehicle_specs.advertised(explicit))
         color, rank = _paint_evidence(soup, data, structured, fields, source)
-        if color and rank >= evidence.get("color_rank", 0):
+        if rank and rank >= evidence.get("color_rank", 0):
             evidence.update(color=color, color_rank=rank)
     for text, headline in fields:
         text = " ".join(text.lower().split())
@@ -390,8 +393,8 @@ def refresh_hints(con, cid):
             rank = evidence.get("color_rank", 0)
             paint = evidence.get("color") if rank >= row["color_rank"] else None
             updates.append((hint, now, now, evidence.get("detail_bhp"), evidence.get("drive"),
-                            evidence.get("skip_estimate", 0), paint, rank if paint else None,
-                            int(rank == exterior.TITLE) if paint else None, cid, row["id"], row["url"]))
+                            evidence.get("skip_estimate", 0), paint, rank if paint is not None else None,
+                            int(rank == exterior.TITLE) if paint is not None else None, cid, row["id"], row["url"]))
         return updates
 
     with ThreadPoolExecutor(max_workers=5) as pool:

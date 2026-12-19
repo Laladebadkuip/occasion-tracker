@@ -19,7 +19,6 @@ sys.path.insert(0, HERE)
 import classify  # noqa: E402
 import exterior  # noqa: E402
 from matching import complete_matches  # noqa: E402
-from sources.autoscout24 import offer_paint  # noqa: E402
 import vehicle_specs  # noqa: E402
 import elise_text  # noqa: E402
 import sources  # noqa: E402
@@ -166,19 +165,13 @@ def annotate_listing(car, row):
     row.update(values)
     row.pop("specs_checked", None)
     row.pop("color_checked", None)
-    rank = row.pop("color_rank", 0)
-    if row.get("source") == "autoscout24" and rank < exterior.URL and (
-            not row.get("color") or row.get("color_estimated")):
-        paint = offer_paint(row.get("url") or "")
-        if paint:
-            row.update(color=exterior.color_from_text({"color": paint}), color_estimated=False)
-    row["color"] = row.get("color") or exterior.color_from_text(row)
+    row["color"] = row.get("color") or ""
     row["color_estimated"] = bool(row.get("color_estimated"))
 
 
 def _listing_paint(it, row, image_changed):
     """Keep stronger evidence for the same ad through price, title and photo edits."""
-    color = exterior.color_from_text(it)
+    color = exterior.explicit_paint(it["color"]) if "color" in it else exterior.color_from_text(it)
     rank = it.get("color_rank", exterior.FEED if it.get("color") else exterior.TITLE)
     if type(rank) is not int or not exterior.TITLE <= rank <= exterior.FEED:
         rank = exterior.TITLE
@@ -186,7 +179,8 @@ def _listing_paint(it, row, image_changed):
     if same and row["color_rank"] == exterior.TITLE and (
             row["title"] != it["title"] or row["version"] != it["version"]):
         same = False
-    if color and (not same or rank >= row["color_rank"]):
+    # An empty tagged field represents a stated multi-color finish.
+    if (color or ("color" in it and rank >= exterior.FEED)) and (not same or rank >= row["color_rank"]):
         return color, rank, int(rank == exterior.TITLE), None
     if same and not (image_changed and not row["color_rank"] and row["color_estimated"]):
         return row["color"], row["color_rank"], row["color_estimated"], None if image_changed else row["color_checked"]
@@ -230,7 +224,7 @@ def _store(con, cid, src, items, now, watch=None):
 
         image_changed = row is not None and it.get("image") and row["image"] != it["image"]
         paint = _listing_paint(it, row, image_changed)
-        if changed or image_changed or paint[0] or it.get("detail_bhp") or it.get("drive") or it.get("skip_estimate"):
+        if changed or image_changed or paint[1] or it.get("detail_bhp") or it.get("drive") or it.get("skip_estimate"):
             con.execute("""UPDATE listings SET detail_bhp=?,drive=?,skip_estimate=?,color=?,
                         color_rank=?,color_estimated=?,color_checked=? WHERE car_id=? AND id=?""",
                         (it.get("detail_bhp") or (None if changed else row["detail_bhp"]),

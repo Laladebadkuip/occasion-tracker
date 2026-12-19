@@ -182,7 +182,9 @@ def make_listing(source, id, url, title, price, *, version="", mileage=None, yea
         paint, rank = exterior.explicit_paint(url_color), exterior.URL
     else:
         rank = exterior.TITLE
-    if paint:
+    if exterior.mixed_paint(color):
+        listing.update(color="", color_rank=exterior.FEED)
+    elif paint:
         listing.update(color=paint, color_rank=rank)
     listing.update(advertised(description))
     return listing

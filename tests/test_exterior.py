@@ -112,6 +112,7 @@ class TextColorTests(unittest.TestCase):
         self.assertEqual(exterior.color_from_text({"version": "Edizione limitata Type 49 Gold Leaf"}), "")
         self.assertEqual(exterior.color_from_text({"title": "Elise in solid red with blue and white stripes"}), "Red")
         self.assertEqual(exterior.color_from_text({"title": "Elise | Wheel Colour: Blue"}), "")
+        self.assertEqual(exterior.color_from_text({"title": "Lotus Elise. Red leather seats. Red mohair soft top."}), "")
 
     def test_unrelated_text_and_interior_color_are_unknown(self):
         for description in ("A blue Lotus was seen in one of the pictures",
@@ -220,7 +221,7 @@ class PhotoColorTests(unittest.TestCase):
         with sqlite3.connect(":memory:") as con:
             con.execute("""CREATE TABLE listings (
                 car_id INTEGER, id TEXT, first_seen REAL, image TEXT, active INTEGER,
-                color TEXT, color_estimated INTEGER, color_checked REAL)""")
+                color TEXT, color_estimated INTEGER, color_checked REAL, color_rank INTEGER DEFAULT 0)""")
             now = time.time()
             rows = (
                 ("explicit", 7, 1, "Yellow", 0, None),
@@ -232,7 +233,7 @@ class PhotoColorTests(unittest.TestCase):
                 ("expired", 1, 1, None, 0, now - exterior.PHOTO_RETRY - 1),
                 ("deferred", 0, 1, None, 0, None),
             )
-            con.executemany("INSERT INTO listings VALUES (1, ?, ?, ?, ?, ?, ?, ?)", (
+            con.executemany("INSERT INTO listings VALUES (1, ?, ?, ?, ?, ?, ?, ?, 0)", (
                 (name, first, f"https://photos.example.com/{name}.jpg", active, color, estimated, checked)
                 for name, first, active, color, estimated, checked in rows
             ))
