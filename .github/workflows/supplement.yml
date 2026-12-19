@@ -2,7 +2,8 @@ name: Refresh supplemental listings
 
 on:
   schedule:
-    - cron: "23 7,17 * * *"
+    # Completion also wakes the main collector for a due check.
+    - cron: "41 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -28,7 +29,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - name: Refresh selected sources
+      - name: Refresh supplemental sources
         run: python supplement.py --github
 
       - name: Publish inventory
@@ -36,6 +37,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          test -f supplement.json || exit 0
           git add -- supplement.json
           git diff --cached --quiet && { echo "No changes"; exit 0; }
           git config user.name "occasion-tracker-bot"

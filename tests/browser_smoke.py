@@ -1,0 +1,85 @@
+"""Exercise the GitHub Pages UI with fake data in a real browser, without GitHub credentials."""
+import json
+from pathlib import Path
+import shutil
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright, expect
+
+ASSETS = Path(__file__).resolve().parents[1] / "static"
+PAGE = "https://demo.github.io/occasion-tracker/"
+CAR = dict(id=1, make="Lotus", model="Elise", label="Elise", countries=["NL"], sources=["one"])
+COMMON = dict(active=1, source="one", source_name="One", first_seen=1000, last_seen=1300,
+              currency="EUR", url="https://example.org/", price=35000)
+ROWS = [
+    dict(COMMON, id="one:1", title="Lotus Elise A", year=2004, mileage=40000, bhp=189,
+         country="NL", color="Blue", drive="LHD", gear="Manual", fuel="Petrol", bhp_estimated=True),
+    dict(COMMON, id="two:2", source="two", title="Lotus Elise B", year=2017, mileage=99000,
+         country="GB", color="Red", drive="RHD", gear="Automatic", fuel="Diesel", bhp=217),
+    dict(COMMON, id="one:3", title="Lotus Elise C", country="NL", mileage=None, bhp=None),
+]
+STATE = dict(cars=[dict(CAR, active=3, source_status=[])], generated=1500, last_refresh=1450,
+             listings={"1": ROWS}, countries={"NL": "Netherlands", "GB": "United Kingdom"},
+             sources=[{"key": "one", "name": "One"}, {"key": "two", "name": "Two"}])
+
+
+def check(browser, width):
+    page = browser.new_page(viewport={"width": width, "height": 850})
+    page.set_default_timeout(6000)
+    requests, errors = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def route(request):
+        url = urlsplit(request.request.url)
+        if request.request.method != "GET":
+            errors.append("unexpected write " + url.path)
+            return request.abort()
+        if url.hostname == "demo.github.io":
+            asset = ASSETS / (Path(url.path).name if not url.path.endswith("/") else "index.html")
+            return request.fulfill(path=asset)
+        if url.hostname == "raw.githubusercontent.com":
+            requests.append(url.path)
+            payload = {"config.json": {"cars": [CAR], "interval": "hour"}, "state.json": STATE,
+                       "1.json": {"prices": {}, "snapshots": []}}[Path(url.path).name]
+            return request.fulfill(json=payload, headers={"Access-Control-Allow-Origin": "*"})
+        return request.abort()
+
+    page.route("**/*", route)
+    try:
+        page.goto(PAGE)
+        cards = page.locator("article.card")
+        expect(cards).to_have_count(3)
+        baseline = requests.copy()
+        page.locator("#filter-toggle").click()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
+        page.locator('[name="mileage-max"]').fill("50000")
+        expect(cards).to_have_count(2)
+        expect(cards.first.locator(".facts")).to_contain_text("≈189")
+        page.locator('[name="bhp-min"]').fill("200")
+        expect(cards).to_have_count(1)
+        expect(cards.first).to_contain_text("Lotus Elise C")
+        page.locator("#filter-reset").click()
+        expect(cards).to_have_count(3)
+        for field, value in (("country", "NL"), ("color", "Blue"), ("drive", "LHD"),
+                             ("source", "one"), ("gear", "manual"), ("fuel", "petrol")):
+            page.locator(f'label:has(input[name="{field}"][value="{value}"])').click()
+            expect(cards).to_have_count(2)
+        page.locator('[name="year-max"]').fill("2003")
+        expect(cards).to_have_count(1)
+        assert baseline == requests, "a filter triggered a network read"
+        page.reload()
+        expect(cards).to_have_count(3)
+        assert not errors, errors
+        print(f"Verified {width}px with no API calls on filter changes")
+    finally:
+        if errors:
+            print(errors)
+        page.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
+        for width in (1280, 375):
+            check(browser, width)
+        browser.close()

@@ -82,26 +82,8 @@
       <label class="field"><span>Make</span><input name="make" placeholder="e.g. Volkswagen" required></label>
       <label class="field"><span>Model</span><input name="model" placeholder="e.g. Golf"></label>
     </div>
-    <p id="preset-note" class="preset-note" hidden></p>
     <label class="field"><span>Name <em>optional</em></span><input name="label" placeholder="Shown in the menu, e.g. Golf GTI"></label>
-
-    <div class="field"><span>Countries</span><div id="form-countries" class="chips"></div></div>
-    <div class="field"><span>Sites to search</span><div id="form-sources" class="source-groups"></div></div>
-
-    <details class="filters" id="filter-details">
-      <summary>Filters <em>optional, leave empty to see everything</em></summary>
-      <div class="grid-2">
-        <label class="field"><span>Year from</span><input name="year_from" type="number" min="1950" max="2030" placeholder="Any"></label>
-        <label class="field"><span>Year to</span><input name="year_to" type="number" min="1950" max="2030" placeholder="Any"></label>
-        <label class="field"><span>Min price (€)</span><input name="price_from" type="number" min="0" step="500" placeholder="Any"></label>
-        <label class="field"><span>Max price (€)</span><input name="price_to" type="number" min="0" step="500" placeholder="Any"></label>
-        <label class="field"><span>Max mileage (km)</span><input name="km_to" type="number" min="0" step="5000" placeholder="Any"></label>
-        <label class="field"><span>Version contains</span><input name="keyword" placeholder="e.g. GTI"></label>
-      </div>
-      <div class="field"><span>Fuel</span><div id="form-fuel" class="chips"></div></div>
-      <div class="field"><span>Transmission</span><div id="form-gear" class="chips"></div></div>
-    </details>
-
+    <p class="muted small">Searches cover every supported country and website. Filter the results on the Listings tab.</p>
     <p id="form-error" class="form-error"></p>
     <div class="dialog-actions">
       <button type="button" id="delete-car" class="btn btn-danger-ghost">Remove car</button>

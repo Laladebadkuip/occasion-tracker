@@ -3,7 +3,10 @@ name: Collect listings
 on:
   schedule:
     # Avoid the top of the hour. Later checks can catch a delayed or missed run.
-    - cron: "7,22,37,52 * * * *"
+    - cron: "7 * * * *"
+    - cron: "22 * * * *"
+    - cron: "37 * * * *"
+    - cron: "52 * * * *"
   workflow_run:
     workflows: ["Refresh supplemental listings"]
     branches: [main]

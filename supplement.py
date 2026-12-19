@@ -148,6 +148,11 @@ def main(argv=None):
         config = remote("config.json")
         previous = remote(FILE) if subprocess.check_output(
             ["git", "ls-tree", "--name-only", "origin/data", FILE]).strip() else {}
+    if args.github and os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+        interval = config.get("interval", "hour")
+        if interval == "manual" or (interval == "day" and time.gmtime().tm_hour != 7):
+            print("No supplemental scan due")
+            return
     feed = build(config, previous, github=args.github)
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(feed, separators=(",", ":")), encoding="utf-8")

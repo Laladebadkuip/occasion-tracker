@@ -9,7 +9,6 @@ const money = (v, cur = "EUR") => (v == null ? "–" : `${SYMBOL[cur] ?? cur + "
 const eur = (v) => money(v, "EUR");
 /** Inline SVG flag (HTML string). Windows cannot render emoji flags. */
 const flag = (iso) => (iso && typeof window.flagSvg === "function" ? window.flagSvg(String(iso).toUpperCase()) : "");
-const KIND_LABEL = { marketplace: "Marketplaces", aggregator: "Aggregators", classic: "Classic & enthusiast", dealer: "Specialist dealers", "": "Other" };
 
 function ago(ts) {
   if (!ts) return "never";
@@ -147,7 +146,7 @@ async function ghState() {
   const byId = new Map((st?.cars || []).map((c) => [c.id, c]));
   const cars = (GH.config.cars || []).map((c) => {
     const s = byId.get(c.id);
-    const base = { ...c, name: c.label || [c.make, c.model].filter(Boolean).join(" ") || "Car", filters: c.filters || {} };
+    const base = { id: c.id, make: c.make, model: c.model, label: c.label, name: c.label || [c.make, c.model].filter(Boolean).join(" ") || "Car" };
     if (s) return { ...s, ...base, active: s.active ?? 0, median_price: s.median_price ?? null, min_price: s.min_price ?? null, source_status: s.source_status || [], has_error: !!s.has_error };
     return { ...base, active: 0, median_price: null, min_price: null, source_status: [], has_error: false, waiting: true, last_run: null };
   });
@@ -159,19 +158,15 @@ async function ghState() {
   }
   const sources = [...catalog.values()];
   for (const car of cars) {
-    if (!Array.isArray(car.sources)) continue;
     const results = new Map(car.source_status.map((row) => [row.key, row]));
-    car.source_status = car.sources.flatMap((key) => {
-      if (results.has(key)) return [results.get(key)];
-      const site = catalog.get(key);
-      if (!site) return [];
-      const covered = site.countries.some((country) => car.countries?.includes(country));
-      return [{ key, name: site.name, covered, state: covered ? null : "off", pending: true }];
-    });
+    for (const site of sources) {
+      if (!results.has(site.key)) results.set(site.key, { key: site.key, name: site.name, covered: true, state: null, pending: true });
+    }
+    car.source_status = [...results.values()];
   }
   return {
     interval: GH.config.interval === "minute" ? "15min" : GH.config.interval || "hour",
-    last_refresh: st?.last_refresh || st?.generated || null,
+    last_refresh: st?.last_refresh ?? null,
     generated: st?.generated || null,
     refreshing, cars,
     countries: pick("countries"), sources, fuels: pick("fuels"), gears: pick("gears"), rates: pick("rates"),
@@ -184,7 +179,7 @@ async function ghHistory(carId) {
 }
 
 function ghCleanCar(b, id) {
-  return { id, make: (b.make || "").trim(), model: (b.model || "").trim(), label: (b.label || "").trim(), countries: b.countries || [], sources: b.sources || [], filters: b.filters || {} };
+  return { id, make: (b.make || "").trim(), model: (b.model || "").trim(), label: (b.label || "").trim() };
 }
 
 async function ghApi(path, opts) {
@@ -304,6 +299,7 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   car: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l1.6-4.6A2 2 0 0 1 8.5 9h7a2 2 0 0 1 1.9 1.4L19 15M4 15h16v3H4zM7 18v1.5M17 18v1.5"/></svg>',
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
+  filter: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg>',
   photo: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 16l-5-5-8 8"/></svg>',
 };
 
@@ -321,7 +317,6 @@ function presetFor(make, model) {
   for (const [key, v] of Object.entries(PRESETS)) if (key !== "_generic" && key.toLowerCase() === want) return { key, ...v };
   return null;
 }
-const presetName = (P) => P.key.replace("|", " ");
 const listingText = (l) => ` ${[l.title, l.version].filter(Boolean).join(" ")} `.toLowerCase();
 const matchesAny = (text, arr) => (arr || []).some((m) => text.includes(String(m).toLowerCase()));
 
@@ -344,7 +339,7 @@ function srcMessage(s, state) {
   if (s.via && ["ok", "empty"].includes(state)) return `${nf.format(s.count || 0)} · ${s.via}`;
   if (state === "ok") return `${nf.format(s.count || 0)} found`;
   if (state === "empty") return "No matching cars";
-  if (state === "off") return "Not in selected countries";
+  if (state === "off") return "Awaiting collection";
   if (state == null) return S.state?.refreshing ? "Checking…" : "Waiting";
   let m = String(s.message || s.error || (state === "blocked" ? "Blocked" : "Not working")).replace(/(Try (again later|a slower refresh interval)\.|The tracker needs an update\.)/g, "").trim();
   if (s.name && m.toLowerCase().startsWith(s.name.toLowerCase() + " ")) m = m.slice(s.name.length + 1);
@@ -372,8 +367,6 @@ const S = {
   editing: null,
   lastRefreshing: false,
   openPop: null,
-  qf: { series: "", group: "", hide: true },
-  presetKey: null,
   lastErr: "",
 };
 const car = () => S.state?.cars.find((c) => c.id === S.carId);
@@ -418,11 +411,23 @@ function renderTop() {
   if (!st) return;
   $("#interval").value = st.interval;
   const u = $("#updated");
+  u.hidden = !!car() && !st.refreshing;
   u.classList.toggle("busy", !!st.refreshing);
-  u.innerHTML = st.refreshing ? "Checking…" : `<span class="cname">Updated </span>${ago(st.last_refresh || Math.max(0, ...st.cars.map((c) => c.last_run || 0)) || null)}`;
+  u.innerHTML = st.refreshing ? "Checking…" : collectionTime(st.last_refresh);
   u.title = "";
+  const collection = $("#collection-time");
+  if (collection) collection.innerHTML = collectionTime(st.last_refresh);
   $("#refresh").title = readOnly() ? "Add a GitHub token in Settings to refresh" : "Refresh now";
   $("#refresh").classList.toggle("spinning", !!st.refreshing);
+}
+
+function collectionTime(ts) {
+  if (!(ts > 0) || !Number.isFinite(Number(ts))) return "No successful collection yet";
+  const date = new Date(ts * 1000);
+  const local = date.toLocaleString("en-GB", {
+    day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+  return `Last collected <time datetime="${date.toISOString()}">${esc(local)}</time>`;
 }
 
 /* ------------------------------------------------------------------ sidebar */
@@ -446,7 +451,6 @@ function renderSidebar() {
 }
 
 async function selectCar(id) {
-  S.qf = QF[id] ||= { series: "", group: "", hide: true };
   findListings.value = "";
   S.carId = id;
   localStorage.setItem("car", id);
@@ -465,7 +469,7 @@ async function loadCarData() {
   if (!S.listings.length) renderTab();
   try {
     const [l, h] = await Promise.all([
-      api(`cars/${c.id}/listings?show=${S.showSold ? "all" : "active"}`),
+      api(`cars/${c.id}/listings?show=all`),
       api(`cars/${c.id}/history`).catch(() => ({ snapshots: [] })),
     ]);
     if (S.carId !== c.id) return;
@@ -512,8 +516,7 @@ function renderMain() {
   findListings.closest(".find").hidden = !st.cars.length || S.tab !== "listings";
   if (!st.cars.length) {
     renderMarket(null);
-    const noMeta = !st.sources.length;
-    main.innerHTML = `<div class="empty"><div class="ico">${ICON.car}</div><h2>Add your first car</h2><p>Pick a make and model, choose countries and sites, and every listing for sale shows up here.${noMeta ? " The list of sites appears after the first scan." : ""}</p><button class="btn btn-primary" id="empty-add">${ICON.plus}Add a car</button></div>`;
+    main.innerHTML = `<div class="empty"><div class="ico">${ICON.car}</div><h2>Add your first car</h2><p>Pick a make and model to search all supported countries and websites.</p><button class="btn btn-primary" id="empty-add">${ICON.plus}Add a car</button></div>`;
     $("#empty-add").onclick = () => openCarDialog(null);
     return;
   }
@@ -521,7 +524,9 @@ function renderMain() {
   if (!c) { selectCar(st.cars[0].id); return; }
 
   renderMarket(c);
-  const filt = describeFilters(c.filters);
+  const filters = $("#listing-filters");
+  const keepFilters = filters?.dataset.carId === String(c.id);
+  const filterFocus = keepFilters && filters.contains(document.activeElement) ? document.activeElement : null;
   const summary = c.waiting
     ? `<span>Waiting for the first scan, usually a few minutes</span>`
     : c.active
@@ -533,10 +538,10 @@ function renderMain() {
         <div class="headline"><h1 class="clamp1">${esc(c.name)}</h1>
           <button class="icon-btn sm" id="edit-car" aria-label="Edit search" title="Edit search">${ICON.edit}</button>
         </div>
-        <div class="summary">${summary}${filt ? `<span class="sep">·</span><span>${esc(filt)}</span>` : ""}</div>
+        <div class="summary">${summary}</div>
+        <div id="collection-time" class="collection-time">${collectionTime(st.last_refresh)}</div>
       </div>
       <div class="meta-row">
-        <div class="pop-wrap" id="cc-wrap"></div>
         <div class="pop-wrap" id="src-wrap"></div>
       </div>
     </div>
@@ -549,9 +554,11 @@ function renderMain() {
       <div id="exclude"></div>
       <div class="toolbar-end" id="tabs-end"></div>
     </div>
+    <div id="listing-filters" class="listing-filters" data-car-id="${c.id}"></div>
     <div id="tab-body"></div>`;
   $("#edit-car").onclick = () => openCarDialog(c);
-  renderCountries(c);
+  if (keepFilters) $("#listing-filters").replaceWith(filters);
+  else mountListingFilters();
   renderSourceStatus(c);
   main.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
     S.tab = t.dataset.tab;
@@ -559,6 +566,7 @@ function renderMain() {
     renderMain();
   }));
   renderTab();
+  if (S.tab === "listings") filterFocus?.focus({ preventScroll: true });
 }
 
 /* popovers: one open at a time, survives re-renders via S.openPop */
@@ -589,49 +597,6 @@ function closePopovers() {
 }
 document.addEventListener("click", (e) => { if (!e.target.closest(".pop-wrap")) closePopovers(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePopovers(); });
-
-function renderCountries(c) {
-  const wrap = $("#cc-wrap");
-  if (!wrap) return;
-  const st = S.state;
-  const sel = Object.keys(st.countries).filter((iso) => c.countries.includes(iso));
-  const shown = sel.slice(0, 6);
-  wrap.innerHTML = `
-    <button class="pill" aria-haspopup="true" aria-label="Countries: ${esc(sel.map((i) => st.countries[i]).join(", "))}">
-      <span class="flag-stack">${shown.map(flag).join("")}${sel.length > shown.length ? `<span class="more">+${sel.length - shown.length}</span>` : ""}</span>
-      <span class="pill-label">${sel.length === 1 ? esc(st.countries[sel[0]]) : `${sel.length} countries`}</span>${ICON.chev}
-    </button>
-    <div class="popover" role="menu" hidden>
-      <div class="pop-title"><span>Search in</span><span>Changes start a new scan</span></div>
-      <div class="pop-list"></div>
-    </div>`;
-  const list = wrap.querySelector(".pop-list");
-  for (const [iso, name] of Object.entries(st.countries)) {
-    const on = c.countries.includes(iso);
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "pop-row" + (on ? " on" : "");
-    b.setAttribute("role", "menuitemcheckbox");
-    b.setAttribute("aria-checked", String(on));
-    b.innerHTML = `<span class="check">${ICON.check}</span>${flag(iso)}<span class="nm">${esc(name)}</span><span class="msg">${esc(iso)}</span>`;
-    b.title = on ? `Stop searching in ${name}` : `Also search in ${name}`;
-    b.onclick = async (e) => {
-      e.stopPropagation();
-      if (needToken()) return;
-      const next = on ? c.countries.filter((x) => x !== iso) : [...c.countries, iso];
-      if (!next.length) return toast("Keep at least one country.");
-      list.querySelectorAll("button").forEach((x) => (x.disabled = true));
-      b.classList.toggle("on", !on);
-      try { await api(`cars/${c.id}`, { method: "PUT", body: { ...carBody(c), countries: next } }); }
-      catch (err) { toast(err.message); list.querySelectorAll("button").forEach((x) => (x.disabled = false)); b.classList.toggle("on", on); return; }
-      S.openPop = "countries";
-      await refreshState();
-      if (GH.on) afterWrite(); else schedulePoll(1500);
-    };
-    list.appendChild(b);
-  }
-  wirePopover(wrap, "countries");
-}
 
 const ELISE_SEARCH = {
   mobilede: "https://suchen.mobile.de/auto/lotus-elise.html",
@@ -706,12 +671,189 @@ const SORTERS = {
   newest: (a, b) => (b.listed_at || b.first_seen) - (a.listed_at || a.first_seen),
 };
 
-const QF = {}; // per-car selector state, kept in memory
+const QF = new Map(); // Per-car view filters live in memory until the page reloads.
+function quickFilters() {
+  if (!QF.has(S.carId)) QF.set(S.carId, { series: "", group: "", hide: true, open: false, choices: {}, ranges: {} });
+  return QF.get(S.carId);
+}
+
+const FILTER_CATEGORIES = {
+  country: "Countries", source: "Websites", color: "Exterior color",
+  fuel: "Fuel", gear: "Transmission", drive: "Steering side",
+};
+const FILTER_RANGES = { mileage: "Mileage (km)", year: "Model year", bhp: "Power (bhp)", price: "Price (€)" };
+const COLOR_SWATCHES = {
+  Beige: "#dcc69f", Black: "#24262b", Blue: "#3768be", Brown: "#805538", Gold: "#b99a45", Gray: "#838790",
+  Green: "#43845a", Orange: "#e07830", Pink: "#d781ae", Purple: "#875bad", Red: "#c23e43", Silver: "#b5bdca",
+  White: "#f2f0ea", Yellow: "#e5bf48",
+};
+const FILTER_OPTIONS = {
+  color: Object.fromEntries(Object.keys(COLOR_SWATCHES).map((color) => [color, color])),
+  fuel: { petrol: "Petrol", diesel: "Diesel", electric: "Electric", hybrid: "Hybrid", lpg: "LPG", cng: "CNG", hydrogen: "Hydrogen" },
+  gear: { manual: "Manual", automatic: "Automatic", semi: "Semi-automatic" },
+  drive: { LHD: "Left-hand drive", RHD: "Right-hand drive" },
+};
+
+function listingChoice(row, field) {
+  const raw = String(row[field] ?? "").trim();
+  if (!raw || /^(?:unknown|n\/?a|unspecified|[-–—])$/i.test(raw)) return "";
+  const value = raw.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  if (field === "country") return raw.toUpperCase();
+  if (field === "source") return value;
+  if (field === "color") return value === "grey" ? "Gray" : value.charAt(0).toUpperCase() + value.slice(1);
+  if (field === "drive") return Object.hasOwn(FILTER_OPTIONS.drive, raw.toUpperCase()) ? raw.toUpperCase() : "";
+  if (field === "fuel") {
+    if (/^[23]$|hybrid|\b[pm]hev\b/.test(value)) return "hybrid";
+    if (/^l$|lpg|gpl|autogas/.test(value)) return "lpg";
+    if (/cng|erdgas|gaz naturel/.test(value)) return "cng";
+    if (/hydrogen|wasserstoff|waterstof|hydrogene/.test(value)) return "hydrogen";
+    if (/^d$|diesel|gazole|gaso[ií]l/.test(value)) return "diesel";
+    if (/^e$|electr|elektr|\bbev\b/.test(value)) return "electric";
+    if (/^b$|petrol|gasoline|benzin|essence|^super\b/.test(value)) return "petrol";
+  }
+  if (field === "gear") {
+    if (/^s$|semi|sequen/.test(value)) return "semi";
+    if (/^m$|manu|mecani|handmat|handgeschakel|schalt/.test(value)) return "manual";
+    if (/^a$|auto|\bcvt\b|\bdsg\b|\bdct\b/.test(value)) return "automatic";
+  }
+  return "";
+}
+
+function listingNumber(value, min = 0) {
+  if (typeof value !== "number" && !(typeof value === "string" && value.trim())) return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= min ? number : null;
+}
+
+function listingRangeValue(row, field, rates) {
+  if (field === "bhp") return powerBhp(row);
+  if (field === "price") {
+    const converted = listingNumber(row.price_eur, 1);
+    const amount = listingNumber(row.price, 1);
+    const currency = String(row.currency || "EUR").toUpperCase();
+    const rate = currency === "EUR" ? 1 : listingNumber(rates?.[currency]);
+    return converted ?? (amount != null && rate > 0 ? Math.round(amount * rate) : null);
+  }
+  return listingNumber(row[field], field === "mileage" ? 0 : 1);
+}
+
+function matchesViewFilters(row, choices, ranges, rates) {
+  for (const [field, selected] of Object.entries(choices)) {
+    const value = listingChoice(row, field);
+    if (value && !selected.has(value)) return false;
+  }
+  for (const [field, { min, max }] of Object.entries(ranges)) {
+    const value = listingRangeValue(row, field, rates);
+    if (value != null && (min != null && value < min || max != null && value > max)) return false;
+  }
+  return true;
+}
+
+function filterOptions(field) {
+  const options = new Map(Object.entries(FILTER_OPTIONS[field] || {}));
+  if (field === "country") {
+    for (const [code, name] of Object.entries(S.state.countries || {})) options.set(code, name);
+  }
+  if (field === "source") {
+    for (const site of S.state.sources || []) options.set(site.key, site.name);
+  }
+  if (["country", "source", "color"].includes(field)) {
+    for (const row of S.listings) {
+      const code = listingChoice(row, field);
+      if (code && !options.has(code)) options.set(code, field === "source" ? row.source_name || code : code);
+    }
+  }
+  // An option selected from an earlier collection must stay available to deselect.
+  for (const code of quickFilters().choices[field] || []) if (!options.has(code)) options.set(code, code);
+  return [...options].sort((a, b) => a[1].localeCompare(b[1]));
+}
+
+function paintSwatch(color) {
+  const swatch = COLOR_SWATCHES[color];
+  return swatch ? `<span class="paint-swatch" style="--paint: ${swatch}" aria-hidden="true"></span>` : "";
+}
+
+function mountListingFilters() {
+  const root = $("#listing-filters"), q = quickFilters();
+  root.innerHTML = `
+    <div class="filter-bar">
+      <button type="button" id="filter-toggle" class="pill" aria-controls="filter-panel" aria-expanded="${q.open}">
+        ${ICON.filter} Filters <span id="filter-count" class="num" hidden></span>${ICON.chev}
+      </button>
+      <button type="button" id="filter-reset" class="btn btn-ghost sm" hidden>Clear filters</button>
+    </div>
+    <form id="filter-panel" class="filter-panel" ${q.open ? "" : "hidden"}>
+      <div class="filter-ranges">${Object.entries(FILTER_RANGES).map(([field, label]) => `
+        <fieldset><legend>${label}</legend><div class="filter-range">
+          ${["min", "max"].map((end) => `<input type="number" inputmode="numeric" min="0" step="1" name="${field}-${end}" data-range="${field}" data-end="${end}" aria-label="${end === "min" ? "Minimum" : "Maximum"} ${label.toLowerCase()}" placeholder="${end === "min" ? "Min" : "Max"}" autocomplete="off" value="${q.ranges[field]?.[end] ?? ""}">`).join("")}
+        </div></fieldset>`).join("")}</div>
+      <div class="filter-categories">${Object.entries(FILTER_CATEGORIES).map(([field, label]) => `
+        <fieldset><legend>${label}</legend><div class="chips filter-options" data-choices="${field}"></div></fieldset>`).join("")}</div>
+      <p class="muted small filter-note">Listings with missing details stay visible.</p>
+    </form>`;
+  const toggle = $("#filter-toggle", root), panel = $("#filter-panel", root);
+  toggle.onclick = () => {
+    q.open = !q.open;
+    toggle.setAttribute("aria-expanded", String(q.open));
+    panel.hidden = !q.open;
+    if (q.open) renderFilterOptions(panel, q);
+  };
+  $("#filter-reset", root).onclick = clearViewFilters;
+  panel.onsubmit = (event) => event.preventDefault();
+  panel.onchange = (event) => {
+    const input = event.target;
+    if (input.type !== "checkbox") return;
+    const selected = q.choices[input.name] ||= new Set();
+    if (input.checked) selected.add(input.value);
+    else selected.delete(input.value);
+    if (!selected.size) delete q.choices[input.name];
+    renderTab();
+  };
+  panel.oninput = (event) => {
+    const input = event.target;
+    const { range, end } = input.dataset;
+    if (!range) return;
+    const bounds = q.ranges[range] ||= {};
+    bounds[end] = input.validity.valid && Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null;
+    if (bounds.min == null && bounds.max == null) delete q.ranges[range];
+    renderTab();
+  };
+}
+
+function renderFilterOptions(panel, q) {
+  for (const area of panel.querySelectorAll("[data-choices]")) {
+    const field = area.dataset.choices;
+    const html = filterOptions(field).map(([value, label]) => `<label class="chip filter-choice">
+      <input type="checkbox" name="${field}" value="${esc(value)}" autocomplete="off">
+      ${field === "country" ? flag(value) : field === "color" ? paintSwatch(value) : ""}${esc(label)}
+    </label>`).join("");
+    if (area.dataset.options !== html) {
+      area.innerHTML = html;
+      area.dataset.options = html;
+    }
+    for (const input of area.querySelectorAll("input")) input.checked = q.choices[field]?.has(input.value) || false;
+  }
+}
+
+function clearViewFilters() {
+  const q = quickFilters();
+  findListings.value = q.series = q.group = "";
+  q.choices = {};
+  q.ranges = {};
+  const panel = $("#filter-panel");
+  for (const input of panel.querySelectorAll("[data-range]")) input.value = "";
+  $("#filter-toggle").focus({ preventScroll: true });
+  renderTab();
+}
+
 const SRC_DOMAIN = { youcar: "youcar.be", paruvendu: "paruvendu.fr", luxauto: "luxauto.lu", uksportscars: "uksportscars.com", autoscout24: "autoscout24.com", marktplaats: "marktplaats.nl", twodehands: "2dehands.be", mobilede: "mobile.de", gaspedaal: "gaspedaal.nl", autotrack: "autotrack.nl", kleinanzeigen: "kleinanzeigen.de", autouncle: "autouncle.nl", classictrader: "classic-trader.com", carandclassic: "carandclassic.com", classicdriver: "classicdriver.com", pistonheads: "pistonheads.com", collectingcars: "collectingcars.com", seloc: "seloc.org" };
 
 /** Builds one selector button; `html` must already be escaped. */
 function qfBtn(html, on, onclick, title = "") {
-  const b = chip(html, on);
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip" + (on ? " on" : "");
+  b.innerHTML = html;
   b.title = title;
   b.setAttribute("aria-pressed", String(on));
   b.onclick = onclick;
@@ -756,15 +898,17 @@ function renderTab() {
   const c = car();
   if (!body || !c) return;
   $("#exclude").replaceChildren();
+  $("#listing-filters").hidden = S.tab !== "listings";
   if (S.tab === "history") { $("#tabs-end").innerHTML = ""; return renderHistory(body); }
 
   const P = presetFor(c.make, c.model);
   const excl = P?.exclude_match?.length ? P.exclude_match : null;
   const isOther = (l) => excl && matchesAny(listingText(l), excl);
-  const otherCount = excl ? S.listings.filter(isOther).length : 0;
-  const base = excl && S.qf.hide ? S.listings.filter((l) => !isOther(l)) : [...S.listings];
+  const listings = S.showSold ? S.listings : S.listings.filter((l) => l.active);
+  const otherCount = excl ? listings.filter(isOther).length : 0;
+  const q = quickFilters();
+  const base = excl && q.hide ? listings.filter((l) => !isOther(l)) : listings;
   const SL = c.series_list || [];
-  const q = S.qf;
   if (q.series && q.series !== "_none" && !SL.some((x) => x.key === q.series)) q.series = q.group = "";
   const cnt = (rs, f) => rs.filter(f).length;
   const cur = SL.find((x) => x.key === q.series);
@@ -772,16 +916,23 @@ function renderTab() {
   const groups = (cur?.groups || []).map((g) => ({ ...g, count: cnt(inSeries, (l) => l.group === g.key) })).filter((g) => g.count);
   if (q.group && !groups.some((g) => g.key === q.group)) q.group = "";
   const terms = findListings.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const filterCount = Object.keys(q.choices).length + Object.keys(q.ranges).length;
   const rows = inSeries.filter((l) => {
     if (q.group && l.group !== q.group) return false;
+    if (filterCount && !matchesViewFilters(l, q.choices, q.ranges, S.state.rates)) return false;
     if (!terms.length) return true;
     const text = [l.title, l.version, l.year, l.source_name, l.city, S.state.countries?.[l.country],
-      l.country, l.series, l.group_label, l.seller].join(" ").toLowerCase();
+      l.country, l.series, l.group_label, l.seller, l.color, l.drive, l.fuel, l.gear].join(" ").toLowerCase();
     return terms.every((term) => text.includes(term));
   });
   rows.sort(SORTERS[S.sort] || SORTERS.newest);
-  const anyQf = !!q.series || terms.length;
-  const clearFilters = () => { findListings.value = q.series = q.group = ""; renderTab(); };
+  const anyQf = !!(q.series || terms.length || filterCount);
+  const filterMarker = $("#filter-count");
+  filterMarker.textContent = filterCount;
+  filterMarker.hidden = !filterCount;
+  $("#filter-toggle").classList.toggle("filtered", !!filterCount);
+  $("#filter-reset").hidden = !anyQf;
+  if (q.open) renderFilterOptions($("#filter-panel"), q);
 
   const prevScroll = [...body.querySelectorAll(".qf")].map((e) => e.scrollLeft);
   const seriesScroll = body.querySelector(".seg")?.scrollLeft || 0;
@@ -859,7 +1010,7 @@ function renderTab() {
   qf.parentElement.parentElement.hidden = !qf.children.length && !qf2.children.length;
   $("#sort").value = S.sort;
   $("#sort").onchange = (e) => { S.sort = e.target.value; localStorage.setItem("sort", S.sort); renderTab(); };
-  $("#show-sold").onchange = (e) => { S.showSold = e.target.checked; S.listings = []; loadCarData(); };
+  $("#show-sold").onchange = (e) => { S.showSold = e.target.checked; renderTab(); $("#show-sold").focus(); };
 
   const out = $("#results");
   if (!S.listings.length && S.loading) {
@@ -868,13 +1019,13 @@ function renderTab() {
   }
   if (!rows.length) {
     const busy = S.state.refreshing || c.waiting || (c.source_status || []).some((s) => !s.pending && s.covered && srcState(s) == null);
-    out.innerHTML = S.listings.length
-      ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>No matches</h2><p>None of the ${nf.format(base.length)} listings match this selection.</p><button class="btn btn-secondary" id="qf-clear">Clear filters</button></div>`
+    out.innerHTML = listings.length
+      ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>No matches</h2><p>None of the ${nf.format(listings.length)} listings match this selection.</p>${anyQf ? '<button class="btn btn-secondary" id="qf-clear">Clear filters</button>' : ""}</div>`
       : busy
-        ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>Searching…</h2><p>Looking through the selected sites. Results appear in a few minutes.</p></div>`
-        : `<div class="empty"><div class="ico">${ICON.car}</div><h2>Nothing for sale right now</h2><p>Try more countries or sites, or loosen the filters.</p></div>`;
+        ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>Searching…</h2><p>Results appear after the scan.</p></div>`
+        : `<div class="empty"><div class="ico">${ICON.car}</div><h2>Nothing for sale right now</h2></div>`;
     const clr = $("#qf-clear");
-    if (clr) clr.onclick = clearFilters;
+    if (clr) clr.onclick = clearViewFilters;
     return;
   }
   const grouped = groupListings(rows).sort(SORTERS[S.sort] || SORTERS.newest);
@@ -883,9 +1034,7 @@ function renderTab() {
     out.insertAdjacentHTML("beforeend", `<div class="result-note">
       <span>${nf.format(rows.length)}${anyQf ? " of " + nf.format(base.length) : ""} ads${visible.length < rows.length ? " · " + nf.format(visible.length) + " cards" : ""}</span>
       ${grouped.length < rows.length ? `<button id="group-matches" title="Match ads by country, year, exact mileage, price and currency">${S.groupMatches ? "Show all ads" : "Group likely duplicates"}</button>` : ""}
-      ${anyQf ? '<button id="qf-clear">Clear filters</button>' : ""}
     </div>`);
-    if (anyQf) $("#qf-clear").onclick = clearFilters;
     const toggle = $("#group-matches");
     if (toggle) toggle.onclick = () => {
       S.groupMatches = !S.groupMatches;
@@ -916,6 +1065,7 @@ function whenText(l) {
 
 // Source feeds mix mechanical horsepower, metric horsepower and kilowatts.
 function powerBhp(l) {
+  if (Object.hasOwn(l, "bhp")) return listingNumber(l.bhp, 1);
   for (const raw of [l.power, l.version, l.title]) {
     const text = String(raw || "");
     const bhp = text.match(/\b(\d{1,4})\s*bhp\b/i);
@@ -943,6 +1093,9 @@ function listingCard(l, P, now, firstScan = 0) {
   const seen = l.matches ? Math.min(l.first_seen, ...l.matches.map(m => m.first_seen)) : l.first_seen;
   const isNew = now - seen < 86400 && seen > firstScan;
   const bhp = powerBhp(l);
+  const color = listingChoice(l, "color");
+  const estimatedPower = bhp != null && l.bhp_estimated;
+  const specs = [estimatedPower ? "Estimated engine power" : l.power, l.fuel, l.gear, FILTER_OPTIONS.drive[l.drive]].filter(Boolean).join(" · ");
   const title = [l.title, l.version].filter(Boolean).join(" ").replace(/\s+/g, " ") || "Listing";
   const band = typicalBand(P, l);
   const country = S.state.countries?.[l.country] || l.country || "";
@@ -965,16 +1118,16 @@ function listingCard(l, P, now, firstScan = 0) {
         `<span class="badge" title="Typical ${esc(band.label)} asking price ${eur(band.lo)}–${eur(band.hi)}">${l.price_eur < band.lo ? "Below" : "Above"} typical</span>` : ""}
     </div>
     <button class="icon-btn hist" data-hist title="Price history" aria-label="Price history for ${esc(title)}">${ICON.chart}</button>
-    <div class="title clamp1" title="${esc(title)}">${esc(title)}</div>
+    <div class="title" title="${esc(title)}"><span class="clamp1">${esc(title)}</span>${color ? `<span class="paint" title="${l.color_estimated ? "Estimated exterior color" : "Exterior color"}">${paintSwatch(color)}${l.color_estimated ? "≈ " : ""}${esc(color)}</span>` : ""}</div>
     <div class="byline">
       <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="clamp1">${esc(src)}</span>
         ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
       <span class="when" title="${l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}${esc(whenText(l))}</span>
     </div>
     <div class="facts">
-      <span title="Build year" aria-label="Build year ${esc(l.year || "unknown")}">${ICON.year}${esc(l.year || "—")}</span>
-      <span title="Mileage">${ICON.mileage}${l.mileage == null ? "—" : nf.format(l.mileage)} km</span>
-      <span title="${esc([l.power, l.fuel, l.gear].filter(Boolean).join(" · ") || "Engine power")}">${ICON.power}${bhp ?? "—"} bhp</span>
+      <span title="Build year" aria-label="Build year ${esc(l.year || "unknown")}">${ICON.year}${esc(l.year || "–")}</span>
+      <span title="Mileage">${ICON.mileage}${l.mileage == null ? "–" : nf.format(l.mileage)} km</span>
+      <span title="${esc(specs || "Engine power")}">${ICON.power}${estimatedPower ? "≈" : ""}${bhp ?? "–"} bhp</span>
     </div>
     <div class="price-row">
       <span class="price">${esc(l.price_eur != null ? eur(l.price_eur) : money(l.price, l.currency))}${priceArrow(l)}</span>
@@ -1156,123 +1309,23 @@ async function openListingHistory(l) {
 }
 
 /* ------------------------------------------------------------------ car dialog */
-/** A toggle chip; `html` must already be escaped. */
-function chip(html, on) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "chip" + (on ? " on" : "");
-  b.innerHTML = html;
-  return b;
-}
-function chipGroup(el, entries, selected) {
-  el.innerHTML = "";
-  for (const [value, html, title, cls] of entries) {
-    const b = chip(html, selected.includes(value));
-    b.dataset.value = value;
-    if (title) b.title = title;
-    if (cls) b.classList.add(cls);
-    b.onclick = () => b.classList.toggle("on");
-    el.appendChild(b);
-  }
-}
-const picked = (el) => [...el.querySelectorAll(".chip.on")].map((b) => b.dataset.value);
-const setPicked = (el, values) => el.querySelectorAll(".chip").forEach((b) => b.classList.toggle("on", values.includes(b.dataset.value)));
-
-function describeFilters(f = {}) {
-  const st = S.state, out = [];
-  if (f.year_from || f.year_to) out.push(f.year_from && f.year_to ? `${f.year_from}–${f.year_to}` : f.year_from ? `from ${f.year_from}` : `up to ${f.year_to}`);
-  if (f.price_from || f.price_to) out.push(f.price_from && f.price_to ? `${eur(f.price_from)}–${eur(f.price_to)}` : f.price_from ? `from ${eur(f.price_from)}` : `up to ${eur(f.price_to)}`);
-  if (f.km_to) out.push(`max ${nf.format(f.km_to)} km`);
-  if (f.fuel?.length) out.push(f.fuel.map((x) => st.fuels[x] || x).join(", "));
-  if (f.gear?.length) out.push(f.gear.map((x) => st.gears[x] || x).join(", "));
-  if (f.keyword) out.push(`"${f.keyword}"`);
-  return out.join(" · ");
-}
-
-function carBody(c) {
-  return { make: c.make, model: c.model, label: c.label, countries: c.countries, sources: c.sources, filters: c.filters };
-}
-
-const FILTER_KEYS = ["year_from", "year_to", "price_from", "price_to", "km_to", "keyword"];
-
-/** New cars: when make + model match a preset, prefill countries and filters from its defaults. */
-function applyPreset(force) {
-  if (S.editing) return;
-  const form = $("#car-form"), el = form.elements;
-  const P = presetFor(el.make.value, el.model.value);
-  const key = P ? P.key : "_generic";
-  if (!force && key === S.presetKey) return;
-  S.presetKey = key;
-  const d = (P || PRESETS._generic || {}).defaults || {};
-  setPicked($("#form-countries"), d.countries?.length ? d.countries : ["NL", "BE", "DE"]);
-  const f = d.filters || {};
-  for (const k of FILTER_KEYS) el[k].value = f[k] ?? "";
-  const note = $("#preset-note");
-  if (P) {
-    note.innerHTML = `Using ${esc(presetName(P))} defaults <span class="muted">· change anything you like</span>`;
-    note.title = d.note || "";
-    note.hidden = false;
-  } else note.hidden = true;
-  if (FILTER_KEYS.some((k) => f[k] != null && f[k] !== "")) $("#filter-details").open = true;
-}
-
 function openCarDialog(c) {
   if (needToken()) return;
   S.editing = c;
-  S.presetKey = null;
-  const st = S.state, form = $("#car-form");
+  const form = $("#car-form");
   form.reset();
   $("#form-error").textContent = "";
-  $("#preset-note").hidden = true;
   $("#dialog-title").textContent = c ? "Edit search" : "Add a car";
   $("#delete-car").hidden = !c;
-  const f = c?.filters || {};
   for (const k of ["make", "model", "label"]) form.elements[k].value = c?.[k] || "";
-  for (const k of FILTER_KEYS) form.elements[k].value = f[k] ?? "";
-  chipGroup($("#form-countries"), Object.entries(st.countries).map(([k, v]) => [k, `${flag(k)}<span class="cname">${esc(v)}</span><span class="ccode">${esc(k)}</span>`, v]), c?.countries || ["NL", "BE", "DE"]);
-  chipGroup($("#form-fuel"), Object.entries(st.fuels).map(([k, v]) => [k, esc(v)]), f.fuel || []);
-  chipGroup($("#form-gear"), Object.entries(st.gears).map(([k, v]) => [k, esc(v)]), f.gear || []);
-
-  const groups = $("#form-sources");
-  groups.innerHTML = "";
-  const byKind = {};
-  for (const s of st.sources) (byKind[s.kind || ""] ||= []).push(s);
-  const order = ["marketplace", "aggregator", "classic", "dealer", ""];
-  const selected = c?.sources || st.sources.filter((s) => s.default_on !== false).map((s) => s.key);
-  for (const kind of order.filter((k) => byKind[k]).concat(Object.keys(byKind).filter((k) => !order.includes(k)))) {
-    const g = document.createElement("div");
-    g.className = "source-group";
-    g.innerHTML = `<div class="kind">${esc(KIND_LABEL[kind] || kind)}</div><div class="chips"></div>`;
-    chipGroup(g.querySelector(".chips"), byKind[kind].map((s) => [
-      s.key,
-      `${esc(s.name)}${s.default_on === false ? '<span class="hint">Optional</span>' : ""}`,
-      `${s.notes || ""}\nCountries: ${(s.countries || []).join(", ")}`.trim(),
-      s.default_on === false ? "dimmed" : "",
-    ]), selected);
-    groups.appendChild(g);
-  }
-  $("#filter-details").open = FILTER_KEYS.some((k) => f[k] != null && f[k] !== "") || !!(f.fuel?.length || f.gear?.length);
-  if (!c) applyPreset(true);
   $("#car-dialog").showModal();
   form.elements.make.focus();
 }
-["make", "model"].forEach((k) => $("#car-form").elements[k].addEventListener("input", () => applyPreset(false)));
 
 $("#car-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const form = e.target, el = form.elements;
-  const num = (k) => (el[k].value === "" ? null : Number(el[k].value));
-  const body = {
-    make: el.make.value, model: el.model.value, label: el.label.value,
-    countries: picked($("#form-countries")),
-    sources: [...$("#form-sources").querySelectorAll(".chip.on")].map((b) => b.dataset.value),
-    filters: {
-      year_from: num("year_from"), year_to: num("year_to"), price_from: num("price_from"), price_to: num("price_to"),
-      km_to: num("km_to"), keyword: el.keyword.value, fuel: picked($("#form-fuel")), gear: picked($("#form-gear")),
-    },
-  };
-  if (!body.countries.length) return ($("#form-error").textContent = "Pick at least one country.");
-  if (!body.sources.length) return ($("#form-error").textContent = "Pick at least one site.");
+  const el = e.target.elements;
+  const body = { make: el.make.value, model: el.model.value, label: el.label.value };
   try {
     $("#save-car").disabled = true;
     if (S.editing) {
@@ -1280,7 +1333,7 @@ $("#car-form").addEventListener("submit", async (e) => {
     } else {
       const r = await api("cars", { method: "POST", body });
       S.carId = r.id;
-      S.qf = QF[r.id] ||= { series: "", group: "", hide: true };
+      findListings.value = "";
       localStorage.setItem("car", r.id);
     }
     $("#car-dialog").close();
@@ -1308,6 +1361,7 @@ $("#delete-car").onclick = async () => {
   btn.textContent = "Remove car";
   try { await api(`cars/${c.id}`, { method: "DELETE" }); } catch (err) { $("#form-error").textContent = err.message; return; }
   $("#car-dialog").close();
+  QF.delete(c.id);
   S.carId = null;
   localStorage.removeItem("car");
   await refreshState();
@@ -1350,6 +1404,7 @@ async function refreshState() {
   } catch (e) {
     console.error(e);
     const u = $("#updated");
+    u.hidden = false;
     u.classList.remove("busy");
     u.textContent = GH.on ? "Could not update" : "Server not reachable";
     u.title = e.message;
