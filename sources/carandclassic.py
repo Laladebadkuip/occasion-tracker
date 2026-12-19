@@ -223,7 +223,8 @@ def parse_card(m, chunk):
     version = "Auction (current bid)" if auction else ""
     return make_listing(KEY, lid, url, title, price, version=version, mileage=mileage_km(text),
                         year=year, fuel=fuel, gear=gear, color=_paint_row(text), description=text, image=img,
-                        country=flag.group(1) if flag else "", currency=currency)
+                        country=flag.group(1) if flag else "", currency=currency,
+                        auction=auction, sale_state="live", price_type="bid")
 
 
 def parse_page(page):

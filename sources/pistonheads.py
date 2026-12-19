@@ -160,7 +160,8 @@ def parse_advert(raw, car=None):
     price = digits(_g(raw, "price"))
     version = headline
     auction = _g(raw, "auctionDetails")
-    if _g(raw, "isPriceOnAuction") or auction:
+    on_auction = bool(_g(raw, "isPriceOnAuction") or auction)
+    if on_auction:
         version = ("Auction, " + version).strip(", ")
         if isinstance(auction, dict):
             price = digits(_g(auction, "currentBid", "currentBidAmount")) or price
@@ -173,7 +174,8 @@ def parse_advert(raw, car=None):
                         gear=_g(spec, "transmissionType", "transmission") or "", power=power, image=image,
                         color=paint_field(spec, raw), description=_g(raw, "description"),
                         country="GB", city=_city(_g(sell, "location")), seller=_seller(sell),
-                        currency=(_g(raw, "currencyCode") or "GBP").upper())
+                        currency=(_g(raw, "currencyCode") or "GBP").upper(),
+                        auction=on_auction, sale_state="live", price_type="bid")
 
 
 _TAG = re.compile(r"<[^>]+>")

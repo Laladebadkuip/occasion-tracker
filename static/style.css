@@ -578,6 +578,8 @@ option { background: var(--surface); color: var(--text); }
 .loc:has(.clamp1:empty) { display: none; }
 .badges { place-self: start; display: flex; gap: 4px; pointer-events: none; }
 .badge.new { background: #255be9; }
+.badge.auction { background: #8a4b00; border-color: #ffd9a14d; }
+.badge svg { width: 12px; height: 12px; }
 .hist { place-self: start end; border-radius: 50%; width: 33px; height: 33px; }
 .hist:hover { background: #295de8; color: white; }
 .card .title, .byline, .facts, .price-row, .visit { min-width: 0; margin-inline: 9px; }
@@ -612,7 +614,8 @@ option { background: var(--surface); color: var(--text); }
   display: inline-flex; align-items: center; gap: 5px; font-size: 21px; line-height: 1.25;
   font-weight: 700; letter-spacing: -.04em; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.price-alt { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.price-alt, .price-kind { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.price-kind { max-width: 100%; flex: 0 1 auto; min-width: 0; }
 .change { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; }
 .change svg { width: 16px; height: 16px; stroke-width: 2.5; }
 .change.down { color: var(--good); background: var(--good-soft); }
@@ -657,6 +660,7 @@ option { background: var(--surface); color: var(--text); }
 [data-layout=compact] .visit { width: 36px; padding: 0; }
 [data-layout=compact] .visit span, [data-layout=compact] .badge[title] { display: none; }
 [data-layout=compact] .badge { font-size: 10px; padding: 2px 6px; border-radius: 6px; }
+[data-layout=compact] .badges { flex-wrap: wrap; gap: 3px; }
 
 /* Use the available results width, including when the sidebar is collapsed. */
 @container results (max-width: 1080px) {
@@ -699,6 +703,9 @@ option { background: var(--surface); color: var(--text); }
   [data-layout=compact] .price { font-size: 15px; gap: 3px; }
   [data-layout=compact] .title { align-self: center; font-size: 13px; }
   [data-layout=compact] .price-alt { display: none; }
+  [data-layout=compact] .price-kind { max-width: 88px; }
+  [data-layout=compact] .badge { padding-inline: 5px; }
+  [data-layout=compact] .badge.auction span { display: none; }
   [data-layout=compact] .facts { max-width: none; gap: 3px; }
   [data-layout=compact] .facts span { height: 24px; gap: 3px; }
   [data-layout=compact] .facts svg { width: 13px; height: 13px; }

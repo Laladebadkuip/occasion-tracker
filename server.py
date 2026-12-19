@@ -35,7 +35,10 @@ FULL_PAGES = 20
 STALE_AFTER = 2 * 86400      # if a scan was capped, mark a listing sold once unseen this long
 
 # Approximate fixed exchange rates to EUR, only used for stats and the "≈ €" hint on cards.
-TO_EUR = {"EUR": 1.0, "GBP": 1.17, "CHF": 1.06, "USD": 0.92, "SEK": 0.087, "DKK": 0.134}
+TO_EUR = {"EUR": 1.0, "GBP": 1.17, "CHF": 1.06, "USD": 0.92, "SEK": 0.087, "DKK": 0.134,
+          "PLN": 0.224, "HUF": 0.00273, "RON": 0.187}
+RESULTS_EVERY = 20 * 3600    # past auction results rarely change, so read the whole last year about once a day
+RESULT_DAYS = 365
 
 FUELS = {"B": "Petrol", "D": "Diesel", "E": "Electric", "2": "Hybrid (petrol)", "3": "Hybrid (diesel)", "L": "LPG"}
 GEARS = {"A": "Automatic", "M": "Manual", "S": "Semi-automatic"}
@@ -104,6 +107,16 @@ def init_db():
                       ("color_estimated", "INTEGER DEFAULT 0"), ("color_checked", "REAL"),
                       ("skip_estimate", "INTEGER DEFAULT 0")):
         _add_column(con, "listings", key, decl)
+    _add_column(con, "car_sources", "results_at", "REAL")
+    for key, decl in (("auction", "INTEGER DEFAULT 0"), ("sale_state", "TEXT"), ("sale_at", "REAL"),
+                      ("price_type", "TEXT"), ("estimate", "TEXT")):
+        _add_column(con, "listings", key, decl)
+    if not get_setting(con, "auctions_tagged"):
+        # Ads saved before the auction tag named the sale type in their version.
+        con.execute("""UPDATE listings SET auction=1, sale_state='live',
+                       price_type=CASE WHEN version LIKE 'Auction (estimate)%' THEN 'estimate' ELSE 'bid' END
+                       WHERE version LIKE 'Auction%' OR url LIKE '%/auctions/%'""")
+        set_setting(con, "auctions_tagged", 1)
     if not get_setting(con, "named_paint_checked"):
         # Recheck old silver/gray classifications and ambiguous finishes once.
         con.execute("""UPDATE listings SET specs_checked=NULL WHERE active=1 AND
@@ -138,6 +151,13 @@ def car_dict(row):
 
 # ---------------------------------------------------------------- scraping
 
+def market(con, cid):
+    """(sorted asking prices in EUR, number of cars on offer). Bids and estimates are not asking prices."""
+    rows = con.execute("SELECT price_eur, auction FROM listings WHERE car_id=? AND active=1", (cid,)).fetchall()
+    prices = sorted(r["price_eur"] for r in rows if r["price_eur"] and not r["auction"])
+    return prices, len(prices) + sum(bool(r["auction"]) for r in rows)
+
+
 def active_sources(car):
     """[(module, countries)] for each enabled source covering at least one enabled country."""
     out = []
@@ -151,10 +171,11 @@ def active_sources(car):
     return out
 
 
-def _run_source(mod, car, countries, full):
+def _run_source(mod, car, countries, full, results=False):
     try:
-        res = mod.search(car, countries, FULL_PAGES if full else QUICK_PAGES)
-        items = sources.apply_filters(car, [l for l in res.listings if l.get("price")])
+        res = mod.search(dict(car, results=results), countries, FULL_PAGES if full else QUICK_PAGES)
+        # An auction lot may have no bid, or an undisclosed result. Other ads need a price.
+        items = sources.apply_filters(car, [l for l in res.listings if l.get("price") or l.get("auction")])
         return mod.KEY, items, res.total, bool(res.complete), None, None, res.unavailable_countries
     except FetchError as e:
         return mod.KEY, None, None, False, str(e), classify_error(e), ()
@@ -179,6 +200,9 @@ def annotate_listing(car, row):
     row.pop("color_checked", None)
     row["color"] = row.get("color") or ""
     row["color_estimated"] = bool(row.get("color_estimated"))
+    if not row.get("auction"):
+        for key in ("auction", "sale_state", "sale_at", "price_type", "estimate"):
+            row.pop(key, None)
 
 
 def _listing_paint(it, row, image_changed):
@@ -220,20 +244,28 @@ def _store(con, cid, src, items, now, watch=None):
                         (cid, it["id"], it["url"], it["title"], it["version"], it["price"], it["price"], it["mileage"],
                          it["year"], it["fuel"], it["gear"], it["power"], it["image"], it["country"], it["city"],
                          it["seller"], now, now, src, cur, eur, it.get("listed_at")))
-            con.execute("INSERT INTO prices VALUES(?,?,?,?)", (cid, it["id"], now, it["price"]))
+            if it["price"]:
+                con.execute("INSERT INTO prices VALUES(?,?,?,?)", (cid, it["id"], now, it["price"]))
         else:
-            if row["price"] != it["price"]:
+            if it["price"] and row["price"] != it["price"]:
                 con.execute("INSERT INTO prices VALUES(?,?,?,?)", (cid, it["id"], now, it["price"]))
             if changed:
                 con.execute("UPDATE listings SET series_hint=NULL, series_checked=NULL, specs_checked=NULL WHERE car_id=? AND id=?",
                             (cid, it["id"]))
-            con.execute("""UPDATE listings SET url=?,title=?,version=?,price=?,mileage=?,year=?,fuel=?,gear=?,power=?,
+            con.execute("""UPDATE listings SET url=?,title=?,version=?,price=?,first_price=COALESCE(first_price,?),
+                           mileage=?,year=?,fuel=?,gear=?,power=?,
                            image=COALESCE(?,image),country=?,city=?,seller=?,last_seen=?,active=1,source=?,currency=?,
                            price_eur=?, listed_at=COALESCE(listed_at, ?) WHERE car_id=? AND id=?""",
-                        (it["url"], it["title"], it["version"], it["price"], it["mileage"], it["year"], it["fuel"],
+                        (it["url"], it["title"], it["version"], it["price"], it["price"], it["mileage"], it["year"], it["fuel"],
                          it["gear"], it["power"], it["image"], it["country"], it["city"], it["seller"], now, src, cur,
                          eur, it.get("listed_at"), cid, it["id"]))
 
+        if it.get("auction") or (row is not None and row["auction"]):
+            # A past result is stored like any other ad, but it is not for sale.
+            con.execute("""UPDATE listings SET auction=?,sale_state=?,sale_at=?,price_type=?,estimate=?,active=?
+                           WHERE car_id=? AND id=?""",
+                        (it.get("auction", 0), it.get("sale_state"), it.get("sale_at"), it.get("price_type"),
+                         it.get("estimate"), int(it.get("sale_state") != "sold"), cid, it["id"]))
         image_changed = row is not None and it.get("image") and row["image"] != it["image"]
         paint = _listing_paint(it, row, image_changed)
         if changed or image_changed or paint[1] or it.get("detail_bhp") or it.get("drive") or it.get("skip_estimate"):
@@ -253,10 +285,12 @@ def refresh_car(con, car, full):
     enabled = {m.KEY for m, _ in jobs}
     # A cached fallback must never suppress a scheduled full search.
     remote = [(m, cs) for m, cs in jobs if full or m.KEY not in feed]
+    checked = dict(con.execute("SELECT source, results_at FROM car_sources WHERE car_id=?", (cid,)).fetchall())
+    due = {m.KEY for m, _ in remote if full and now - (checked.get(m.KEY) or 0) >= RESULTS_EVERY}
     results = []
     if remote:
-        with ThreadPoolExecutor(max_workers=min(4, len(remote))) as ex:
-            results = list(ex.map(lambda j: _run_source(j[0], car, j[1], full), remote))
+        with ThreadPoolExecutor(max_workers=min(8, len(remote))) as ex:
+            results = list(ex.map(lambda j: _run_source(j[0], car, j[1], full, j[0].KEY in due), remote))
     live_success = any(not result[4] for result in results)
     # A successful direct scan supersedes the snapshot, including on later
     # quick scans. Never resurrect an advert absent from a newer full scan.
@@ -308,12 +342,13 @@ def refresh_car(con, car, full):
                        ON CONFLICT(car_id,source) DO UPDATE SET last_run=excluded.last_run, last_error=NULL,
                        count=excluded.count, total=excluded.total,
                        state=excluded.state,via=excluded.via""", (cid, key, observed, cnt, total, "ok" if cnt else "empty", via))
+        if key in due and key not in feed:
+            con.execute("UPDATE car_sources SET results_at=? WHERE car_id=? AND source=?", (now, cid, key))
     if full and live_success:
-        prices = [r[0] for r in con.execute(
-            "SELECT price_eur FROM listings WHERE car_id=? AND active=1 AND price_eur>0", (cid,))]
+        prices, offered = market(con, cid)
         if prices:
             con.execute("INSERT INTO snapshots VALUES(?,?,?,?,?,?,?)",
-                        (cid, now, len(prices), round(statistics.mean(prices)), round(statistics.median(prices)),
+                        (cid, now, offered, round(statistics.mean(prices)), round(statistics.median(prices)),
                          min(prices), max(prices)))
         con.execute("UPDATE cars SET last_full=? WHERE id=?", (now, cid))
     con.execute("UPDATE cars SET last_run=? WHERE id=?", (now, cid))
@@ -375,7 +410,7 @@ def short_message(text, limit=60):
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
-def source_state(covered, r):
+def source_state(covered, r, past=0):
     """(state, message) for one source of a car, from its car_sources row."""
     if not covered:
         return "off", "Not available in the selected countries"
@@ -386,25 +421,28 @@ def source_state(covered, r):
         st = r.get("state") or classify_error(err)
         return st, short_message(err)
     st = r.get("state") or ("ok" if r.get("count") else "empty")
+    if st == "empty" and past:
+        return st, f"No lots now, {past} past result{'s' if past > 1 else ''}"
     return st, (f"{r['count']} found" if st == "ok" else "No matching cars")
 
 
 def car_payload(con, row):
     c = car_dict(row)
-    prices = sorted(r[0] for r in con.execute(
-        "SELECT price_eur FROM listings WHERE car_id=? AND active=1 AND price_eur>0", (c["id"],)))
-    c["active"] = len(prices)
+    prices, c["active"] = market(con, c["id"])
     c["median_price"] = round(statistics.median(prices)) if prices else None
     c["min_price"] = prices[0] if prices else None
     status = []
     rows = {r["source"]: dict(r) for r in con.execute("SELECT * FROM car_sources WHERE car_id=?", (c["id"],))}
     covered = {m.KEY for m, _ in active_sources(c)}
+    past = dict(con.execute("""SELECT source, COUNT(*) FROM listings WHERE car_id=? AND auction=1 AND sale_state='sold'
+                               AND sale_at>=? GROUP BY source""", (c["id"], time.time() - RESULT_DAYS * 86400)).fetchall())
     for key in c["sources"]:
         mod = sources.SOURCES[key]
         r = rows.get(key, {})
-        state, message = source_state(key in covered, r)
+        state, message = source_state(key in covered, r, past.get(key, 0))
         status.append({"key": key, "name": mod.NAME, "via": r.get("via"), "covered": key in covered, "last_run": r.get("last_run"),
-                       "error": r.get("last_error"), "count": r.get("count"), "state": state, "message": message,
+                       "error": r.get("last_error"), "count": r.get("count"), "past": past.get(key, 0),
+                       "state": state, "message": message,
                        "previously_ok": r.get("count") is not None})
     c["source_status"] = status
     c["series_list"] = classify.series_list(c["make"], c["model"])

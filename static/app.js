@@ -4,7 +4,7 @@
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nf = new Intl.NumberFormat("en-GB");
-const SYMBOL = { EUR: "€", GBP: "£", CHF: "CHF ", USD: "$", SEK: "SEK ", DKK: "DKK " };
+const SYMBOL = { EUR: "€", GBP: "£", CHF: "CHF ", USD: "$", SEK: "SEK ", DKK: "DKK ", PLN: "PLN ", HUF: "HUF ", RON: "RON " };
 const money = (v, cur = "EUR") => (v == null ? "–" : `${SYMBOL[cur] ?? cur + " "}${nf.format(Math.round(v))}`);
 const eur = (v) => money(v, "EUR");
 /** Inline SVG flag (HTML string). Windows cannot render emoji flags. */
@@ -300,6 +300,7 @@ const ICON = {
   car: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l1.6-4.6A2 2 0 0 1 8.5 9h7a2 2 0 0 1 1.9 1.4L19 15M4 15h16v3H4zM7 18v1.5M17 18v1.5"/></svg>',
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
   filter: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg>',
+  gavel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 5 6 6M9 9l6 6M14.5 3.5l6 6M7.5 10.5l6 6M11.5 12.5 4 20M13 21h8"/></svg>',
   photo: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 16l-5-5-8 8"/></svg>',
 };
 
@@ -338,7 +339,7 @@ function srcState(s) {
 function srcMessage(s, state) {
   if (s.via && ["ok", "empty"].includes(state)) return `${nf.format(s.count || 0)} · ${s.via}`;
   if (state === "ok") return `${nf.format(s.count || 0)} found`;
-  if (state === "empty") return "No matching cars";
+  if (state === "empty") return s.past ? `No lots now · ${nf.format(s.past)} result${s.past === 1 ? "" : "s"}` : "No matching cars";
   if (state === "off") return "Awaiting collection";
   if (state == null) return S.state?.refreshing ? "Checking…" : "Waiting";
   let m = String(s.message || s.error || (state === "blocked" ? "Blocked" : "Not working")).replace(/(Try (again later|a slower refresh interval)\.|The tracker needs an update\.)/g, "").trim();
@@ -499,7 +500,7 @@ function renderMarket(c) {
   box.innerHTML = `
     <div class="eyebrow">Market overview</div>
     <div class="market-card">
-      <span>Median price</span><strong>${eur(c.median_price)}</strong>
+      <span title="Asking prices. Auction bids and estimates are left out.">Median price</span><strong>${eur(c.median_price)}</strong>
       ${prices.length > 1 ? `<svg viewBox="0 0 180 52" preserveAspectRatio="none" role="img" aria-label="Median asking price over the last ${prices.length} scans">
         <defs><linearGradient id="trend" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".36"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
         <polygon points="0,52 ${points} 180,52" fill="url(#trend)" stroke="none"/>
@@ -620,9 +621,10 @@ function isElise(c) {
 }
 
 function sourceName(c, r) {
-  const url = isElise(c) && ["blocked", "broken"].includes(r.st) && ELISE_SEARCH[r.key];
-  return url && typeof url === "string"
-    ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${esc(r.name)} ↗</a>`
+  const site = S.state.sources?.find((s) => s.key === r.key);
+  const url = isElise(c) && ["blocked", "broken"].includes(r.st) && (ELISE_SEARCH[r.key] || site?.link);
+  return url && typeof url === "string" && url.startsWith("https://")
+    ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(r.name)} ↗</a>`
     : esc(r.name);
 }
 
@@ -668,8 +670,11 @@ const SORTERS = {
   price_desc: (a, b) => (b.price_eur ?? -1) - (a.price_eur ?? -1),
   mileage: (a, b) => (a.mileage ?? 1e12) - (b.mileage ?? 1e12),
   year: (a, b) => (b.year ?? 0) - (a.year ?? 0),
-  newest: (a, b) => (b.listed_at || b.first_seen) - (a.listed_at || a.first_seen),
+  newest: (a, b) => adTime(b) - adTime(a),
 };
+/** A past auction result belongs at its sale date, not at the day the tracker found it. */
+const isResult = (l) => !!l.auction && l.sale_state === "sold";
+const adTime = (l) => (isResult(l) && l.sale_at) || l.listed_at || l.first_seen;
 
 const QF = new Map(); // Per-car view filters live in memory until the page reloads.
 function quickFilters() {
@@ -678,7 +683,7 @@ function quickFilters() {
 }
 
 const FILTER_CATEGORIES = {
-  country: "Countries", source: "Websites", color: "Exterior color",
+  sale: "Listing type", country: "Countries", source: "Websites", color: "Exterior color",
   fuel: "Fuel", gear: "Transmission", drive: "Steering side",
 };
 const FILTER_RANGES = { mileage: "Mileage (km)", year: "Build year", bhp: "Power (bhp)", price: "Price (€)" };
@@ -688,6 +693,7 @@ const COLOR_SWATCHES = {
   White: "#f2f0ea", Yellow: "#e5bf48",
 };
 const FILTER_OPTIONS = {
+  sale: { auction: "Auction", regular: "Regular sale" },
   color: Object.fromEntries(Object.keys(COLOR_SWATCHES).map((color) => [color, color])),
   fuel: { petrol: "Petrol", diesel: "Diesel", electric: "Electric", hybrid: "Hybrid", lpg: "LPG", cng: "CNG", hydrogen: "Hydrogen" },
   gear: { manual: "Manual", automatic: "Automatic", semi: "Semi-automatic" },
@@ -695,6 +701,7 @@ const FILTER_OPTIONS = {
 };
 
 function listingChoice(row, field) {
+  if (field === "sale") return row.auction ? "auction" : "regular";
   const raw = String(row[field] ?? "").trim();
   if (!raw || /^(?:unknown|n\/?a|unspecified|[-–—])$/i.test(raw)) return "";
   const value = raw.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -708,11 +715,11 @@ function listingChoice(row, field) {
     if (/cng|erdgas|gaz naturel/.test(value)) return "cng";
     if (/hydrogen|wasserstoff|waterstof|hydrogene/.test(value)) return "hydrogen";
     if (/^d$|diesel|gazole|gaso[ií]l/.test(value)) return "diesel";
-    if (/^e$|electr|elektr|\bbev\b/.test(value)) return "electric";
-    if (/^b$|petrol|gasoline|benzin|essence|^super\b/.test(value)) return "petrol";
+    if (/^el?$|electr|elektr|\bbev\b/.test(value)) return "electric";
+    if (/^b$|petrol|gasolin|benzin|essence|^super\b/.test(value)) return "petrol";
   }
   if (field === "gear") {
-    if (/^s$|semi|sequen/.test(value)) return "semi";
+    if (/^s$|semi|sequen|robot/.test(value)) return "semi";
     if (/^m$|manu|mecani|handmat|handgeschakel|schalt/.test(value)) return "manual";
     if (/^a$|auto|\bcvt\b|\bdsg\b|\bdct\b/.test(value)) return "automatic";
   }
@@ -838,7 +845,7 @@ function renderFilterOptions(panel, q) {
     const field = area.dataset.choices;
     const html = filterOptions(field).map(([value, label]) => `<label class="chip filter-choice">
       <input type="checkbox" name="${field}" value="${esc(value)}" autocomplete="off">
-      ${field === "country" ? flag(value) : field === "color" ? paintSwatch(value) : ""}${esc(label)}
+      ${field === "country" ? flag(value) : field === "color" ? paintSwatch(value) : value === "auction" ? ICON.gavel : ""}${esc(label)}
     </label>`).join("");
     if (area.dataset.options !== html) {
       area.innerHTML = html;
@@ -886,7 +893,7 @@ function qfBtn(html, on, onclick, title = "") {
 function groupListings(rows) {
   const groups = new Map(), cards = [];
   for (const row of rows) {
-    if (!row.active || !row.country || !row.year || !row.price || !row.currency || !(row.mileage > 0)) {
+    if (!row.active || row.auction || !row.country || !row.year || !row.price || !row.currency || !(row.mileage > 0)) {
       cards.push(row);
       continue;
     }
@@ -944,7 +951,7 @@ function renderTab() {
     if (filterCount && !matchesViewFilters(l, q.choices, q.ranges, S.state.rates)) return false;
     if (!terms.length) return true;
     const text = [l.title, l.version, l.year, l.source_name, l.city, S.state.countries?.[l.country],
-      l.country, l.series, l.group_label, l.seller, l.color, l.drive, l.fuel, l.gear].join(" ").toLowerCase();
+      l.country, l.series, l.group_label, l.seller, l.color, l.drive, l.fuel, l.gear, l.auction ? "auction" : ""].join(" ").toLowerCase();
     return terms.every((term) => text.includes(term));
   });
   rows.sort(SORTERS[S.sort] || SORTERS.newest);
@@ -1039,15 +1046,20 @@ function renderTab() {
     out.innerHTML = `<div class="grid">${'<div class="card sk-card"><div class="photo sk"></div><div class="body"><span class="sk sk-line w40"></span><span class="sk sk-line"></span><span class="sk sk-line w60"></span></div></div>'.repeat(6)}</div>`;
     return;
   }
+  // Past results are not for sale, so they sit behind "Show sold". Say so when someone filters on auctions.
+  const past = !S.showSold && q.choices.sale?.has("auction") ? S.listings.filter(isResult).length : 0;
+  const pastButton = (cls = "") => past ? `<button class="${cls}" id="past-results">Show ${nf.format(past)} past auction result${past === 1 ? "" : "s"}</button>` : "";
+  const showPast = () => { if (past) $("#past-results").onclick = () => { S.showSold = true; renderTab(); }; };
   if (!rows.length) {
     const busy = S.state.refreshing || c.waiting || (c.source_status || []).some((s) => !s.pending && s.covered && srcState(s) == null);
     out.innerHTML = listings.length
-      ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>No matches</h2><p>None of the ${nf.format(listings.length)} listings match this selection.</p>${anyQf ? '<button class="btn btn-secondary" id="qf-clear">Clear filters</button>' : ""}</div>`
+      ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>No matches</h2><p>None of the ${nf.format(listings.length)} listings match this selection.</p>${pastButton("btn btn-primary")}${anyQf ? '<button class="btn btn-secondary" id="qf-clear">Clear filters</button>' : ""}</div>`
       : busy
         ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>Searching…</h2><p>Results appear after the scan.</p></div>`
         : `<div class="empty"><div class="ico">${ICON.car}</div><h2>Nothing for sale right now</h2></div>`;
     const clr = $("#qf-clear");
     if (clr) clr.onclick = clearViewFilters;
+    showPast();
     return;
   }
   const grouped = groupListings(rows).sort(SORTERS[S.sort] || SORTERS.newest);
@@ -1055,8 +1067,10 @@ function renderTab() {
   if (anyQf || grouped.length < rows.length) {
     out.insertAdjacentHTML("beforeend", `<div class="result-note">
       <span>${nf.format(rows.length)}${anyQf ? " of " + nf.format(base.length) : ""} ads${visible.length < rows.length ? " · " + nf.format(visible.length) + " cards" : ""}</span>
+      ${pastButton()}
       ${grouped.length < rows.length ? `<button id="group-matches" title="Match ads by country, year, exact mileage, price and currency">${S.groupMatches ? "Show all ads" : "Group likely duplicates"}</button>` : ""}
     </div>`);
+    showPast();
     const toggle = $("#group-matches");
     if (toggle) toggle.onclick = () => {
       S.groupMatches = !S.groupMatches;
@@ -1076,7 +1090,26 @@ function renderTab() {
 const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 const dateYearFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+/** Short state of an auction lot: "Ends 30 Dec", "Sale 17 Feb", "Sold 5 Dec". */
+function saleText(l) {
+  const at = l.sale_at && new Date(l.sale_at * 1000);
+  const day = at && (at.getFullYear() === new Date().getFullYear() ? dateFmt : dateYearFmt).format(at);
+  if (isResult(l)) return day ? `Sold ${day}` : "Sold";
+  if (!l.active) return "Ended";
+  if (l.sale_state === "available") return "Unsold, on offer";
+  if (!day) return l.sale_state === "upcoming" ? "Upcoming sale" : "Live auction";
+  return `${l.sale_state === "upcoming" ? "Sale" : "Ends"} ${day}`;
+}
+/** What the price of an auction lot stands for. */
+function priceKind(l) {
+  if (!l.auction) return "";
+  if (l.price == null) return isResult(l) ? "Price not published" : l.estimate ? `Estimate ${l.estimate}` : "No bids yet";
+  if (l.price_type === "sold" || isResult(l)) return "Sale price";
+  if (l.price_type === "estimate") return l.estimate && /\d.*[-–].*\d/.test(l.estimate) ? `Estimate ${l.estimate}` : "Low estimate";
+  return "Current bid";
+}
 function whenText(l) {
+  if (l.auction) return saleText(l);
   const ts = l.listed_at || l.first_seen;
   if (!ts) return "";
   const d = new Date(ts * 1000);
@@ -1103,6 +1136,7 @@ function powerBhp(l) {
 }
 
 function priceArrow(l) {
+  if (l.auction) return ""; // bids only go up
   const previous = l.previous_price ?? l.first_price;
   if (previous == null || l.price == null || previous === l.price) return "";
   const down = previous > l.price;
@@ -1118,13 +1152,16 @@ function listingCard(l, P, now, firstScan = 0) {
   const color = listingChoice(l, "color");
   const estimatedPower = bhp != null && l.bhp_estimated;
   const specs = [estimatedPower ? "Estimated engine power" : l.power, l.fuel, l.gear, FILTER_OPTIONS.drive[l.drive]].filter(Boolean).join(" · ");
-  const title = [l.title, l.version].filter(Boolean).join(" ").replace(/\s+/g, " ") || "Listing";
+  // Older sources repeat the sale type in the version. The tag already says it.
+  const version = l.auction ? String(l.version || "").replace(/^Auction\b(?: \([^)]*\)|, ends \d+ \w+)?[\s·,]*/, "") : l.version;
+  const title = [l.title, version].filter(Boolean).join(" ").replace(/\s+/g, " ") || "Listing";
   const band = typicalBand(P, l);
   const country = S.state.countries?.[l.country] || l.country || "";
   const place = [country, l.city].filter(Boolean).join(" · ");
   const src = l.source === "mobilede" && l.id.startsWith("autouncle:")
     ? "mobile.de via AutoUncle" : l.source_name || l.source || "";
-  const dom = SRC_DOMAIN[l.source];
+  const dom = SRC_DOMAIN[l.source] || S.state.sources?.find((s) => s.key === l.source)?.domain;
+  const kind = priceKind(l);
   const alt = l.price_eur != null && l.currency !== "EUR" && l.price != null;
   const card = document.createElement("article");
   card.className = "card" + (l.active ? "" : " sold");
@@ -1135,8 +1172,9 @@ function listingCard(l, P, now, firstScan = 0) {
     </a>
     <div class="loc" title="${esc(place)}">${flag(l.country)}<span class="clamp1">${esc(place)}</span></div>
     <div class="badges">
-      ${!l.active ? '<span class="badge">Sold</span>' : isNew ? '<span class="badge new">New</span>' : ""}
-      ${band && l.price_eur && (l.price_eur < band.lo || l.price_eur > band.hi) ?
+      ${l.auction ? `<span class="badge auction">${ICON.gavel}<span>Auction</span></span>` : ""}
+      ${!l.active ? `<span class="badge">${l.auction && !isResult(l) ? "Ended" : "Sold"}</span>` : isNew ? '<span class="badge new">New</span>' : ""}
+      ${band && l.price_eur && (!l.auction || isResult(l)) && (l.price_eur < band.lo || l.price_eur > band.hi) ?
         `<span class="badge" title="Typical ${esc(band.label)} asking price ${eur(band.lo)}–${eur(band.hi)}">${l.price_eur < band.lo ? "Below" : "Above"} typical</span>` : ""}
     </div>
     <button class="icon-btn hist" data-hist title="Price history" aria-label="Price history for ${esc(title)}">${ICON.chart}</button>
@@ -1144,7 +1182,7 @@ function listingCard(l, P, now, firstScan = 0) {
     <div class="byline">
       <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="clamp1">${esc(src)}</span>
         ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
-      ${l.listed_at || l.first_seen ? `<span class="when" title="${l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}<span class="clamp1">${esc(whenText(l))}</span></span>` : ""}
+      ${l.listed_at || l.first_seen ? `<span class="when" title="${l.auction ? "Auction date" : l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}<span class="clamp1">${esc(whenText(l))}</span></span>` : ""}
       ${color ? `<span class="paint" title="${l.color_estimated ? "Estimated exterior color" : "Exterior color"}">${paintSwatch(color)}<span class="clamp1" title="${esc(color)}">${l.color_estimated ? "≈ " : ""}${esc(color)}</span></span>` : ""}
     </div>
     <div class="facts">
@@ -1155,6 +1193,7 @@ function listingCard(l, P, now, firstScan = 0) {
     <div class="price-row">
       <span class="price">${esc(l.price_eur != null ? eur(l.price_eur) : money(l.price, l.currency))}${priceArrow(l)}</span>
       ${alt ? `<span class="price-alt">${esc(money(l.price, l.currency))}</span>` : ""}
+      ${kind ? `<span class="price-kind clamp1" title="${esc(kind)}">${esc(kind)}</span>` : ""}
     </div>
     <a class="btn visit" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing for ${esc(title)}"><span>View listing</span>${ICON.arrow}</a>`;
   const img = card.querySelector(".photo img");
@@ -1317,7 +1356,8 @@ async function openListingHistory(l) {
       <p class="muted small">Same country, year, kilometres and asking price. Each ad keeps its own history.</p>
       ${l.matches.map(m => `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.source_name)} ${ICON.arrow}</a>`).join("")}</div>` : ""}
     <div id="listing-chart"></div>
-    ${prices.length < 2 ? `<p class="muted small">No price changes yet. Every change is recorded from now on.</p>` : ""}
+    ${l.auction ? `<p class="muted small">Auction · ${esc(saleText(l))}${l.estimate ? ` · Estimate ${esc(l.estimate)}` : ""}. Bids and estimates are not part of the market price.</p>` : ""}
+    ${prices.length < 2 ? `<p class="muted small">${prices.length ? "No price changes yet. Every change is recorded from now on." : "No price published yet."}</p>` : ""}
     <details class="table-toggle"><summary>Show as table</summary>
       <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Price</th></tr></thead>
       <tbody>${[...prices].reverse().map((p) => `<tr><td>${esc(fmtDate(p.ts))}</td><td>${esc(money(p.price, l.currency))}</td></tr>`).join("")}</tbody></table></div>
