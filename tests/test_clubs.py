@@ -123,10 +123,19 @@ POST_FR = """<div class="post has-profile bg2"><div class="content">Prix : 29 25
   <div class="attachbox"><img src="./download/file.php?id=194685&amp;t=1"></div></div>"""
 
 
-class MileageTest(unittest.TestCase):
+class PostTextTest(unittest.TestCase):
+    def test_the_asking_price_is_not_the_first_amount(self):
+        for post, price in (("Neupreis 65.000 €, VB 38.000 €", 38000), ("ZKD 4.500 € in 2023. Preis: 34.900 €", 34900),
+                            ("Prix neuf 45 000 €, prix : 28 000 €", 28000), ("Preis: 45000 km, 21.500 €", 21500),
+                            ("Verkaufe für 19900€", 19900), ("Anzahlung 500 €", None)):
+            self.assertEqual(lotusforumde.price_in(post), price, post)
+
+    def test_a_price_is_not_a_build_year(self):
+        self.assertEqual(lotusforumde.details("Elise S1 - 19900€", "EZ 05/1999")["year"], 1999)
     def test_tyre_and_yearly_distances_are_not_the_mileage(self):
         self.assertIsNone(lotusforumde.km_in("letzte 3 Jahre keine 1.000km gefahren, Reifen unter 1.000 km gefahren"))
         self.assertEqual(lotusforumde.km_in("Reifen unter 1.000 km, Laufleistung 48.000km"), 48000)
+        self.assertEqual(lotusforumde.km_in("53.000 Meilen gelaufen, Reifen unter 1.000 km"), 85295)
 
 
 class ClubLotusFrTest(unittest.TestCase):

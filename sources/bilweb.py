@@ -2,7 +2,8 @@
 import re
 
 from ._site import SearchResult, fetch, make_listing, matches_text, money, result, soup, text
-from .base import FetchError, digits, parse_listed_date, slug, year_of
+from .base import FetchError, digits, parse_listed_date, slug
+from ._site import year_of
 
 KEY = "bilweb"
 NAME = "Bilweb"
@@ -12,6 +13,7 @@ NOTES = "Swedish dealer stock. Only the first page is read (robots.txt forbids t
 BASE = "https://bilweb.se"
 LINK = BASE + "/sok/lotus/elise"
 
+_BUSINESS = re.compile(r"\b(?:AB|HB|KB|Aktiebolag)\b|bil|auto|car|motor|garage|sport|center|trading", re.I)  # never a person's name
 _GEAR = {"manuell": "Manual", "automatisk": "Automatic"}
 _DATES = {"idag": "today", "igår": "yesterday", "maj": "may"}
 
@@ -39,6 +41,7 @@ def parse(card, car):
     where = card.select_one("p:has(> span + span)")
     place = [text(s) for s in where.select("span")] if where else []
     dealer = card.select_one("[data-dealer-name]")
+    dealer = dealer["data-dealer-name"] if dealer else ""
     price = next((money(text(p), "SEK")[0] for p in card.select("p") if re.search(r"\d\s*kr$", text(p))), None)
     hp = re.search(r"(\d{2,4})\s?hk", f"{title} {subtitle}", re.I)
     img = card.select_one("img[src^=https]")
@@ -47,7 +50,7 @@ def parse(card, car):
         mileage=mil * 10 if mil is not None else None, year=next((year_of(s) for s in spans if re.fullmatch(r"\d{4}", s)), None),
         fuel=next((_fuel(s) for s in spans if _fuel(s)), ""), gear=next((_GEAR[s.lower()] for s in spans if s.lower() in _GEAR), ""),
         power=f"{hp[1]} hp" if hp else "", image=img["src"] if img else None, city=place[0].rstrip(",") if place else "",
-        seller=dealer["data-dealer-name"] if dealer else "", listed_at=_date(place[1]) if len(place) > 1 else None,
+        seller=dealer if _BUSINESS.search(dealer) else "", listed_at=_date(place[1]) if len(place) > 1 else None,
         description=text(card))
 
 

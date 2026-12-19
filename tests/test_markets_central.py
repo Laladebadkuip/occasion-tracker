@@ -34,6 +34,19 @@ BILWEB_PAGE = ('<div id="page-data" class="hidden" data-total-pages="{pages}" da
                '<h2>Lotus-modeller</h2>{cards}')
 
 
+class LaterPageTest(unittest.TestCase):
+    def test_missing_second_page_is_an_error_and_not_an_empty_site(self):
+        with patch.object(mobilebg, "fetch", side_effect=[MobileBgTest().page(True), FetchError("Mobile.bg returned HTTP 404")]), \
+                patch.object(mobilebg, "polite_sleep"), self.assertRaises(FetchError):
+            mobilebg.search(ELISE, ["BG"], 5)
+
+    def test_prices_in_leva(self):
+        for label, want in (("30 000 лв.", (30000, "BGN")), ("15 338 € 30 000 лв.", (15338, "EUR"))):
+            page = MobileBgTest().page().replace("60 000 €", label)
+            row = read(mobilebg, page)[0].listings[0]
+            self.assertEqual((row["price"], row["currency"]), want)
+
+
 class BilwebTest(unittest.TestCase):
     def cards(self):
         esprit = BILWEB.format(id=271432, title="Lotus Esprit SE Turbo", sub="* OBS: 2200 MIL *", year=1989, mil="5 389 mil",

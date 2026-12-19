@@ -9,7 +9,8 @@ import re
 
 from ._site import (BlockedError, FetchError, LayoutError, SearchResult, fetch, make_lot, matches_text, recent, result,
                     soup, text, wants_results, when)
-from .base import polite_sleep, year_of
+from .base import polite_sleep
+from ._site import year_of
 
 KEY = "iconicauctioneers"
 NAME = "Iconic Auctioneers"
@@ -75,6 +76,7 @@ def parse_lot(page):
 class _Reader:
     def __init__(self, car, max_pages):
         self.car, self.max_pages, self.requests, self.cards, self.rows = car, max_pages, 0, 0, []
+        self.missed = False  # a matching lot whose page could not be read
 
     def get(self, url):
         if self.requests >= MAX_REQUESTS:
@@ -119,6 +121,9 @@ class _Reader:
             raise
         except FetchError:
             pass
+        if not info:  # keep what an earlier scan stored instead of overwriting it with blanks
+            self.missed = True
+            return
         title_short, version = split_title(title, self.car)
         big = (image or "").replace("/medium/", "/xlarge/") or None
         kind = "estimate" if state != "sold" else "sold"
@@ -161,7 +166,10 @@ def search(car, countries, max_pages):
     complete = True
     for url, day in upcoming:
         complete = reader.sale(url, day, True) and complete
-    past = past_sales(wants_results(car))
+    full = wants_results(car)
+    past = past_sales(full)
     for url, day in past:
         reader.sale(url, day, False)
+    # Unsold lots still on offer sit in all past sales, which are only read in full once a day.
+    complete = complete and full and not reader.missed
     return result(NAME, reader.rows, recognised=reader.cards or (not upcoming and not past), complete=complete)

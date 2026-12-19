@@ -4,7 +4,7 @@
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nf = new Intl.NumberFormat("en-GB");
-const SYMBOL = { EUR: "€", GBP: "£", CHF: "CHF ", USD: "$", SEK: "SEK ", DKK: "DKK ", PLN: "PLN ", HUF: "HUF ", RON: "RON " };
+const SYMBOL = { EUR: "€", GBP: "£", CHF: "CHF ", USD: "$", SEK: "SEK ", DKK: "DKK ", PLN: "PLN ", HUF: "HUF ", RON: "RON ", BGN: "BGN " };
 const money = (v, cur = "EUR") => (v == null ? "–" : `${SYMBOL[cur] ?? cur + " "}${nf.format(Math.round(v))}`);
 const eur = (v) => money(v, "EUR");
 /** Inline SVG flag (HTML string). Windows cannot render emoji flags. */
@@ -1103,7 +1103,7 @@ function saleText(l) {
 /** What the price of an auction lot stands for. */
 function priceKind(l) {
   if (!l.auction) return "";
-  if (l.price == null) return isResult(l) ? "Price not published" : l.estimate ? `Estimate ${l.estimate}` : "No bids yet";
+  if (l.price == null) return isResult(l) ? "Price not published" : l.estimate ? `Estimate ${l.estimate}` : l.sale_state === "live" ? "No bids yet" : "No estimate yet";
   if (l.price_type === "sold" || isResult(l)) return "Sale price";
   if (l.price_type === "estimate") return l.estimate && /\d.*[-–].*\d/.test(l.estimate) ? `Estimate ${l.estimate}` : "Low estimate";
   return "Current bid";

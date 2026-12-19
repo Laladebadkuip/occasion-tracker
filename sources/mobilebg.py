@@ -3,7 +3,8 @@ import re
 from urllib.parse import urljoin
 
 from ._site import SearchResult, fetch, make_listing, matches_text, money, result, soup, text
-from .base import FetchError, digits, polite_sleep, slug, year_of
+from .base import FetchError, digits, polite_sleep, slug
+from ._site import year_of
 
 KEY = "mobilebg"
 NAME = "Mobile.bg"
@@ -35,12 +36,12 @@ def parse(card, car):
     km = next((i for i, s in enumerate(spans) if re.search(r"\d\s*км$", s)), None)
     colour = spans[km + 1] if km is not None and km + 1 < len(spans) and not _word(spans[km + 1], _FUEL) else ""
     price, currency = money(text(card, ".price div"), "EUR")
-    if currency == "EUR" and "лв" in text(card, ".price div"):
+    if "€" not in text(card, ".price div") and "лв" in text(card, ".price div"):
         currency = "BGN"
     hp = next((m[1] for s in spans if (m := re.match(r"(\d+) к\.с\.", s))), None)
     kw = next((m[1] for s in spans if (m := re.match(r"(\d+) kW$", s))), None)
     city = re.findall(r"(?:гр|с)\.\s*([^,]+)", text(card, ".seller .location"))
-    name = text(card, ".seller .name")  # private adverts repeat the "Регион:" label here
+    name = text(card, ".seller .name a[href*='.mobile.bg']")  # only businesses have their own page there
     img = card.select_one("img.pic")
     return make_listing(
         KEY, card["id"].removeprefix("ida"), url, title, price, currency=currency, country="BG",
@@ -48,7 +49,7 @@ def parse(card, car):
         fuel=next((_word(s, _FUEL) for s in spans if _word(s, _FUEL)), ""),
         gear=next((_word(s, _GEAR) for s in spans if _word(s, _GEAR)), ""), power=f"{hp} hp" if hp else "",
         image=urljoin("https:", img["src"]) if img and img.get("src") else None, city=city[-1].strip() if city else "",
-        seller=name if not name.endswith(":") else "", color=colour or None, description=text(card, ".info"))
+        seller=name, color=colour or None, description=text(card, ".info"))
 
 
 def search(car, countries, max_pages):
@@ -60,7 +61,7 @@ def search(car, countries, max_pages):
         try:
             page = fetch(url, NAME)
         except FetchError as error:
-            if "HTTP 404" not in str(error):  # the site answers 404 when a make has no ads for that model
+            if number > 1 or "HTTP 404" not in str(error):  # the site answers 404 when a make has no ads for that model
                 raise
             return SearchResult(complete=True)
         tree = soup(page)

@@ -7,7 +7,8 @@ import datetime
 import re
 
 from ._site import SearchResult, fetch, make_listing, matches_text, money, result, soup, text
-from .base import polite_sleep, slug, year_of
+from .base import polite_sleep, slug
+from ._site import year_of
 from ._cardscan import mileage_km
 
 KEY = "lesanciennes"

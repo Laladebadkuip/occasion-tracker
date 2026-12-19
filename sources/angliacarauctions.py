@@ -2,7 +2,8 @@
 import re
 import time
 
-from .base import polite_sleep, year_of
+from .base import polite_sleep
+from ._site import year_of
 from ._site import (LayoutError, SearchResult, fetch, make_lot, matches_text, money, recent, result, soup, text,
                     wants_results, when)
 

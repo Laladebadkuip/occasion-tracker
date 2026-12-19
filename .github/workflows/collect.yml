@@ -71,6 +71,9 @@ jobs:
           FORCE: ${{ inputs.force }}
           CAR: ${{ inputs.car }}
           DUMP: ${{ inputs.dump }}
+          # Optional: a free eBay developer key turns on the eBay UK source.
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
         run: |
           args=(--data data)
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then args+=(--on-deploy); fi

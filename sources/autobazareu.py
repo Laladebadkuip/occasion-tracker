@@ -11,7 +11,7 @@ KIND = "marketplace"
 NOTES = "Slovak classifieds with some Czech dealers. Rentals are left out; no colour or listing date."
 BASE = "https://www.autobazar.eu"
 LINK = BASE + "/vysledky/osobne-vozidla/lotus/elise/"
-PRIVATE = 23348  # the site's seller type for a private person
+DEALER = 30726  # the site's seller type for a business
 _FUEL = (("hybrid", "Hybrid"), ("elektr", "Electric"), ("nafta", "Diesel"), ("diesel", "Diesel"), ("benz", "Petrol"),
          ("lpg", "LPG"), ("cng", "CNG"))
 _GEAR = (("poloautomat", "Semi-automatic"), ("automat", "Automatic"), ("manu", "Manual"))
@@ -37,7 +37,7 @@ def parse(rec, car):
         fuel=_word(rec.get("fuelValue"), _FUEL), gear=_word(rec.get("gearboxValue"), _GEAR), power=f"{power} kW" if power else "",
         image=image if image and image.startswith("https") else None, country="SK",
         city=(rec.get("location") or {}).get("name") or "",
-        seller="" if user.get("subjectType") == PRIVATE else user.get("displayName") or "")
+        seller=(user.get("displayName") or "") if user.get("subjectType") == DEALER else "")
 
 
 def search(car, countries, max_pages):
@@ -49,7 +49,7 @@ def search(car, countries, max_pages):
         try:
             page = fetch(url if number == 1 else f"{url}?page={number}", NAME)
         except FetchError as error:
-            if "HTTP 404" not in str(error):  # the site answers 404 when a make has no ads for that model
+            if number > 1 or "HTTP 404" not in str(error):  # the site answers 404 when a make has no ads for that model
                 raise
             return SearchResult(complete=True)
         records = (next_data(page, NAME).get("props", {}).get("pageProps", {}) or {}).get("searchRecords")

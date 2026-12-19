@@ -9,7 +9,8 @@ import datetime
 from urllib.parse import quote
 
 from ._site import LayoutError, SearchResult, fetch, make_listing, matches_text, next_data, result
-from .base import digits, polite_sleep, slug, year_of
+from .base import digits, polite_sleep, slug
+from ._site import year_of
 
 MAX_REQUESTS = 12
 _FUEL = {"petrol": "Petrol", "diesel": "Diesel", "electric": "Electric", "hybrid": "Hybrid", "plugin-hybrid": "Hybrid",

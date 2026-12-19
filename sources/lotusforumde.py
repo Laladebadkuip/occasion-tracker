@@ -5,7 +5,8 @@ import time
 from urllib.parse import urljoin
 
 from . import _site as site
-from .base import digits, polite_sleep, year_of
+from .base import digits, polite_sleep
+from ._site import year_of
 
 KEY = "lotusforumde"
 NAME = "Lotus-Forum.de"
@@ -19,19 +20,26 @@ _SKIP_LABEL = {"suche", "gesucht", "verkauft", "erledigt"}
 _UNWANTED = re.compile(r"\b(?:verkauft|sold|reserviert|suche|gesucht|felgen|räder|teile|ersatzteile|spoiler|modellautos?|"
                        r"jantes|porte[- ]bagage)\b", re.I)
 _NUM = r"(\d{1,3}(?:[ .\u00a0'’]\d{3})+|\d{4,6})"
-_PRICE = re.compile(rf"{_NUM}(?:,-)?\s*(?:€|eur\b|euros?\b)|(?:€|prix\s*:?|preis\s*:?|vb\s*:?)\s*{_NUM}", re.I)
-_KM = re.compile(r"(\d{1,3}(?:[ .\u00a0'’,]\d{3})+|\d{3,6})\s*(km|miles?|mi)\b", re.I)
+_NOT_MONEY = r"(?!\d|\s*(?:km|miles?|meilen|ps|ch)\b)"
+_PRICE = re.compile(rf"{_NUM}(?:,-)?\s*(?:€|eur\b|euros?\b)|(?:€|prix\s*:?|preis\s*:?|vb\s*:?)\s*{_NUM}{_NOT_MONEY}", re.I)
+_ASKING = re.compile(r"\b(?:(?:verkaufs|fest)?preis(?:vorstellung)?|prix(?: de vente| demandé)?|vh?b)\b[\s:=-]{0,6}(?:€\s*)?"
+                     + _NUM + _NOT_MONEY, re.I)
+_KM = re.compile(r"(\d{1,3}(?:[ .\u00a0'’,]\d{3})+|\d{3,6})\s*(km|miles?|mi|meilen)\b", re.I)
 _LESS = re.compile(r"\b(?:unter|keine|kaum|nur|weniger als|moins de|under|alle|tous les)\s+$", re.I)
 _POWER = re.compile(r"\b(\d{2,3})\s*(ps|hp|bhp|ch|cv|kw)\b", re.I)
 _YEAR = re.compile(r"(?:EZ|Erstzulassung|Baujahr|BJ|Ann[ée]e|circulation)\D{0,25}?(?:\d{1,2}[/.])?((?:19|20)\d{2})", re.I)
 
 
 def price_in(text):
-    """First amount in euros of at least 2000 (lower figures are parts or deposits)."""
-    for m in _PRICE.finditer(text or ""):
-        value = digits(m[1] or m[2])
-        if value and value >= 2000:
-            return value
+    """The labelled asking price, else the first amount in euros. Under 2000 is a part or a deposit.
+
+    "Neupreis 65.000 €, VB 38.000 €" is for sale at 38000.
+    """
+    for pattern in (_ASKING, _PRICE):
+        for m in pattern.finditer(text or ""):
+            value = digits(next(g for g in m.groups() if g))
+            if value and value >= 2000:
+                return value
     return None
 
 
@@ -42,7 +50,7 @@ def km_in(text):
         value = digits(m[1])
         # "unter 1.000 km gefahren" is about the tyres or the last years
         if value and value < 400_000 and not _LESS.search(text[max(0, m.start() - 20):m.start()]):
-            best = max(best, round(value * (1.609344 if m[2].lower().startswith("mi") else 1)))
+            best = max(best, round(value * (1.609344 if m[2].lower().startswith("m") else 1)))
     return best or None
 
 

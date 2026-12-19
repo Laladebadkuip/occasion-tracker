@@ -11,7 +11,8 @@ import urllib.parse
 import zoneinfo
 
 from ._site import (BlockedError, FetchError, SearchResult, fetch, make_lot, matches_text, money, result, soup, text)
-from .base import polite_sleep, year_of
+from .base import polite_sleep
+from ._site import year_of
 
 KEY = "route66auctions"
 NAME = "Route 66 Auctions"

@@ -3,6 +3,7 @@
 One ordinary request per page. A refusal or bot check is reported as blocked and never worked around.
 """
 import datetime
+import http.client
 import json
 import re
 import time
@@ -31,15 +32,18 @@ def fetch(url, name, *, headers=None, json_body=None, timeout=25):
         with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=h), timeout=timeout) as response:
             raw = response.read(12_000_001)
             charset = response.headers.get_content_charset()
+            size = response.headers.get("Content-Length") or ""
     except urllib.error.HTTPError as error:
         _dump(name, url, error.code, "")
         exc = BlockedError if error.code in (401, 403, 429, 503) else FetchError
         raise exc(f"{'Blocked by ' + name if exc is BlockedError else name + ' returned'}"
                   f" {'(' if exc is BlockedError else ''}HTTP {error.code}{')' if exc is BlockedError else ''}") from error
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise FetchError(f"Could not reach {name} ({type(error).__name__})") from error
     if len(raw) > 12_000_000:
         raise LayoutError(f"{name} returned an unexpectedly large page")
+    if size.isdigit() and len(raw) < int(size):  # half a page would make the missing ads look sold
+        raise FetchError(f"{name} sent an incomplete page")
     if not charset:
         stated = re.search(rb"<meta[^>]+charset=[\"']?([\w-]+)", raw[:4000], re.I)
         charset = stated[1].decode() if stated else "utf-8"
@@ -90,6 +94,12 @@ def ld_json(page):
 
 
 _SYMBOLS = (("€", "EUR"), ("£", "GBP"), ("zł", "PLN"), ("Ft", "HUF"), ("kr", None), ("lei", "RON"))
+
+
+def year_of(value):
+    """A build year standing on its own, so '19900€' and '20500 miles' are not years."""
+    m = re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", str(value or ""))
+    return int(m[0]) if m else None
 
 
 def money(label, default="EUR"):
@@ -171,4 +181,4 @@ def is_lotus(car):
 
 __all__ = ["BlockedError", "FetchError", "LayoutError", "SearchResult", "digits", "fetch", "is_lotus", "ld_json",
            "make_listing", "make_lot", "matches_text", "money", "next_data", "recent", "result", "soup", "text",
-           "wants_results", "when"]
+           "wants_results", "when", "year_of"]
