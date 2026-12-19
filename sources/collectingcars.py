@@ -158,7 +158,8 @@ def parse_hit(hit):
                         year=digits(feats.get("modelYear")) or year_of(title), fuel=feats.get("fuelType") or "",
                         gear=feats.get("transmission") or "", image=image, country=hit.get("countryCode") or "",
                         city=hit.get("location") or "", seller=seller,
-                        currency=(hit.get("currencyCode") or "GBP").upper())
+                        currency=(hit.get("currencyCode") or "GBP").upper(),
+                        auction=True, sale_state="live", price_type="bid", sale_at=end.timestamp() if end else None)
 
 
 def _keep_hit(hit):
@@ -211,7 +212,9 @@ def parse_cards(html, now=None):
         out.append(make_listing(KEY, slug_, f"{BASE}/for-sale/{slug_}", title, bid or None,
                                 version=_auction_version(end), year=year_of(title), image=img.group(1) if img else None,
                                 country=_country_from_location(loc) if loc else "",
-                                city=loc.rsplit(",", 1)[0].strip() if loc else "", currency=cur))
+                                city=loc.rsplit(",", 1)[0].strip() if loc else "", currency=cur,
+                                auction=True, sale_state="live", price_type="bid",
+                                sale_at=end.timestamp() if end else None))
     return out
 
 

@@ -159,6 +159,19 @@ class TextColorTests(unittest.TestCase):
         self.assertEqual(exterior.named_paint("Oorspronkelijk uitgevoerd in Norfolk Mustard."), "")
 
 
+class LocalPaintTests(unittest.TestCase):
+    def test_paint_fields_in_other_eu_languages(self):
+        for value, color in {"Biały": "White", "Czarny metalik": "Black", "Rød": "Red", "Grå metallic": "Gray",
+                             "Fekete (metál)": "Black", "Бял": "White", "Roșu": "Red", "Tmavě modrá": "Blue",
+                             "Prateado": "Silver", "Rdeča": "Red", "Must": "Black"}.items():
+            self.assertEqual(exterior.explicit_paint(value), color, value)
+
+    def test_ordinary_words_are_not_paint(self):
+        for value in ("must see", "sort of", "Elan", "", "hall floor"):
+            self.assertEqual(exterior.explicit_paint(value), "", value)
+        self.assertEqual(exterior.color_from_text({"description": "You must see this car. Sort out a viewing."}), "")
+
+
 class PhotoColorTests(unittest.TestCase):
     def test_side_panel_requires_distinct_body_color(self):
         self.assertEqual(exterior._color_in_photo(_sample_photo("#2878cf", "#c02026")), "Blue")
@@ -257,7 +270,8 @@ class PhotoColorTests(unittest.TestCase):
         with sqlite3.connect(":memory:") as con:
             con.execute("""CREATE TABLE listings (
                 car_id INTEGER, id TEXT, first_seen REAL, image TEXT, active INTEGER,
-                color TEXT, color_estimated INTEGER, color_checked REAL, color_rank INTEGER DEFAULT 0)""")
+                color TEXT, color_estimated INTEGER, color_checked REAL, color_rank INTEGER DEFAULT 0,
+                auction INTEGER DEFAULT 0)""")
             now = time.time()
             rows = (
                 ("explicit", 7, 1, "Yellow", 0, None),
@@ -269,7 +283,7 @@ class PhotoColorTests(unittest.TestCase):
                 ("expired", 1, 1, None, 0, now - exterior.PHOTO_RETRY - 1),
                 ("deferred", 0, 1, None, 0, None),
             )
-            con.executemany("INSERT INTO listings VALUES (1, ?, ?, ?, ?, ?, ?, ?, 0)", (
+            con.executemany("INSERT INTO listings VALUES (1, ?, ?, ?, ?, ?, ?, ?, 0, 0)", (
                 (name, first, f"https://photos.example.com/{name}.jpg", active, color, estimated, checked)
                 for name, first, active, color, estimated, checked in rows
             ))

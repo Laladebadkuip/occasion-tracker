@@ -9,7 +9,20 @@
   "CH": "Switzerland",
   "IT": "Italy",
   "ES": "Spain",
-  "GB": "United Kingdom"
+  "GB": "United Kingdom",
+  "IE": "Ireland",
+  "DK": "Denmark",
+  "SE": "Sweden",
+  "FI": "Finland",
+  "PL": "Poland",
+  "PT": "Portugal",
+  "HU": "Hungary",
+  "RO": "Romania",
+  "BG": "Bulgaria",
+  "SK": "Slovakia",
+  "SI": "Slovenia",
+  "EE": "Estonia",
+  "LT": "Lithuania"
  },
  "sources": [
   {
@@ -20,7 +33,69 @@
    ],
    "kind": "dealer",
    "notes": "Public UK dealer inventory, first stock page only.",
+   "link": "",
+   "domain": "",
    "default_on": false
+  },
+  {
+   "key": "angliacarauctions",
+   "name": "Anglia Car Auctions",
+   "countries": [
+    "GB"
+   ],
+   "kind": "auction",
+   "notes": "Classic sales only (not the Modern sales); each sale page is read whole, so a scan is a few big pages.",
+   "link": "https://angliacarauctions.co.uk/results/Classic",
+   "domain": "angliacarauctions.co.uk",
+   "default_on": true
+  },
+  {
+   "key": "auto24",
+   "name": "Auto24",
+   "countries": [
+    "EE"
+   ],
+   "kind": "marketplace",
+   "notes": "Estonian classifieds; only makes with a known id are searched. No seller, city or colour on the cards.",
+   "link": "https://www.auto24.ee/kasutatud/nimekiri.php?bn=2&a=100&b=29",
+   "domain": "auto24.ee",
+   "default_on": true
+  },
+  {
+   "key": "autobazareu",
+   "name": "Autobazar.EU",
+   "countries": [
+    "SK"
+   ],
+   "kind": "marketplace",
+   "notes": "Slovak classifieds with some Czech dealers. Rentals are left out; no colour or listing date.",
+   "link": "https://www.autobazar.eu/vysledky/osobne-vozidla/lotus/elise/",
+   "domain": "autobazar.eu",
+   "default_on": true
+  },
+  {
+   "key": "automobileit",
+   "name": "Automobile.it",
+   "countries": [
+    "IT"
+   ],
+   "kind": "marketplace",
+   "notes": "Italian dealer stock, 20 adverts a page; no colour or seller-written date.",
+   "link": "https://www.automobile.it/lotus-elise",
+   "domain": "automobile.it",
+   "default_on": true
+  },
+  {
+   "key": "autoplius",
+   "name": "Autoplius",
+   "countries": [
+    "LT"
+   ],
+   "kind": "marketplace",
+   "notes": "Lithuanian classifieds. Cards show no seller name, colour or exact listing date.",
+   "link": "https://autoplius.lt/skelbimai/naudoti-automobiliai/lotus/elise",
+   "domain": "autoplius.lt",
+   "default_on": true
   },
   {
    "key": "autoscout24",
@@ -37,6 +112,8 @@
    ],
    "kind": "marketplace",
    "notes": "Largest European marketplace. Reads the JSON embedded in search pages; max ~400 results per search.",
+   "link": "",
+   "domain": "autoscout24.com",
    "default_on": true
   },
   {
@@ -47,6 +124,8 @@
    ],
    "kind": "marketplace",
    "notes": "Dutch dealer inventory. Searches the make and filters the model locally. Also covered by Gaspedaal.",
+   "link": "",
+   "domain": "autotrack.nl",
    "default_on": false
   },
   {
@@ -61,6 +140,20 @@
    ],
    "kind": "aggregator",
    "notes": "Price-comparison aggregator (one site per country). Best for GB dealer stock and French ads (La Centrale/leboncoin). Overlaps with AutoScout24/Marktplaats in NL/DE. Links go via AutoUncle. 25 per page; filters are applied by the tracker, not the site. UK mileage converted from miles.",
+   "link": "",
+   "domain": "",
+   "default_on": true
+  },
+  {
+   "key": "autovit",
+   "name": "Autovit",
+   "countries": [
+    "RO"
+   ],
+   "kind": "marketplace",
+   "notes": "Romanian used-car marketplace; prices in EUR or RON.",
+   "link": "https://www.autovit.ro/autoturisme/lotus/elise",
+   "domain": "autovit.ro",
    "default_on": true
   },
   {
@@ -71,7 +164,57 @@
    ],
    "kind": "aggregator",
    "notes": "AutoWereld Lotus Elise RSS feed; listings may overlap with other Dutch portals.",
+   "link": "",
+   "domain": "autowereld.nl",
    "default_on": false
+  },
+  {
+   "key": "avtonet",
+   "name": "Avto.net",
+   "countries": [
+    "SI"
+   ],
+   "kind": "marketplace",
+   "notes": "Slovenian classifieds. Cards show no seller, city, colour or listing date; its robots.txt could not be read.",
+   "link": "https://www.avto.net/Ads/results.asp?znamka=Lotus&model=Elise&cenaMin=0&cenaMax=999999&letnikMin=0&letnikMax=2090",
+   "domain": "avto.net",
+   "default_on": true
+  },
+  {
+   "key": "bilbasen",
+   "name": "Bilbasen",
+   "countries": [
+    "DK"
+   ],
+   "kind": "marketplace",
+   "notes": "Danish used cars; trade-only (engros) and leasing adverts are skipped, seller names are not in the list data.",
+   "link": "https://www.bilbasen.dk/brugt/bil/lotus/elise",
+   "domain": "bilbasen.dk",
+   "default_on": true
+  },
+  {
+   "key": "bilweb",
+   "name": "Bilweb",
+   "countries": [
+    "SE"
+   ],
+   "kind": "marketplace",
+   "notes": "Swedish dealer stock. Only the first page is read (robots.txt forbids the paging URLs); no colour on the card.",
+   "link": "https://bilweb.se/sok/lotus/elise",
+   "domain": "bilweb.se",
+   "default_on": true
+  },
+  {
+   "key": "brightwells",
+   "name": "Brightwells",
+   "countries": [
+    "GB"
+   ],
+   "kind": "auction",
+   "notes": "Classic Cars and Motorcycles sales; catalogue lots appear only once the sale's catalogue is published.",
+   "link": "https://www.brightwells.com/classic-motoring/past-results/",
+   "domain": "brightwells.com",
+   "default_on": true
   },
   {
    "key": "carandclassic",
@@ -90,6 +233,8 @@
    ],
    "kind": "classic",
    "notes": "UK-centred classic marketplace with many EU adverts. Keyword list pages (site default order, not newest-first); prices in the advert's own currency; POA adverts skipped; auctions show the current bid. Blocks GitHub's servers; works when run on your own computer.",
+   "link": "",
+   "domain": "carandclassic.com",
    "default_on": false
   },
   {
@@ -109,6 +254,8 @@
    ],
    "kind": "classic",
    "notes": "Premium dealer marketplace across Europe, via Classic Driver's public JSON API. Prices in the dealer's currency; 'price on request' cars are skipped. Newest first. Blocks GitHub's servers; works when run on your own computer.",
+   "link": "",
+   "domain": "classicdriver.com",
    "default_on": false
   },
   {
@@ -128,6 +275,44 @@
    ],
    "kind": "classic",
    "notes": "Europe-wide classic marketplace (dealers, private, auction houses). Prices shown in EUR as converted by the site; auctions use the estimate. 'Price on request' cars are skipped. Country filtered on the card flag.",
+   "link": "",
+   "domain": "classic-trader.com",
+   "default_on": true
+  },
+  {
+   "key": "clublotus",
+   "name": "Club Lotus",
+   "countries": [
+    "GB"
+   ],
+   "kind": "club",
+   "notes": "Club Lotus member classifieds (complete cars only); cards show no mileage, colour or location.",
+   "link": "https://www.clublotus.co.uk/classifieds/?type=for-sale&clc_cat=complete-cars&clc_model=elise",
+   "domain": "clublotus.co.uk",
+   "default_on": true
+  },
+  {
+   "key": "clublotusfr",
+   "name": "Club Lotus France",
+   "countries": [
+    "FR"
+   ],
+   "kind": "club",
+   "notes": "French Lotus forum threads; only the 8 most recently active matching threads per scan, no price = skipped.",
+   "link": "https://forum.club-lotus.fr/viewforum.php?f=80",
+   "domain": "forum.club-lotus.fr",
+   "default_on": true
+  },
+  {
+   "key": "cochesnet",
+   "name": "coches.net",
+   "countries": [
+    "ES"
+   ],
+   "kind": "marketplace",
+   "notes": "Spanish marketplace; its robots.txt allows result pages 2-6 only, and it may refuse plain requests.",
+   "link": "https://www.coches.net/lotus/elise/segunda-mano/",
+   "domain": "coches.net",
    "default_on": true
   },
   {
@@ -147,6 +332,45 @@
    ],
    "kind": "classic",
    "notes": "Online auctions, live lots only (price = current bid, in the lot's currency; 0 bids = no price). Mostly UK lots (right-hand drive), some EU; filtered on lot location. Cloudflare may block.",
+   "link": "",
+   "domain": "collectingcars.com",
+   "default_on": true
+  },
+  {
+   "key": "dba",
+   "name": "DBA",
+   "countries": [
+    "DK"
+   ],
+   "kind": "marketplace",
+   "notes": "Danish classifieds (cars from dealers and private sellers); free-text search, so few results for rare cars.",
+   "link": "https://www.dba.dk/mobility/search/car?q=lotus%20elise",
+   "domain": "dba.dk",
+   "default_on": true
+  },
+  {
+   "key": "donedeal",
+   "name": "DoneDeal",
+   "countries": [
+    "IE",
+    "GB"
+   ],
+   "kind": "marketplace",
+   "notes": "Irish classifieds; Northern Ireland adverts (priced in GBP) count as GB. No engine power shown.",
+   "link": "https://www.donedeal.ie/cars/Lotus/Elise",
+   "domain": "donedeal.ie",
+   "default_on": true
+  },
+  {
+   "key": "ebayuk",
+   "name": "eBay UK",
+   "countries": [
+    "GB"
+   ],
+   "kind": "marketplace",
+   "notes": "Needs a free eBay API key (EBAY_CLIENT_ID / EBAY_CLIENT_SECRET); no mileage, colour or seller details.",
+   "link": "https://www.ebay.co.uk/sch/9801/i.html?_nkw=lotus+elise",
+   "domain": "ebay.co.uk",
    "default_on": true
   },
   {
@@ -157,6 +381,32 @@
    ],
    "kind": "aggregator",
    "notes": "Dutch aggregator (AutoTrack, Marktplaats, dealer sites...). Reads embedded JSON; links go to the original portal where known. 100 results per page.",
+   "link": "",
+   "domain": "gaspedaal.nl",
+   "default_on": true
+  },
+  {
+   "key": "handh",
+   "name": "H&H Classics",
+   "countries": [
+    "GB"
+   ],
+   "kind": "auction",
+   "notes": "UK classic car auctions: upcoming lots (low estimate) and sold results of the last year; no mileage or colour.",
+   "link": "https://handh.co.uk/makes-and-models/lotus/lotus-elise/",
+   "domain": "handh.co.uk",
+   "default_on": true
+  },
+  {
+   "key": "hasznaltauto",
+   "name": "Használtautó",
+   "countries": [
+    "HU"
+   ],
+   "kind": "marketplace",
+   "notes": "Hungarian classifieds, prices in forint. No exterior colour on the result cards.",
+   "link": "https://www.hasznaltauto.hu/szemelyauto/lotus/elise",
+   "domain": "hasznaltauto.hu",
    "default_on": true
   },
   {
@@ -167,7 +417,21 @@
    ],
    "kind": "dealer",
    "notes": "Public UK dealer inventory, first stock page only.",
+   "link": "",
+   "domain": "",
    "default_on": false
+  },
+  {
+   "key": "historics",
+   "name": "Historics",
+   "countries": [
+    "GB"
+   ],
+   "kind": "auction",
+   "notes": "Catalogue lots and last year's results, one text search per sale (10 s apart, as robots.txt asks).",
+   "link": "https://www.historics.co.uk/auction-results",
+   "domain": "historics.co.uk",
+   "default_on": true
   },
   {
    "key": "hofmanns",
@@ -177,7 +441,21 @@
    ],
    "kind": "dealer",
    "notes": "Public UK dealer inventory, first stock page only.",
+   "link": "",
+   "domain": "",
    "default_on": false
+  },
+  {
+   "key": "iconicauctioneers",
+   "name": "Iconic Auctioneers",
+   "countries": [
+    "GB"
+   ],
+   "kind": "auction",
+   "notes": "UK classic car sales: upcoming catalogues (low estimate) and results of the last year; online timed sales are not read; lot pages are read for matching lots.",
+   "link": "https://www.iconicauctioneers.com/auction/archive-auctions-cars",
+   "domain": "iconicauctioneers.com",
+   "default_on": true
   },
   {
    "key": "kleinanzeigen",
@@ -187,6 +465,52 @@
    ],
    "kind": "marketplace",
    "notes": "German classifieds (lots of private sellers). Free-text search in the cars category, newest first; 25 results per page. Detail fields (fuel, gearbox) are not on the result cards.",
+   "link": "",
+   "domain": "kleinanzeigen.de",
+   "default_on": true
+  },
+  {
+   "key": "largus",
+   "name": "L'argus",
+   "countries": [
+    "FR"
+   ],
+   "kind": "aggregator",
+   "notes": "French classifieds; the cards give no seller, colour or power.",
+   "link": "https://occasion.largus.fr/auto/lotus/elise/",
+   "domain": "occasion.largus.fr",
+   "default_on": true
+  },
+  {
+   "key": "lesanciennes",
+   "name": "lesAnciennes",
+   "countries": [
+    "FR",
+    "BE",
+    "LU",
+    "CH",
+    "DE",
+    "IT",
+    "ES",
+    "NL",
+    "GB"
+   ],
+   "kind": "classic",
+   "notes": "French classic-car ads (cars before parts, parts dropped); no colour or power field.",
+   "link": "https://www.lesanciennes.com/annonces/lotus/elise/",
+   "domain": "lesanciennes.com",
+   "default_on": true
+  },
+  {
+   "key": "lotuselan",
+   "name": "LotusElan.net",
+   "countries": [
+    "GB"
+   ],
+   "kind": "club",
+   "notes": "Elan and Elan +2 threads only; kept only when the title shows a £ price or a UK place; many have no price.",
+   "link": "https://forums.lotuselan.net/c/marketplace/lotus-elans-and-plus-2s-for-sale/24",
+   "domain": "forums.lotuselan.net",
    "default_on": true
   },
   {
@@ -197,7 +521,21 @@
    ],
    "kind": "classic",
    "notes": "UK Lotus classifieds; only listings with a displayed price are included.",
+   "link": "",
+   "domain": "",
    "default_on": false
+  },
+  {
+   "key": "lotusforumde",
+   "name": "Lotus-Forum.de",
+   "countries": [
+    "DE"
+   ],
+   "kind": "club",
+   "notes": "German Lotus forum threads; only the 8 most recently active matching threads per scan, no price = skipped.",
+   "link": "https://www.lotus-forum.de/WBB/index.php?board/51-lotus-or-seven-cars/",
+   "domain": "lotus-forum.de",
+   "default_on": true
   },
   {
    "key": "luxauto",
@@ -207,7 +545,21 @@
    ],
    "kind": "marketplace",
    "notes": "Lotus Elise listings in and around Luxembourg, first page only.",
+   "link": "",
+   "domain": "",
    "default_on": false
+  },
+  {
+   "key": "manorpark",
+   "name": "Manor Park Classics",
+   "countries": [
+    "GB"
+   ],
+   "kind": "auction",
+   "notes": "Catalogue lots and last year's results, one text search per sale (10 s apart, as robots.txt asks).",
+   "link": "https://www.manorparkclassics.com/auction-results",
+   "domain": "manorparkclassics.com",
+   "default_on": true
   },
   {
    "key": "marktplaats",
@@ -217,6 +569,32 @@
    ],
    "kind": "marketplace",
    "notes": "Largest Dutch classifieds site (private sellers and dealers). Uses the site's JSON search API, newest first, 100 per page. Classic cars filed under 'Oldtimers' are not included.",
+   "link": "",
+   "domain": "",
+   "default_on": true
+  },
+  {
+   "key": "mathewsons",
+   "name": "Mathewsons",
+   "countries": [
+    "GB"
+   ],
+   "kind": "auction",
+   "notes": "Catalogue lots and last year's results, one text search per sale (10 s apart, as robots.txt asks).",
+   "link": "https://www.mathewsons.co.uk/auction-results",
+   "domain": "mathewsons.co.uk",
+   "default_on": true
+  },
+  {
+   "key": "mobilebg",
+   "name": "Mobile.bg",
+   "countries": [
+    "BG"
+   ],
+   "kind": "marketplace",
+   "notes": "Bulgarian classifieds; prices in euro. Private sellers are shown without a name.",
+   "link": "https://www.mobile.bg/obiavi/avtomobili-dzhipove/lotus/elise",
+   "domain": "mobile.bg",
    "default_on": true
   },
   {
@@ -235,7 +613,21 @@
    ],
    "kind": "marketplace",
    "notes": "Direct searches may be blocked. For German Elises, explicitly attributed mobile.de adverts can also arrive via AutoUncle. This covers only part of the market.",
+   "link": "",
+   "domain": "suchen.mobile.de",
    "default_on": false
+  },
+  {
+   "key": "otomoto",
+   "name": "Otomoto",
+   "countries": [
+    "PL"
+   ],
+   "kind": "marketplace",
+   "notes": "Polish used-car marketplace; reads the search page data, prices in PLN or EUR.",
+   "link": "https://www.otomoto.pl/osobowe/lotus/elise",
+   "domain": "otomoto.pl",
+   "default_on": true
   },
   {
    "key": "paruvendu",
@@ -245,6 +637,8 @@
    ],
    "kind": "marketplace",
    "notes": "French private and trade Lotus Elise adverts, first page only.",
+   "link": "",
+   "domain": "",
    "default_on": false
   },
   {
@@ -255,6 +649,29 @@
    ],
    "kind": "classic",
    "notes": "UK enthusiast classifieds, many Elises (all right-hand drive). Reads the server-rendered pages (~16 newest adverts per model page, the rest needs their private GraphQL API). Prices in GBP, miles converted to km.",
+   "link": "",
+   "domain": "pistonheads.com",
+   "default_on": true
+  },
+  {
+   "key": "route66auctions",
+   "name": "Route 66 Auctions",
+   "countries": [
+    "BE",
+    "NL",
+    "DE",
+    "LU",
+    "FR",
+    "GB",
+    "AT",
+    "CH",
+    "IT",
+    "ES"
+   ],
+   "kind": "auction",
+   "notes": "Live online auctions only (price = current bid, none before the first bid); ended auctions show no result.",
+   "link": "https://www.route66auctions.com/nl/?s=lotus+elise&post_type=product",
+   "domain": "route66auctions.com",
    "default_on": true
   },
   {
@@ -265,6 +682,20 @@
    ],
    "kind": "classic",
    "notes": "UK Lotus owners' club classifieds (Cars section, mostly private Elise/Exige). Prices in GBP; year and mileage only when the seller puts them in the title (miles converted to km).",
+   "link": "",
+   "domain": "classifieds.seloc.org",
+   "default_on": true
+  },
+  {
+   "key": "standvirtual",
+   "name": "Standvirtual",
+   "countries": [
+    "PT"
+   ],
+   "kind": "marketplace",
+   "notes": "Portuguese used-car marketplace; reads the search page data.",
+   "link": "https://www.standvirtual.com/carros/lotus/elise",
+   "domain": "standvirtual.com",
    "default_on": true
   },
   {
@@ -275,6 +706,8 @@
    ],
    "kind": "marketplace",
    "notes": "Largest Belgian classifieds site (also covers 2ememain.be). Uses the site's JSON search API, newest first, 100 per page, Dutch and French ads.",
+   "link": "",
+   "domain": "",
    "default_on": true
   },
   {
@@ -285,6 +718,8 @@
    ],
    "kind": "dealer",
    "notes": "UK specialist's Lotus Elise showroom. Miles converted to kilometres.",
+   "link": "",
+   "domain": "",
    "default_on": false
   },
   {
@@ -295,7 +730,21 @@
    ],
    "kind": "marketplace",
    "notes": "Nederlandse occasions. Alleen de eerste resultaatpagina wordt opgehaald.",
+   "link": "",
+   "domain": "",
    "default_on": false
+  },
+  {
+   "key": "wallapop",
+   "name": "Wallapop",
+   "countries": [
+    "ES"
+   ],
+   "kind": "marketplace",
+   "notes": "Spanish classifieds, mostly private sellers; the page lists only the first adverts and gives no city.",
+   "link": "https://es.wallapop.com/coches-segunda-mano/lotus-elise",
+   "domain": "es.wallapop.com",
+   "default_on": true
   },
   {
    "key": "youcar",
@@ -305,6 +754,8 @@
    ],
    "kind": "marketplace",
    "notes": "Belgian Lotus Elise adverts, first page only.",
+   "link": "",
+   "domain": "",
    "default_on": false
   }
  ],
@@ -327,6 +778,10 @@
   "CHF": 1.06,
   "USD": 0.92,
   "SEK": 0.087,
-  "DKK": 0.134
+  "DKK": 0.134,
+  "PLN": 0.224,
+  "HUF": 0.00273,
+  "RON": 0.187,
+  "BGN": 0.5113
  }
 }

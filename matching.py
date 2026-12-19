@@ -6,7 +6,7 @@ def complete_matches(rows):
     groups = defaultdict(list)
     for row in rows:
         key = tuple(row.get(k) for k in ("country", "year", "mileage", "currency", "price"))
-        if row.get("active") and all(key) and key[2] >= 100 and row.get("source"):
+        if row.get("active") and not row.get("auction") and all(key) and key[2] >= 100 and row.get("source"):
             groups[key].append(row)
     for group in groups.values():
         if len(group) < 2 or len({r["source"] for r in group}) != len(group):

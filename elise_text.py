@@ -138,7 +138,9 @@ _PAINT = _MANUFACTURER + (
     "carrosserie kleur", "exterieurkleur", "exterieur kleur", "lak", "lackierung", "karosseriefarbe",
     "couleur de la carrosserie", "coloris extérieur", "teinte extérieure", "colore carrozzeria",
     "colore della carrozzeria", "color de la carrocería", "colore esterno", "color exterior",
-    "exterior", "colour", "color", "kleur", "farbe", "couleur", "colore")
+    "exterior", "colour", "color", "kleur", "farbe", "couleur", "colore",
+    "kolor", "cor", "cor exterior", "culoare", "farve", "färg", "szín", "színe", "farba", "barva", "värv", "värvus",
+    "spalva", "цвят")
 _POWER = ("power", "engine power", "horsepower", "vermogen kw (pk)", "vermogen", "leistung",
           "motorleistung", "puissance réelle", "puissance", "potenza")
 
@@ -319,7 +321,7 @@ def page_hint(page, source, evidence=None):
 def _allowed(source, url):
     """Only request the source's own HTTPS pages. Ad URLs come from third parties."""
     mod = sources.SOURCES.get(source)
-    if not mod:
+    if not mod or not getattr(mod, "DETAILS", True):
         return False
     try:
         parsed = urlsplit(url)
@@ -407,7 +409,8 @@ def fetch_hint(url, source, evidence=None):
 def refresh_hints(con, cid):
     """Revisit advertised paint even for cars with full search-result data."""
     now = time.time()
-    rows = con.execute("""SELECT * FROM listings WHERE car_id=? AND active=1 AND (
+    # Read the page of a past auction result once. It no longer changes.
+    rows = con.execute("""SELECT * FROM listings WHERE car_id=? AND (active=1 OR auction=1 AND specs_checked IS NULL) AND (
         ((year IS NULL OR year<=2001) AND (series_checked IS NULL OR series_checked<?))
         OR specs_checked IS NULL OR specs_checked<?)
         ORDER BY specs_checked, (color_rank>0 AND COALESCE(color,'')='') DESC,
@@ -446,7 +449,7 @@ def refresh_hints(con, cid):
             if time.monotonic() >= deadline:
                 break
             if updates:
-                time.sleep(1)
+                time.sleep(getattr(sources.SOURCES.get(source), "CRAWL_DELAY", 1))
             evidence = {}
             try:
                 hint = fetch_hint(row["url"], source, evidence)
@@ -466,7 +469,7 @@ def refresh_hints(con, cid):
                             int(rank == exterior.TITLE) if paint is not None else None, cid, row["id"], row["url"]))
         return updates
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         updates = [item for group in pool.map(check, sorted(batches.values(), key=len, reverse=True))
                    for item in group]
     con.executemany("""UPDATE listings SET series_hint=?, series_checked=?, specs_checked=?,

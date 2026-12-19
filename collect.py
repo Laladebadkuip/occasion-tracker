@@ -99,8 +99,9 @@ def export(con, data_dir, cfg):
     for car in state["cars"]:
         cid = car["id"]
         rows = [dict(r) for r in con.execute(
-            "SELECT * FROM listings WHERE car_id=? AND (active=1 OR last_seen>=?) ORDER BY first_seen DESC",
-            (cid, cutoff))]
+            """SELECT * FROM listings WHERE car_id=? AND (active=1 OR (last_seen>=? AND COALESCE(sale_state,'')!='sold')
+               OR (auction=1 AND sale_state='sold' AND sale_at>=?)) ORDER BY first_seen DESC""",
+            (cid, cutoff, time.time() - server.RESULT_DAYS * 86400))]
         for r in rows:
             r["source_name"] = names.get(r["source"], r["source"] or "")
             r["first_price_eur"] = server.to_eur(r["first_price"], r["currency"])

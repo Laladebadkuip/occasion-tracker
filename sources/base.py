@@ -5,9 +5,13 @@ A source module lives in sources/<key>.py and defines:
     KEY       = "marktplaats"                 # unique id, lowercase
     NAME      = "Marktplaats"                 # display name
     COUNTRIES = ["NL"]                        # ISO 3166-1 alpha-2 codes it covers ("GB" for the UK)
-    KIND      = "marketplace" | "classic" | "dealer" | "aggregator"
+    KIND      = "marketplace" | "classic" | "dealer" | "aggregator" | "auction" | "club"
     NOTES     = "one line on reliability / limits"
     DEFAULT_ON = True                         # optional; False = not pre-selected for new cars
+    BASE      = "https://www.marktplaats.nl"  # host of the advert pages, needed to read their details
+    LINK      = "https://..."                 # optional; search page a person can open
+    DETAILS   = False                         # optional; never read this site's advert pages
+    CRAWL_DELAY = 10                          # optional; seconds between two advert pages, when robots.txt asks
 
     def search(car: dict, countries: list[str], max_pages: int) -> SearchResult
 
@@ -162,8 +166,16 @@ def slug(text):
 
 def make_listing(source, id, url, title, price, *, version="", mileage=None, year=None, fuel="", gear="",
                  power="", image=None, country="", city="", seller="", currency="EUR", listed_at=None,
-                 color=None, description=None, url_color=None):
-    """Normalised listing. `price` is an int in `currency` (the app converts GBP/CHF to EUR for display)."""
+                 color=None, description=None, url_color=None,
+                 auction=False, sale_state="", sale_at=None, price_type="", estimate=""):
+    """Normalised listing. `price` is an int in `currency` (the app converts GBP/CHF to EUR for display).
+
+    Auction lots set auction=True and may have no price yet:
+      sale_state  "upcoming" | "live" | "available" (unsold, still offered) | "sold" (a past result)
+      sale_at     unix time the sale takes place, closes or took place
+      price_type  "bid" | "estimate" (the low estimate) | "sold"
+      estimate    the advertised range as text, e.g. "£20,000 - £25,000"
+    """
     import exterior
     from vehicle_specs import advertised
     listing = {
@@ -187,6 +199,9 @@ def make_listing(source, id, url, title, price, *, version="", mileage=None, yea
     elif paint:
         listing.update(color=paint, color_rank=rank)
     listing.update(advertised(description))
+    if auction:
+        listing.update(auction=1, sale_state=sale_state, sale_at=sale_at, price_type=price_type if price else "",
+                       estimate=estimate)
     return listing
 
 

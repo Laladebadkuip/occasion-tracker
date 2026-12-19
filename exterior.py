@@ -35,6 +35,26 @@ COLORS = {
     "Gold": "gold goud goldfarben dorado dore doree oro",
 }
 _NAMES = {name: color for color, names in COLORS.items() for name in names.split()}
+# Color fields of the other EU portals (pl pt ro da sv hu sk cs sl et lt bg). Several of these are ordinary words
+# elsewhere ("must", "sort", "hall"), so they only count when they are the whole value of a paint field.
+_LOCAL_COLORS = {name: color for color, names in {
+    "Black": "czarny preto negru sort svart fekete cierna cerna crna must juoda черен черна",
+    "White": "bialy branco alb hvid vit feher biela bila bela valge balta бял бяла",
+    "Silver": "srebrny prateado argintiu solv ezust strieborna stribrna srebrna hobe hobedane sidabrine сребрист сребърен",
+    "Gray": "szary grafitowy cinzento cinza gri gra szurke siva seda hall pilka сив тъмносив светлосив",
+    "Blue": "niebieski granatowy azul albastru bla kek modra modry sinine melyna син тъмносин светлосин",
+    "Red": "czerwony bordowy vermelho rosu rod piros cervena rdeca punane raudona червен бордо",
+    "Green": "zielony gron zold zelena roheline zalia зелен тъмнозелен",
+    "Yellow": "zolty amarelo galben gul sarga zlta zluta rumena kollane geltona жълт",
+    "Orange": "pomaranczowy laranja portocaliu narancs narancssarga oranzova oranzna oranz oranzine оранжев",
+    "Brown": "brazowy castanho maro brun barna hneda rjava pruun ruda кафяв",
+    "Beige": "bezowy bege bej bezs bezova bez smelio бежов",
+    "Purple": "fioletowy roxo mov lilla lila fialova vijolicna violetine лилав",
+    "Gold": "zloty dourado auriu guld arany zlata kuldne auksine златист",
+}.items() for name in names.split()}
+_LOCAL_FINISH = re.compile(
+    r"\b(?:metalli[ck]|metalik|metaliz\w*|metallfarve|metal|metalic|perlowy|perleffekt|matt?|lys|mork|ljus|jasny|ciemny|"
+    r"escuro|claro|inchis|deschis|sotet|vilagos|svetl[aeo]|tmav[ae]|temno|hele|tume|sviesi|tamsi|металик|металлик)\b")
 _LOTUS_PAINTS = {
     "azure blue": "Blue", "cobalt blue": "Blue", "ice blue": "Blue", "ice blau": "Blue",
     "laser blue": "Blue", "magnetic blue": "Blue", "nautilus blue": "Blue", "nightfall blue": "Blue",
@@ -150,6 +170,7 @@ _OTHER_CAR = re.compile(
 _VALUE_END = re.compile(r"[.;|\n]")
 _HTML_BREAK = re.compile(r"<(?:br\b[^>]*|/(?:div|p|li|tr|dt|dd)\s*)>", re.I)
 _HTML_TAG = re.compile(r"<[^>]*>")
+_STROKES = str.maketrans("łøđ", "lod")  # letters that Unicode does not split into a base letter and an accent
 
 
 def _fold(text):
@@ -180,6 +201,9 @@ def _text_colors(text):
 def _explicit_colors(value, depth=0):
     if isinstance(value, str):
         value = _fold(value[:150])
+        local = re.findall(r"\w+", _LOCAL_FINISH.sub(" ", value.translate(_STROKES)))
+        if local and all(word in _LOCAL_COLORS for word in local):
+            return {_LOCAL_COLORS[word] for word in local}, False
         return _text_colors(value), bool(_ALTERNATIVE.search(value))
     if isinstance(value, dict) and depth < 3:
         for keys in (_MANUFACTURER_PAINT_KEYS, _PAINT_KEYS):
@@ -666,7 +690,8 @@ def refresh_photos(con, cid, deadline=None):
     end = time.monotonic() + PHOTO_SECONDS
     deadline = end if deadline is None else min(end, deadline)
     rows = con.execute("""SELECT id, image, color_checked FROM listings
-        WHERE car_id = ? AND active = 1 AND color_rank = 0 AND COALESCE(color, '') = '' AND image LIKE 'https://%'
+        WHERE car_id = ? AND (active = 1 OR auction = 1) AND color_rank = 0 AND COALESCE(color, '') = ''
+        AND image LIKE 'https://%'
         AND (color_checked IS NULL OR color_checked < ?)
         ORDER BY color_checked IS NOT NULL, first_seen DESC, id LIMIT ?""",
                        (cid, now - PHOTO_RETRY, 8 * PHOTO_LIMIT)).fetchall()
@@ -677,6 +702,6 @@ def refresh_photos(con, cid, deadline=None):
                for image, color in _photo_results(photos, deadline) if color is not None
                for listing_id, previous_check in photos[image]]
     con.executemany("""UPDATE listings SET color = ?, color_estimated = ?, color_checked = ?
-        WHERE car_id = ? AND id = ? AND image = ? AND active = 1 AND color_checked IS ?
+        WHERE car_id = ? AND id = ? AND image = ? AND (active = 1 OR auction = 1) AND color_checked IS ?
         AND color_rank = 0 AND COALESCE(color, '') = ''""", checked)
     con.commit()

@@ -112,7 +112,8 @@ def parse_item(raw):
     title, _, version = title_full.partition(" - ")
     title = re.sub(r"^(19|20)\d{2}\s+", "", title).strip() or " ".join(x for x in [a.get("make"), a.get("model")] if x)
     price, currency, ptype = _price(raw.get("price"))
-    if ptype and "auction" in ptype.lower():
+    auction = "auction" in (ptype or "").lower()
+    if auction:
         version = ("Auction " + version).strip()
     mil = raw.get("mileage") or {}
     mileage = mil.get("quantity") if isinstance(mil, dict) else None
@@ -128,7 +129,8 @@ def parse_item(raw):
     return make_listing(KEY, raw.get("nid") or alias, url, title, price, version=version.strip(), mileage=mileage,
                         description=raw.get("description"), color=paint_field(raw, a),
                         year=year, image=img, country=raw.get("country") or a.get("country") or "",
-                        seller=raw.get("seller_name") or raw.get("seller_type") or "", currency=currency)
+                        seller=raw.get("seller_name") or raw.get("seller_type") or "", currency=currency,
+                        auction=auction, sale_state="upcoming", price_type="estimate")
 
 
 def parse_page(data):
