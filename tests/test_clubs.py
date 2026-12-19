@@ -127,6 +127,7 @@ class MileageTest(unittest.TestCase):
     def test_tyre_and_yearly_distances_are_not_the_mileage(self):
         self.assertIsNone(lotusforumde.km_in("letzte 3 Jahre keine 1.000km gefahren, Reifen unter 1.000 km gefahren"))
         self.assertEqual(lotusforumde.km_in("Reifen unter 1.000 km, Laufleistung 48.000km"), 48000)
+        self.assertEqual(lotusforumde.km_in("53.000 Meilen gelaufen, Reifen unter 1.000 km"), 85295)
 
 
 class ClubLotusFrTest(unittest.TestCase):

@@ -20,7 +20,7 @@ _UNWANTED = re.compile(r"\b(?:verkauft|sold|reserviert|suche|gesucht|felgen|räd
                        r"jantes|porte[- ]bagage)\b", re.I)
 _NUM = r"(\d{1,3}(?:[ .\u00a0'’]\d{3})+|\d{4,6})"
 _PRICE = re.compile(rf"{_NUM}(?:,-)?\s*(?:€|eur\b|euros?\b)|(?:€|prix\s*:?|preis\s*:?|vb\s*:?)\s*{_NUM}", re.I)
-_KM = re.compile(r"(\d{1,3}(?:[ .\u00a0'’,]\d{3})+|\d{3,6})\s*(km|miles?|mi)\b", re.I)
+_KM = re.compile(r"(\d{1,3}(?:[ .\u00a0'’,]\d{3})+|\d{3,6})\s*(km|miles?|mi|meilen)\b", re.I)
 _LESS = re.compile(r"\b(?:unter|keine|kaum|nur|weniger als|moins de|under|alle|tous les)\s+$", re.I)
 _POWER = re.compile(r"\b(\d{2,3})\s*(ps|hp|bhp|ch|cv|kw)\b", re.I)
 _YEAR = re.compile(r"(?:EZ|Erstzulassung|Baujahr|BJ|Ann[ée]e|circulation)\D{0,25}?(?:\d{1,2}[/.])?((?:19|20)\d{2})", re.I)
@@ -42,7 +42,7 @@ def km_in(text):
         value = digits(m[1])
         # "unter 1.000 km gefahren" is about the tyres or the last years
         if value and value < 400_000 and not _LESS.search(text[max(0, m.start() - 20):m.start()]):
-            best = max(best, round(value * (1.609344 if m[2].lower().startswith("mi") else 1)))
+            best = max(best, round(value * (1.609344 if m[2].lower().startswith("m") else 1)))
     return best or None
 
 

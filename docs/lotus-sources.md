@@ -77,6 +77,45 @@ AutoUncle France may include Leboncoin adverts. The number of matching Leboncoin
 
 The dashboard groups likely duplicates across sites after filtering by series. Matches need the same country, year, distance, price and currency, with no conflicting series. Choose **Show all ads** to see each record separately. The source count and market statistics still count individual ads. A matching ad never supplies a series tag to another listing.
 
+## December 2026: 31 more sources in the EU and UK
+
+First check from GitHub Actions on 19 December 2026, for the saved Elise search. Numbers change daily.
+
+| Source | Country | Type | First check |
+| --- | --- | --- | --- |
+| L’argus (`largus`) | FR | Aggregator | 56 Elises |
+| LesAnciennes (`lesanciennes`) | FR and neighbours | Classics | 13 Elises |
+| Coches.net (`cochesnet`) | ES | Marketplace | 12 Elises |
+| Automobile.it (`automobileit`) | IT | Marketplace | 7 Elises |
+| Lotus-Forum.de (`lotusforumde`) | DE | Forum | 4 Elises, at most 8 recent threads per scan |
+| Club Lotus (`clublotus`), Club Lotus France (`clublotusfr`) | GB, FR | Clubs | 2 Elises each |
+| Mobile.bg (`mobilebg`) | BG | Marketplace | 1 Elise |
+| Route 66 Auctions (`route66auctions`) | BE | Auction | 2 live lots. Ended auctions show no result. |
+| Iconic Auctioneers (`iconicauctioneers`) | GB | Auction | 3 results. Online timed sales are not read. |
+| Anglia Car Auctions (`angliacarauctions`) | GB | Auction | 1 result. Classic sales only. |
+| Brightwells (`brightwells`) | GB | Auction | Works, no Elise |
+| Otomoto, Standvirtual, Autovit, DBA, Bilweb, Autobazar.EU | PL, PT, RO, DK, SE, SK | Marketplaces | Work, no Elise |
+| LotusElan.net (`lotuselan`) | GB | Forum | Elan only, so nothing for the Elise search |
+| eBay UK (`ebayuk`) | GB | Marketplace and auction | Waits for a free API key |
+| Wallapop, DoneDeal, Bilbasen, Auto24, Autoplius, Avto.net, Használtautó | ES, IE, DK, EE, LT, SI, HU | Marketplaces | Refuse GitHub's servers |
+| Mathewsons, Historics, Manor Park Classics, H&H Classics | GB | Auctions | Show a bot check to GitHub's servers |
+
+A refused site is tried once per scan and starts working by itself if it lets the collector in.
+The tracker does not imitate a browser or solve bot checks for these sources.
+
+Not built, because the site's own rules do not allow it:
+
+- **Subito.it**: its robots.txt forbids automatic access without permission.
+- **Nettiauto.com**: its robots.txt reserves all rights against extracting content without written consent.
+- **Racecarsdirect.com**: its robots.txt closes the search page, and the open pages cannot be filtered by make.
+- **AutoTrader UK** and **leboncoin.fr**: see the ranked table above.
+
+### Auction lots
+
+Auction modules build rows with `make_lot()` from `sources/_site.py`. `sale_state` is `upcoming`, `live`, `available`
+(unsold, still offered) or `sold`. `price_type` says whether the price is a `bid`, the low `estimate` or the `sold` price.
+A lot can have no price. Past results of the last 365 days stay in the data and are read in full about once a day.
+
 ## Supplemental Elise scans
 
 GitHub Actions runs **Refresh supplemental listings** at 07:23 and 17:23 UTC.
