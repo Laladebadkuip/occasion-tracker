@@ -1,7 +1,7 @@
 name: Test dashboard
 on:
   push:
-    branches: ["codex/instant-listing-filters"]
+    branches: ["codex/**"]
   pull_request:
     branches: [main]
 permissions:

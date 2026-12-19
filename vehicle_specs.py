@@ -109,6 +109,8 @@ def _elise_power(listing, name, description):
     if re.search(r"\b(?:111[ -]?r|elise r|s2 r|2zz(?:-?ge)?)\b", name):
         return 189
     if re.search(r"\b(?:111[ -]?s|vvc)\b", name):
+        if year and year < 1999:
+            return None
         if series == "S1" or (not series and 1999 <= year <= 2000):
             return 143
         if (series == "S2" and (not year or year >= 2002)) or (not series and 2002 <= year <= 2006):

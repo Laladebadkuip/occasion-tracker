@@ -52,6 +52,13 @@ def check(browser, width):
         baseline = requests.copy()
         page.locator("#filter-toggle").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
+        page.locator('[data-select-all="country"]').click()
+        page.locator('label:has(input[name="country"][value="GB"])').click()
+        expect(cards).to_have_count(2)
+        page.locator("#filter-reset").click()
+        page.locator('[name="price-max"]').fill("32000")
+        expect(cards).to_have_count(0)
+        page.locator("#filter-reset").click()
         page.locator('[name="mileage-max"]').fill("50000")
         expect(cards).to_have_count(2)
         expect(cards.first.locator(".facts")).to_contain_text("≈189")

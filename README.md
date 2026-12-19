@@ -1,6 +1,6 @@
 # Occasion Tracker
 
-A private dashboard for used car listings across European sites. It runs on your own computer and opens in your browser at http://localhost:8642. Nothing is online.
+A dashboard for used car listings across European sites. Run it on GitHub Pages or on your own computer.
 
 ## Online version (GitHub, works on your phone)
 
@@ -10,7 +10,7 @@ One-time setup:
 1. Repo Settings > Pages > Source: **GitHub Actions**.
 2. Open the dashboard, tap the gear icon, and paste a fine-grained token (github.com/settings/personal-access-tokens/new): only this repository, permissions **Contents: Read and write** and **Actions: Read and write**. The token stays on that device. Do this once on each device you want to edit from; viewing works without it.
 
-Notes: GitHub can start scheduled runs a few minutes late. Some sites block GitHub's servers; their status line on the page then shows "blocked".
+In hourly mode, GitHub Actions checks at minutes 07, 22, 37 and 52 and after the supplemental job finishes. The first eligible run in each hour performs a full scan. Later runs skip collection if the hour is covered. GitHub can delay or drop scheduled jobs. Check the last successful refresh on the dashboard and individual website statuses for coverage.
 
 ## Run it on your own computer instead
 
@@ -21,15 +21,15 @@ Keep the window open while you want listings to refresh. Close it to stop. Your 
 
 ## Using it
 
-- **+ Add car**: make and model (for example Lotus / Elise), the countries and sites to search, and optional filters. Empty filters mean "show everything".
-- **Country chips** on a car's page switch countries on or off right away.
-- **Refresh** (top bar): every minute, hour, day, or only manually. Frequent refreshes only check the newest page of each site; a full scan runs at most once an hour. Sites may block you if you refresh every minute for long.
-- **Price history**: per listing (button on each card) and the model's median, average and price range over time (tab). History builds up with each full scan.
-- Each site's status shows under the country chips. A red message means that site blocked a request or changed its layout; other sites keep working.
+- Add a make and model. Each full scan checks every supported website and country for each saved car, including the UK. A site can still block requests or cap its search results.
+- Open Filters on the Listings tab to narrow the downloaded ads by country, website, exterior color, fuel, transmission, steering side, mileage, build year, bhp and euro price. Bounds are inclusive. Missing values stay visible. Reloading clears these selections.
+- The collector reads advertised power and converts units to bhp. When the model and version give enough evidence, it can estimate factory power for a Lotus Elise. Seller paint details take priority over photo estimates. An ≈ marks an estimate.
+- Photo checks use Pillow on the collector, with up to 16 images and a 12-second budget per car per full scan. An unclear photo leaves the color unknown. The collector saves the result, not the image.
+- Price history and market statistics cover the complete search. The card button opens an individual ad’s price history.
 
 ## Sites
 
-AutoScout24, Marktplaats, 2dehands, Mobile.de, Gaspedaal, AutoTrack, Kleinanzeigen, AutoUncle, Classic Trader, Car & Classic, Classic Driver, PistonHeads, Collecting Cars (live auctions), SELOC classifieds. See `docs/lotus-sources.md` for which sites matter most for a Lotus Elise and why.
+AutoScout24, Marktplaats, 2dehands, Mobile.de, Gaspedaal, AutoTrack, Kleinanzeigen, AutoUncle, Classic Trader, Car & Classic, Classic Driver, PistonHeads, Collecting Cars (live auctions), SELOC classifieds, viaBOVAG, AutoWereld, LotusForSale, Allon White, Hilton & Moss, Hofmann’s, Youcar, ParuVendu, Luxauto and UK Sports Cars. See `docs/lotus-sources.md` for which sites matter most for a Lotus Elise and why.
 
 ## For developers
 

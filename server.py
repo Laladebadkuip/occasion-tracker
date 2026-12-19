@@ -175,6 +175,7 @@ def _store(con, cid, src, items, now, watch=None):
                     and row["country"] in watch["countries"] and sources.apply_filters(watch, [row])):
                 con.execute("UPDATE listings SET active=1 WHERE car_id=? AND id=?", (cid, it["id"]))
             continue
+        changed = row is None or any(row[k] != it[k] for k in ("url", "title", "version", "year", "power"))
         if row is None:
             con.execute("""INSERT INTO listings(car_id,id,url,title,version,price,first_price,mileage,year,fuel,gear,
                            power,image,country,city,seller,first_seen,last_seen,active,source,currency,price_eur,listed_at)
@@ -186,7 +187,7 @@ def _store(con, cid, src, items, now, watch=None):
         else:
             if row["price"] != it["price"]:
                 con.execute("INSERT INTO prices VALUES(?,?,?,?)", (cid, it["id"], now, it["price"]))
-            if any(row[key] != it[key] for key in ("url", "title", "version", "year", "power")):
+            if changed:
                 con.execute("UPDATE listings SET series_hint=NULL, series_checked=NULL WHERE car_id=? AND id=?",
                             (cid, it["id"]))
             con.execute("""UPDATE listings SET url=?,title=?,version=?,price=?,mileage=?,year=?,fuel=?,gear=?,power=?,
@@ -196,8 +197,6 @@ def _store(con, cid, src, items, now, watch=None):
                          it["gear"], it["power"], it["image"], it["country"], it["city"], it["seller"], now, src, cur,
                          eur, it.get("listed_at"), cid, it["id"]))
 
-
-        changed = row is None or any(row[k] != it[k] for k in ("url", "title", "version", "year", "power"))
         image_changed = row is not None and it.get("image") and row["image"] != it["image"]
         color = exterior.color_from_text(it)
         if changed or image_changed or color or it.get("detail_bhp") or it.get("drive") or it.get("skip_estimate"):

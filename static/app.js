@@ -681,7 +681,7 @@ const FILTER_CATEGORIES = {
   country: "Countries", source: "Websites", color: "Exterior color",
   fuel: "Fuel", gear: "Transmission", drive: "Steering side",
 };
-const FILTER_RANGES = { mileage: "Mileage (km)", year: "Model year", bhp: "Power (bhp)", price: "Price (€)" };
+const FILTER_RANGES = { mileage: "Mileage (km)", year: "Build year", bhp: "Power (bhp)", price: "Price (€)" };
 const COLOR_SWATCHES = {
   Beige: "#dcc69f", Black: "#24262b", Blue: "#3768be", Brown: "#805538", Gold: "#b99a45", Gray: "#838790",
   Green: "#43845a", Orange: "#e07830", Pink: "#d781ae", Purple: "#875bad", Red: "#c23e43", Silver: "#b5bdca",
@@ -788,7 +788,9 @@ function mountListingFilters() {
           ${["min", "max"].map((end) => `<input type="number" inputmode="numeric" min="0" step="1" name="${field}-${end}" data-range="${field}" data-end="${end}" aria-label="${end === "min" ? "Minimum" : "Maximum"} ${label.toLowerCase()}" placeholder="${end === "min" ? "Min" : "Max"}" autocomplete="off" value="${q.ranges[field]?.[end] ?? ""}">`).join("")}
         </div></fieldset>`).join("")}</div>
       <div class="filter-categories">${Object.entries(FILTER_CATEGORIES).map(([field, label]) => `
-        <fieldset><legend>${label}</legend><div class="chips filter-options" data-choices="${field}"></div></fieldset>`).join("")}</div>
+        <fieldset><legend>${label}</legend><div class="chips filter-options" data-choices="${field}"></div>
+          ${["country", "source"].includes(field) ? `<button type="button" class="filter-select-all" data-select-all="${field}">Select all</button>` : ""}
+        </fieldset>`).join("")}</div>
       <p class="muted small filter-note">Listings with missing details stay visible.</p>
     </form>`;
   const toggle = $("#filter-toggle", root), panel = $("#filter-panel", root);
@@ -800,6 +802,15 @@ function mountListingFilters() {
   };
   $("#filter-reset", root).onclick = clearViewFilters;
   panel.onsubmit = (event) => event.preventDefault();
+  panel.onclick = (event) => {
+    const button = event.target.closest("[data-select-all]");
+    if (!button) return;
+    const field = button.dataset.selectAll;
+    const options = [...button.closest("fieldset").querySelectorAll("input")];
+    if (options.every((input) => input.checked)) delete q.choices[field];
+    else q.choices[field] = new Set(options.map((input) => input.value));
+    renderTab();
+  };
   panel.onchange = (event) => {
     const input = event.target;
     if (input.type !== "checkbox") return;
@@ -831,7 +842,16 @@ function renderFilterOptions(panel, q) {
       area.innerHTML = html;
       area.dataset.options = html;
     }
-    for (const input of area.querySelectorAll("input")) input.checked = q.choices[field]?.has(input.value) || false;
+    const selected = q.choices[field];
+    const inputs = area.querySelectorAll("input");
+    for (const input of inputs) input.checked = selected?.has(input.value) || false;
+    const selectAll = area.nextElementSibling;
+    if (selectAll) {
+      const all = selected?.size === inputs.length;
+      selectAll.hidden = !inputs.length;
+      selectAll.textContent = all ? "Clear selection" : "Select all";
+      selectAll.setAttribute("aria-label", all ? `Clear ${FILTER_CATEGORIES[field].toLowerCase()}` : `Select all ${FILTER_CATEGORIES[field].toLowerCase()}`);
+    }
   }
 }
 
