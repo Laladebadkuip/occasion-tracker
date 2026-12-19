@@ -740,6 +740,8 @@ function listingRangeValue(row, field, rates) {
 function matchesViewFilters(row, choices, ranges, rates) {
   for (const [field, selected] of Object.entries(choices)) {
     const value = listingChoice(row, field);
+    // A color choice is an explicit paint match, so unlabeled cars cannot match it.
+    if (field === "color" && !value) return false;
     if (value && !selected.has(value)) return false;
   }
   for (const [field, { min, max }] of Object.entries(ranges)) {
@@ -791,7 +793,7 @@ function mountListingFilters() {
         <fieldset><legend>${label}</legend><div class="chips filter-options" data-choices="${field}"></div>
           ${["country", "source"].includes(field) ? `<button type="button" class="filter-select-all" data-select-all="${field}">Select all</button>` : ""}
         </fieldset>`).join("")}</div>
-      <p class="muted small filter-note">Listings with missing details stay visible.</p>
+      <p class="muted small filter-note">Missing details stay visible, except when filtering by exterior color.</p>
     </form>`;
   const toggle = $("#filter-toggle", root), panel = $("#filter-panel", root);
   toggle.onclick = () => {
@@ -1138,11 +1140,12 @@ function listingCard(l, P, now, firstScan = 0) {
         `<span class="badge" title="Typical ${esc(band.label)} asking price ${eur(band.lo)}–${eur(band.hi)}">${l.price_eur < band.lo ? "Below" : "Above"} typical</span>` : ""}
     </div>
     <button class="icon-btn hist" data-hist title="Price history" aria-label="Price history for ${esc(title)}">${ICON.chart}</button>
-    <div class="title" title="${esc(title)}"><span class="clamp1">${esc(title)}</span>${color ? `<span class="paint" title="${l.color_estimated ? "Estimated exterior color" : "Exterior color"}">${paintSwatch(color)}${l.color_estimated ? "≈ " : ""}${esc(color)}</span>` : ""}</div>
+    <div class="title clamp1" title="${esc(title)}">${esc(title)}</div>
     <div class="byline">
       <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="clamp1">${esc(src)}</span>
         ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
-      <span class="when" title="${l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}${esc(whenText(l))}</span>
+      ${color ? `<span class="paint" title="${l.color_estimated ? "Estimated exterior color" : "Exterior color"}">${paintSwatch(color)}<span class="clamp1" title="${esc(color)}">${l.color_estimated ? "≈ " : ""}${esc(color)}</span></span>` : ""}
+      <span class="when" title="${l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}<span class="clamp1">${esc(whenText(l))}</span></span>
     </div>
     <div class="facts">
       <span title="Build year" aria-label="Build year ${esc(l.year || "unknown")}">${ICON.year}${esc(l.year || "–")}</span>

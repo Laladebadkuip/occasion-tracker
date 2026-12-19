@@ -14,13 +14,31 @@ COMMON = dict(active=1, source="one", source_name="One", first_seen=1000, last_s
 ROWS = [
     dict(COMMON, id="one:1", title="Lotus Elise A", year=2004, mileage=40000, bhp=189,
          country="NL", color="Blue", drive="LHD", gear="Manual", fuel="Petrol", bhp_estimated=True),
-    dict(COMMON, id="two:2", source="two", title="Lotus Elise B", year=2017, mileage=99000,
-         country="GB", color="Red", drive="RHD", gear="Automatic", fuel="Diesel", bhp=217),
+    dict(COMMON, id="two:2", source="two", title="Lotus Elise B " + "Sport Touring " * 8,
+         source_name="A dealer with a very long site name", listed_at=1500, year=2017, mileage=99000,
+         country="GB", color="Red", color_estimated=True, drive="RHD", gear="Automatic", fuel="Diesel", bhp=217),
     dict(COMMON, id="one:3", title="Lotus Elise C", country="NL", mileage=None, bhp=None),
 ]
 STATE = dict(cars=[dict(CAR, active=3, source_status=[])], generated=1500, last_refresh=1450,
              listings={"1": ROWS}, countries={"NL": "Netherlands", "GB": "United Kingdom"},
              sources=[{"key": "one", "name": "One"}, {"key": "two", "name": "Two"}])
+
+
+def check_columns(page, cards, width):
+    for layout in ("list", "compact", "grid"):
+        page.locator(f'[data-view="{layout}"]').click()
+        expect(page.locator("#results")).to_have_attribute("data-layout", layout)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (layout, width)
+        for selector, count in ((".paint", 2), (".when", 3)):
+            points = cards.locator(selector).evaluate_all("""nodes => nodes.map(n => {
+              const card = n.closest('article').getBoundingClientRect(), box = n.getBoundingClientRect();
+              const label = n.querySelector('.clamp1');
+              return [box.x-card.x, box.y-card.y, box.width, box.height, label.scrollWidth-label.clientWidth];
+            })""")
+            assert len(points) == count
+            for x, y, w, h, clipped in points:
+                assert w > 0 and h > 0 and clipped <= 1, (layout, width, selector, points)
+                assert abs(x-points[0][0]) < 1 and abs(y-points[0][1]) < 1, (layout, width, selector, points)
 
 
 def check(browser, width):
@@ -50,6 +68,7 @@ def check(browser, width):
         cards = page.locator("article.card")
         expect(cards).to_have_count(3)
         baseline = requests.copy()
+        check_columns(page, cards, width)
         page.locator("#filter-toggle").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
         page.locator('[data-select-all="country"]').click()
@@ -67,10 +86,30 @@ def check(browser, width):
         expect(cards.first).to_contain_text("Lotus Elise C")
         page.locator("#filter-reset").click()
         expect(cards).to_have_count(3)
-        for field, value in (("country", "NL"), ("color", "Blue"), ("drive", "LHD"),
+        blue = page.locator('label:has(input[name="color"][value="Blue"])')
+        red = page.locator('label:has(input[name="color"][value="Red"])')
+        blue.click()
+        expect(cards).to_have_count(1)
+        expect(cards.first.locator(".paint")).to_have_text("Blue")
+        red.click()
+        expect(cards).to_have_count(2)
+        expect(cards.locator(".paint")).to_have_count(2)
+        blue.click()
+        expect(cards).to_have_count(1)
+        expect(cards.first.locator(".paint")).to_contain_text("Red")
+        red.click()
+        expect(cards).to_have_count(3)
+        page.locator('label:has(input[name="country"][value="NL"])').click()
+        blue.click()
+        expect(cards).to_have_count(1)
+        page.locator("#filter-reset").click()
+        expect(cards).to_have_count(3)
+        for field, value in (("country", "NL"), ("drive", "LHD"),
                              ("source", "one"), ("gear", "manual"), ("fuel", "petrol")):
             page.locator(f'label:has(input[name="{field}"][value="{value}"])').click()
             expect(cards).to_have_count(2)
+            page.locator("#filter-reset").click()
+            expect(cards).to_have_count(3)
         page.locator('[name="year-max"]').fill("2003")
         expect(cards).to_have_count(1)
         assert baseline == requests, "a filter triggered a network read"
@@ -87,6 +126,6 @@ def check(browser, width):
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
-        for width in (1280, 375):
+        for width in (1440, 1280, 900, 768, 375):
             check(browser, width)
         browser.close()
