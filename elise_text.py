@@ -31,9 +31,12 @@ def _ad_fields(soup, source, structured=None):
     desc = soup.select_one('[class*="SellerNotesSection_content"], [data-cy="sellerNotesSection"], '
                            '#viewad-description-text, .Description-description, .Description-module-description, '
                            '.section-description, [data-testid="description"], '
-                           '[itemprop="description"]')
+                           '[itemprop="description"], #vehicle-description, .vehicle-description, .car-description')
     if desc:
-        yield desc.get_text(" ", strip=True), False
+        for br in desc.find_all("br"):
+            br.replace_with("\n")
+        yield desc.get_text(" ").strip(), False
+    products = []
     for tag in soup.select('script[type="application/ld+json"]'):
         try:
             data = json.loads(tag.string or "")
@@ -47,17 +50,22 @@ def _ad_fields(soup, source, structured=None):
         for item in data:
             if not isinstance(item, dict):
                 continue
+            if item.get("@type") in ("WebPage", "ItemPage") and isinstance(item.get("mainEntity"), dict):
+                item = item["mainEntity"]
             types = item.get("@type", [])
             if isinstance(types, str):
                 types = [types]
             if isinstance(types, list) and any(t in types for t in ("Car", "Vehicle", "Product")):
-                if structured is not None and not structured:
-                    structured.update(item)
-                for key in ("name", "model", "vehicleConfiguration", "description"):
-                    value = item.get(key)
-                    if isinstance(value, str):
-                        yield value, key != "description"
-                break
+                products.append((int("Car" in types or "Vehicle" in types), item))
+    if products:
+        # A generic Product (e.g. dealer merchandise) can precede the actual vehicle.
+        item = max(products, key=lambda entry: entry[0])[1]
+        if structured is not None:
+            structured.update(item)
+        for key in ("name", "model", "vehicleConfiguration", "description"):
+            value = item.get(key)
+            if isinstance(value, str):
+                yield value, key != "description"
 
 
 def _specs(soup, source):
@@ -108,9 +116,14 @@ def _specs(soup, source):
             yield "S1 Sport 160"
 
 
-_PAINT = ("exterior colour", "exterior color", "body colour", "body color", "colour", "color",
-          "kleur", "carrosseriekleur", "aussenfarbe", "außenfarbe", "farbe", "couleur extérieure",
-          "couleur carrosserie", "couleur", "colore esterno", "colore")
+_MANUFACTURER = ("manufacturer colour", "manufacturer color", "manufacturer's colour", "fabriekskleur",
+                 "kleurbeschrijving van fabrikant", "oorspronkelijke kleur", "farbe (hersteller)",
+                 "herstellerfarbe", "couleur constructeur", "colore originale")
+_PAINT = _MANUFACTURER + (
+    "exterior colour", "exterior color", "body colour", "body color", "paint colour", "paint color",
+    "carrosseriekleur", "kleur exterieur", "buitenkleur", "lakkleur", "aussenfarbe", "lackfarbe",
+    "couleur extérieure", "couleur exterieure", "couleur carrosserie", "couleur de carrosserie",
+    "colore esterno", "color exterior", "exterior", "colour", "color", "kleur", "farbe", "couleur", "colore")
 _POWER = ("power", "engine power", "horsepower", "vermogen kw (pk)", "vermogen", "leistung",
           "motorleistung", "puissance réelle", "puissance", "potenza")
 
@@ -119,18 +132,24 @@ def _detail_values(soup):
     """Read paired fields in definition lists, tables and single-row spec lists."""
     values = {}
     for node in soup.find_all(string=True):
-        if len(node) > 45 or node.parent.name not in ("dt", "td", "th", "div", "span", "b", "strong", "li", "label"):
+        if len(node) > 110 or node.parent.name not in ("dt", "td", "th", "div", "span", "b", "strong", "li", "label", "p"):
             continue
-        key = " ".join(node.split()).casefold().rstrip(" :")
+        name, _, inline = " ".join(node.split()).partition(":")
+        key = name.rstrip().casefold()
         if key not in _PAINT + _POWER or key in values:
             continue
         label = node.parent
         if label.find_parent(["aside", "nav", "footer"]):
             continue
-        if label.name == "li":
+        if inline.strip():
+            value = inline.strip()
+        elif label.name == "li":
             value = " ".join(label.stripped_strings)[len(node.strip()):].strip(" :")
         else:
             value = ""
+            # Labels are frequently wrapped in a span inside a dt, th or td.
+            if label.parent.name in ("dt", "th", "td"):
+                label = label.parent
             for sibling in label.next_siblings:
                 if getattr(sibling, "name", None) in ("dt", "th", "tr", "li"):
                     break
@@ -140,6 +159,39 @@ def _detail_values(soup):
         if 0 < len(value) <= 70:
             values[key] = value
     return values
+
+
+def _paint_evidence(soup, data, structured, fields, source):
+    """Read only the advertised vehicle, from most specific to least specific."""
+    vehicle = {}
+    if source in ("autoscout24", "seller"):
+        script = soup.select_one("script#__NEXT_DATA__")
+        if script:
+            try:
+                details = json.loads(script.string or "")["props"]["pageProps"]["listingDetails"]
+                if isinstance(details["vehicle"], dict):
+                    vehicle = details["vehicle"]
+            except (ValueError, TypeError, KeyError, RecursionError):
+                pass
+    direct = exterior.SELLER if source == "seller" else exterior.DETAIL
+    values = [data.get(k) for k in _MANUFACTURER]
+    values += [vehicle.get("bodyColorOriginal"), structured.get("manufacturerColor")]
+    values += [data.get(k) for k in _PAINT[len(_MANUFACTURER):]]
+    values += [vehicle.get("bodyColor"), vehicle.get("bodyColorRaw")]
+    values += [structured.get(k) for k in ("exteriorColor", "exteriorColour", "bodyColor", "color", "colour")]
+    for value in values:
+        if paint := exterior.explicit_paint(value):
+            return paint, direct
+    # Examine each field separately. Joining meta text and the seller's notes
+    # lets an unrelated headline change the meaning of the last paint phrase.
+    paints = {exterior.color_from_text({"description": text}) for text, headline in fields if not headline}
+    paints.discard("")
+    if len(paints) == 1:
+        return paints.pop(), exterior.SELLER if source == "seller" else exterior.DESCRIPTION
+    if paints or any(values):
+        return "", 0
+    title = " ".join(t for t, headline in fields if headline)
+    return exterior.color_from_text({"title": title}), exterior.TITLE
 
 
 def _engine_power(item):
@@ -157,6 +209,9 @@ def _engine_power(item):
 def page_hint(page, source, evidence=None):
     """Keep only model markers and normalized specifications."""
     soup = BeautifulSoup(page, "html.parser")
+    for extra in soup.select('aside, nav, footer, [data-testid="similar-listings"], '
+                             '.related-listings, .related-vehicles, .recommended-cars'):
+        extra.decompose()
     signals = set(_specs(soup, source))
     structured = {}
     fields = list(_ad_fields(soup, source, structured))
@@ -167,11 +222,9 @@ def page_hint(page, source, evidence=None):
         evidence.update(vehicle_specs.advertised(description))
         evidence.update(vehicle_specs.advertised(_engine_power(structured)))
         evidence.update(vehicle_specs.advertised(explicit))
-        paint = next((data[k] for k in _PAINT if data.get(k)), "")
-        color = exterior.color_from_text(dict(exterior_color=paint, color=structured.get("color"),
-                          description=description, title=" ".join(t for t, headline in fields if headline)))
-        if color:
-            evidence["color"] = color
+        color, rank = _paint_evidence(soup, data, structured, fields, source)
+        if color and rank >= evidence.get("color_rank", 0):
+            evidence.update(color=color, color_rank=rank)
     for text, headline in fields:
         text = " ".join(text.lower().split())
         if not headline and "<" in text:
@@ -281,15 +334,14 @@ def fetch_hint(url, source, evidence=None):
 
 
 def refresh_hints(con, cid):
-    """Prioritize missing specifications and bound network work per site and scan."""
+    """Revisit advertised paint even for cars with full search-result data."""
     now = time.time()
     rows = con.execute("""SELECT * FROM listings WHERE car_id=? AND active=1 AND (
         ((year IS NULL OR year<=2001) AND (series_checked IS NULL OR series_checked<?))
-        OR ((COALESCE(color,'')='' OR color_estimated=1 OR
-            (COALESCE(power,'')='' AND detail_bhp IS NULL))
-            AND (specs_checked IS NULL OR specs_checked<?)))
+        OR specs_checked IS NULL OR specs_checked<?)
         ORDER BY specs_checked, (COALESCE(power,'')='' AND detail_bhp IS NULL) DESC,
-                 COALESCE(color,'')='' DESC, first_seen DESC""", (cid, now - 86400, now - 7*86400)).fetchall()
+                 color_estimated DESC, COALESCE(color,'')='' DESC, color_rank, first_seen DESC""",
+                       (cid, now - 86400, now - 7*86400)).fetchall()
     hosts = {}
     for row in rows:
         url, source = row["url"], row["source"]
@@ -297,18 +349,20 @@ def refresh_hints(con, cid):
             source = "autouncle"
         if not url or not _allowed(source, url):
             continue
-        needs_specs = (not row["specs_checked"] or row["specs_checked"] < now - 7*86400) and (
-            not row["color"] or row["color_estimated"] or not (row["power"] or row["detail_bhp"]))
+        needs_specs = not row["specs_checked"] or row["specs_checked"] < now - 7*86400
         if not needs_specs and classify.series_tags(f"{row['title']} {row['version']}") & {"S2", "S3"}:
             continue
         hosts.setdefault(urlsplit(url).netloc, []).append((dict(row), source))
     if not hosts:
         return
     # Share the budget across hosts. One sequential batch per listing host.
-    deadline = time.monotonic() + 90
+    # Allow a longer first pass after migration. Keep the regular hourly
+    # budget small, and give each site at most one request at a time.
+    backfill = sum(r["specs_checked"] is None for r in rows) > 250
+    deadline = time.monotonic() + (420 if backfill else 90)
     batches = {host: [] for host in hosts}
-    budget = 90
-    for i in range(35):
+    budget = 500 if backfill else 90
+    for i in range(180 if backfill else 35):
         for host, candidates in hosts.items():
             if budget and i < len(candidates):
                 batches[host].append(candidates[i])
@@ -333,9 +387,11 @@ def refresh_hints(con, cid):
                 hint = previous if hint in previous else f"{previous} {hint}"
             if row["year"] and row["year"] > 2001:
                 hint = row["series_hint"]
-            paint = evidence.get("color") if not row["color"] or row["color_estimated"] else None
+            rank = evidence.get("color_rank", 0)
+            paint = evidence.get("color") if rank >= row["color_rank"] else None
             updates.append((hint, now, now, evidence.get("detail_bhp"), evidence.get("drive"),
-                            evidence.get("skip_estimate", 0), paint, paint, cid, row["id"]))
+                            evidence.get("skip_estimate", 0), paint, rank if paint else None,
+                            int(rank == exterior.TITLE) if paint else None, cid, row["id"], row["url"]))
         return updates
 
     with ThreadPoolExecutor(max_workers=5) as pool:
@@ -344,6 +400,7 @@ def refresh_hints(con, cid):
     con.executemany("""UPDATE listings SET series_hint=?, series_checked=?, specs_checked=?,
                     detail_bhp=COALESCE(?,detail_bhp), drive=COALESCE(?,drive),
                     skip_estimate=MAX(skip_estimate,?), color=COALESCE(?,color),
-                    color_estimated=CASE WHEN ? IS NOT NULL THEN 0 ELSE color_estimated END
-                    WHERE car_id=? AND id=?""", updates)
+                    color_rank=COALESCE(?,color_rank), color_estimated=COALESCE(?,color_estimated)
+                    WHERE car_id=? AND id=? AND url=?""", updates)
     con.commit()
+    print(f"Checked specifications on {len(updates)} ads, accepted {sum(bool(u[6]) for u in updates)} paint readings")

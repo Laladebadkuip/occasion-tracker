@@ -56,6 +56,31 @@ class TextColorTests(unittest.TestCase):
         self.assertEqual(exterior.color_from_text({"color": "SCHWARZMETALLIC"}), "Black")
         self.assertEqual(exterior.color_from_text({"color": "Red / White", "title": "Red Elise"}), "")
 
+    def test_normalizes_structured_paint_values(self):
+        cases = (
+            ({"name": "Blau", "value": "BLUE"}, "Blue"),
+            ({"id": 3, "value": {"label": "Gris argent métallisé"}}, "Silver"),
+            ({"name": "Gray", "manufacturerColor": "New Aluminium"}, "Silver"),
+            ({"name": "Red", "value": "Blue"}, ""),
+            ({"interiorColor": "Red", "id": 4}, ""),
+            ("Storm-Titanium metallic", "Gray"),
+            ("Calypso Red over White with Black and Red leather", ""),
+            ("Black Pack", ""),
+            ("Gold Leaf", ""),
+            ("White / Multicolour", ""),
+        )
+        for paint, expected in cases:
+            with self.subTest(paint=paint):
+                self.assertEqual(exterior.explicit_paint(paint), expected)
+
+    def test_seller_paint_can_resolve_a_structured_alternative(self):
+        self.assertEqual(exterior.color_from_text({
+            "color": "Zilver of Grijs", "description": "Gespoten in Storm Titanium.",
+        }), "Gray")
+        self.assertEqual(exterior.color_from_text({
+            "color": "Zilver of Grijs", "title": "Silver Elise",
+        }), "")
+
     def test_exterior_details_in_multiple_languages(self):
         cases = (
             ("Exterior Colour: Blue Interior Colour: Red", "Blue"),
@@ -63,6 +88,16 @@ class TextColorTests(unittest.TestCase):
             ("Couleur extérieure : Bleu métal, intérieur noir.", "Blue"),
             ("Gespoten in Norfolk Mustard met zwart leder.", "Yellow"),
             ("Finished in Lotus Calypso Red with a black soft top.", "Red"),
+            ("Solar Yellow Metallic, ich biete meinen Lotus Elise an.", "Yellow"),
+            ("The Azure Blue exterior is complemented by the black leather interior.", "Blue"),
+            ("Storm Titanium with red leather interior.", "Gray"),
+            ("Kleur: Grijs metallic Referentienummer 1234", "Gray"),
+            ("Sa couleur d’origine est Storm Titanium.", "Gray"),
+            ("Colore esterno: Rossa. Colore interni: Neri.", "Red"),
+            ("<p>Au&szlig;enfarbe:<br> Dunkelgrau Metallic</p><p>Verdeck: Schwarz</p>", "Gray"),
+            ("Originally finished in silver, now resprayed in British Racing Green.", "Green"),
+            ("Calypso Red over White with Black and Red leather.", ""),
+            ("Finished in Blue with Red bodywork.", ""),
             ("Colour: black and white", ""),
         )
         for description, expected in cases:
@@ -74,10 +109,15 @@ class TextColorTests(unittest.TestCase):
         self.assertEqual(exterior.color_from_text({"title": "Lotus Elise 111R, lichtblauw"}), "Blue")
         self.assertEqual(exterior.color_from_text({"title": "Elise 111R met zwarte velgen"}), "")
         self.assertEqual(exterior.color_from_text({"title": "Lotus Elise | Blue Alcantara Seats"}), "")
+        self.assertEqual(exterior.color_from_text({"version": "Edizione limitata Type 49 Gold Leaf"}), "")
+        self.assertEqual(exterior.color_from_text({"title": "Elise in solid red with blue and white stripes"}), "Red")
+        self.assertEqual(exterior.color_from_text({"title": "Elise | Wheel Colour: Blue"}), "")
 
     def test_unrelated_text_and_interior_color_are_unknown(self):
         for description in ("A blue Lotus was seen in one of the pictures",
-                            "Interieur kleur: zwart", "Finished in black leather"):
+                            "Interieur kleur: zwart", "Finished in black leather",
+                            "Wheels freshly painted in black", "Couleur de la sellerie: noir",
+                            "The black and red leather is new.", "Leather seats are finished in blue"):
             with self.subTest(description=description):
                 self.assertEqual(exterior.color_from_text({"description": description}), "")
 

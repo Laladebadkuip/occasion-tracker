@@ -1,5 +1,6 @@
 """Normalize advertised exterior colors and estimate some missing colors from photos."""
 import colorsys
+import html
 import http.client
 import io
 import ipaddress
@@ -13,88 +14,164 @@ from collections import Counter, defaultdict, deque
 from contextlib import contextmanager
 from urllib.parse import urljoin, urlsplit
 
+# Stored with each color so a weaker signal cannot undo a seller correction.
+# Zero is reserved for photo estimates and legacy observations.
+TITLE, URL, DESCRIPTION, FEED, DETAIL, SELLER = range(1, 7)
+
 COLORS = {
-    "Black": "black zwart schwarz schwarze schwarzer schwarzes schwarzem schwarzen noir noire nero negra negro",
+    "Black": "black zwart zwarte schwarz schwarze schwarzer schwarzes schwarzem schwarzen noir noire nero nera negra negro",
     "White": "white wit weiss weisse weisser weisses weissem weissen blanc blanche bianco blanca blanco",
-    "Silver": "silver zilver zilvergrijs zilvergrijze silber silbergrau argent argente argentee argento plata",
-    "Gray": "gray grey grijs grijze grau graue grauer graues grauem grauen gris grise grigio graphit graphite anthracite antraciet anthrazit",
-    "Blue": "blue blauw blauwe lichtblauw donkerblauw blau blaue blauer blaues blauem blauen hellblau dunkelblau bleu bleue blu azzurro azul",
-    "Red": "red rood rode donkerrood rot rote roter rotes rotem roten dunkelrot rouge rosso roja rojo bordeaux burgundy maroon",
-    "Green": "green groen groene donkergroen lichtgroen grun grune gruner grunes grunem grunen dunkelgrun hellgrun vert verte verde",
+    "Silver": "silver zilver zilveren zilvergrijs zilvergrijze silber silbern silbergrau argent argente argentee argento plata plateado",
+    "Gray": "gray grey grijs grijze donkergrijs lichtgrijs grau graue grauer graues grauem grauen dunkelgrau hellgrau gris grise grigio grigia grafiet graphit graphite anthracite antraciet anthrazit gunmetal",
+    "Blue": "blue blauw blauwe lichtblauw lichtblauwe donkerblauw donkerblauwe blau blaue blauer blaues blauem blauen hellblau dunkelblau bleu bleue blu azzurro azzurra azul",
+    "Red": "red rood rode donkerrood donkerrode rot rote roter rotes rotem roten dunkelrot rouge rosso rossa roja rojo bordeaux burgundy maroon",
+    "Green": "green groen groene donkergroen donkergroene lichtgroen lichtgroene grun grune gruner grunes grunem grunen dunkelgrun hellgrun vert verte verde",
     "Yellow": "yellow geel gele gelb gelbe gelber gelbes gelbem gelben jaune giallo amarillo",
-    "Orange": "orange oranje naranja arancione",
-    "Brown": "brown bruin bruine braun braune braunes brauner marron brun brune marrone",
+    "Orange": "orange oranje naranja arancio arancione",
+    "Brown": "brown bruin bruine braun braune braunes brauner braunen braunem marron brun brune marrone",
     "Beige": "beige cream creme ivory ivoire ivoor elfenbein avorio champagne",
     "Purple": "purple violet violette lila paars paarse aubergine viola morado",
     "Pink": "pink roze rose rosa",
     "Gold": "gold goud goldfarben dorado dore doree oro",
 }
 _NAMES = {name: color for color, names in COLORS.items() for name in names.split()}
+_LOTUS_PAINTS = {
+    "azure blue": "Blue", "laser blue": "Blue", "nautilus blue": "Blue",
+    "ardent red": "Red", "calypso red": "Red", "chrome orange": "Orange",
+    "british racing green": "Green", "racing green": "Green", "krypton green": "Green",
+    "scandal green": "Green", "isotope green": "Green",
+    "norfolk mustard": "Yellow", "solar yellow": "Yellow", "saffron yellow": "Yellow",
+    "storm titanium": "Gray", "starlight black": "Black",
+    "new aluminium": "Silver", "new aluminum": "Silver", "old english white": "White",
+}
+_NAMES.update(_LOTUS_PAINTS)
 _NAMES.update({
-    "british racing green": "Green", "racing green": "Green", "brg": "Green",
-    "storm titanium": "Gray", "norfolk mustard": "Yellow", "silver grey": "Silver",
-    "silver gray": "Silver", "gris argent": "Silver", "grijs zilver": "Silver",
-    "silber grau": "Silver", "gris anthracite": "Gray", "bleu nuit": "Blue",
-    "rouge bordeaux": "Red",
+    "brg": "Green", "titanium silver": "Silver", "silver grey": "Silver",
+    "silver gray": "Silver", "gris argent": "Silver", "gris argente": "Silver",
+    "grijs zilver": "Silver", "silber grau": "Silver", "gris anthracite": "Gray",
+    "bleu nuit": "Blue", "rouge bordeaux": "Red",
+    "two tone": "", "two toned": "", "multi color": "", "multi colour": "",
+    "multicolor": "", "multicolour": "", "bicolore": "", "zweifarbig": "",
+    "mehrfarbig": "", "tweekleurig": "", "meerkleurig": "",
 })
+
+
+def _name_pattern(name):
+    return r"[ \t-]+".join(map(re.escape, name.split()))
+
+
 _COLOR_WORD = re.compile(
-    r"\b(" + "|".join(sorted(_NAMES, key=len, reverse=True)) + r")(?:metallic|metaal)?\b"
+    r"\b(" + "|".join(map(_name_pattern, sorted(_NAMES, key=len, reverse=True)))
+    + r")(?:metallic|metallise[e]?|metallizzato|metaal)?\b"
 )
-_FIELDS = ("exterior_color", "exterior_colour", "exteriorColor", "exteriorColour", "color", "colour",
-           "kleur", "carrosseriekleur", "aussenfarbe", "außenfarbe", "couleur")
-_LABEL = (r"(?:(?:exterior|body|paint) (?:colou?r|paint)|exterior|exterieur|aussenfarbe|"
-          r"carrosseriekleur|lakkleur|couleur(?: (?:exterieure|carrosserie))?|kleur|farbe|colou?r)")
-_INTERIOR_LABEL = r"(?:interior|interieur|innenraum|innenausstattung|trim|bekleding|sellerie)"
+_ALTERNATIVE = re.compile(_COLOR_WORD.pattern + r" (?:or|of|oder|ou|oppure|o) " + _COLOR_WORD.pattern)
+_COLOR_JOIN = r"\s*(?:[/&]|\b(?:and|en|und|et|e|y)\b)\s*"
+_FIELDS = ("exterior_color", "exterior_colour", "exteriorColor", "exteriorColour", "bodyColor", "bodyColour",
+           "carrosseriekleur", "lakkleur", "aussenfarbe", "außenfarbe", "color", "colour", "kleur",
+           "farbe", "couleur", "colore")
+_PAINT_KEYS = ("label", "value", "text", "name", "displayName", "localizedName", "displayValue",
+               "colorName", "colourName", "color", "colour")
+_MANUFACTURER_PAINT_KEYS = ("manufacturerColor", "manufacturerColour", "paintName")
+_LABEL = (r"(?:(?:exterior|body(?:work)?|paint) (?:colou?r|paint)|exterior|exterieur|aussenfarbe|"
+          r"lackfarbe|carrosseriekleur|lakkleur|couleur(?: (?:exterieure|(?:de (?:la )?)?carrosserie))?|"
+          r"colore(?: (?:esterno|carrozzeria))?|color exterior|kleur|farbe|colou?r|peinture)")
+_TRIM = (r"interior|interieur|interni?|innenraum|innenausstattung|innenfarbe|innere|trim|leather|leder|cuir|pelle|"
+         r"alcantara|upholstery|bekleding|sellerie|(?:soft[ -]?)?top|hard[ -]?top|roof|dak|dach|verdeck|capote|toit|"
+         r"wheels?|velgen?|felgen?|jantes?|cerchi|llantas?|seats?|stoelen?|sitz(?:e|en)?|sieges?|sedili|"
+         r"calipers?|remklauwen|bremssattel|etriers?|pinze|brake pads?|pack(?:age)?|edition|line|bull|"
+         r"badges?|logos?|stripes?|strips?|strepen|streifen|bandes?|stitching|surpiqures?|naht|stiksels?|"
+         r"decals?|stickers?|livery|accents?|details?|mirrors?|spiegels?|retroviseurs?|steering wheel|"
+         r"dashboard|roll bar|exhaust|splitter|diffuser|spoiler|wing|grilles?|covers?|couvre[ -]capote")
+_TRIM_LABEL = (r"(?:" + _TRIM + r")(?: (?:" + _LABEL + r"))?|(?:" + _LABEL + r") "
+               r"(?:(?:de|du|der|des|del|dei) (?:la |les )?)?(?:" + _TRIM + r")")
 _FIELD_LABEL = re.compile(
-    r"\b(?:(?P<interior>" + _INTERIOR_LABEL + r")(?: " + _LABEL + r")?|" + _LABEL + r")\s*[:=]\s*"
+    r"\b(?:(?P<trim>" + _TRIM_LABEL + r")|" + _LABEL + r")(?:\s*[:=]|\s+[-\u2013\u2014])\s*"
 )
 _PAINT_PHRASE = re.compile(
-    r"\b(?:finished in|painted in|exterior (?:in|is)|bodywork (?:in|is)|"
-    r"uitgevoerd in|gespoten in|carrosserie in|afgewerkt in|lackiert in|aussenfarbe (?:ist|in)|"
-    r"karosserie in|peinte? en|carrosserie en|exterieur en|teinte)\s+", re.I
+    r"\b(?:(?:finished|painted|repainted|resprayed|presented|offered) in|"
+    r"(?:exterior|bodywork|body) (?:in|is)|"
+    r"(?:uitgevoerd|gespoten|carrosserie|afgewerkt|overgespoten) in|lakkleur is|kleur is|"
+    r"(?:lackiert|karosserie) in|aussenfarbe (?:ist|in)|"
+    r"(?:peints?|peintes?|repeints?|repeintes?|carrosserie|exterieur) en|de couleur|"
+    r"couleur(?: d['’]origine| exterieure)? est|"
+    r"(?:verniciat[oa]|riverniciat[oa]|carrozzeria) in|(?:di )?colore esterno|"
+    r"(?:pintad[oa]|carroceria) en|de color)\s+"
 )
-_TRIM = (r"interior|interieur|innenraum|innenausstattung|innere|trim|leather|leder|cuir|"
-         r"alfantara|alcantara|upholstery|bekleding|sellerie|(?:soft[ -]?)?top|hard[ -]?top|"
-         r"roof|dak|dach|verdeck|capote|toit|wheels?|velgen?|felgen?|jantes?|"
-         r"seats?|stoelen?|sitz(?:e|en)?|sieges?|calipers?|pack|edition|label|line|bull")
-_TRIM_AFTER = re.compile(r"^[\s-]*(?:(?:\w+[ -]){0,1})(?:" + _TRIM + r")\b")
-_TRIM_BEFORE = re.compile(r"\b(?:" + _TRIM + r")[\s:=]+(?:(?:in|en|is|ist)\s+)?$")
-_VALUE_END = re.compile(r"[.;|\n]|\b(?:with|met|mit|avec)\s+(?=\w)")
-_WORDS_BEFORE_PAINT = 4
+_PAINT_NOUN = re.compile(_COLOR_WORD.pattern + r"(?: metallic| metallisee?)? (?:exterior|bodywork|paintwork|"
+                         r"carrosserie|karosserie|carrozzeria)\b")
+_LEADING_PAINT = re.compile(r"^\s*[\"']?(?:lotus )?(?:" + "|".join(map(_name_pattern, _LOTUS_PAINTS)) + r")\b")
+_TRIM_MODIFIERS = (r"painted|forged|alloy|staggered|canvas|cloth|fabric|sport|sports|textile|tissu|"
+                   r"contrast|contrasting|carbon|metallic|alliage|alu|aluminium|corsa")
+_TRIM_AFTER = re.compile(r"^(?:" + _COLOR_JOIN + _COLOR_WORD.pattern + r"){0,2}[\s-]*(?:(?:"
+                         + _TRIM_MODIFIERS + r")[ -]+){0,2}(?:" + _TRIM + r")\b")
+_TRIM_BEFORE = re.compile(r"\b(?:" + _TRIM + r")\b(?:\s+(?:" + _TRIM_MODIFIERS
+                          + r"|in|en|is|ist|are|sind|has|have|been|made|of|di|de|"
+                          r"colou?r|kleur|farbe|couleur|colore|freshly|recently|newly|professionally)){0,3}[\s:=]+"
+                          + r"(?:" + _COLOR_WORD.pattern + _COLOR_JOIN + r"){0,2}$")
+_NON_PAINT_NAMES = re.compile(r"\b(?:gold[ -]+leaf|allon[ -]+white|red[ -]+bull|black[ -]+label)\b")
+_HISTORIC_PAINT = re.compile(r"\b(?:not|no|niet|nicht|pas|originally|previously|formerly|initially|voorheen|oorspronkelijk|"
+                             r"ursprunglich|vormals|anciennement|auparavant|initialement|originariamente)\s*$")
+_VALUE_END = re.compile(r"[.;|\n]")
+_HTML_BREAK = re.compile(r"<(?:br\b[^>]*|/(?:div|p|li|tr|dt|dd)\s*)>", re.I)
 _HTML_TAG = re.compile(r"<[^>]*>")
 
 
 def _fold(text):
-    return "".join(
-        c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c)
-    )
+    text = html.unescape(text)
+    text = _HTML_TAG.sub(" ", _HTML_BREAK.sub("\n", text))
+    text = text.replace("_", " ").replace("\u2011", "-").replace("\u2010", "-")
+    folded = "".join(c for c in unicodedata.normalize("NFKD", text.casefold())
+                     if not unicodedata.combining(c))
+    return re.sub(r"[^\S\n]+", " ", folded)
 
 
 def _text_colors(text):
+    text = _NON_PAINT_NAMES.sub(" ", text)
     result = set()
     for match in _COLOR_WORD.finditer(text):
-        before, after = text[:match.start()], text[match.end():]
-        if _TRIM_BEFORE.search(before) or _TRIM_AFTER.search(after):
+        before = text[max(0, match.start() - 100):match.start()]
+        after = text[match.end():match.end() + 100]
+        if _TRIM_BEFORE.search(before) or _TRIM_AFTER.search(after) or _HISTORIC_PAINT.search(before):
             continue
-        result.add(_NAMES[match[1]])
+        result.add(_NAMES[re.sub(r"[ \t-]+", " ", match[1])])
     return result
 
 
-def _explicit_colors(text):
-    if not isinstance(text, str):
-        return set()
-    # Preserve multiple paint colors as ambiguous, except for known paint names.
-    return {_NAMES[match[1]] for match in _COLOR_WORD.finditer(_fold(text[:150]))}
+def _explicit_colors(value, depth=0):
+    if isinstance(value, str):
+        value = _fold(value[:150])
+        return _text_colors(value), bool(_ALTERNATIVE.search(value))
+    if isinstance(value, dict) and depth < 3:
+        for keys in (_MANUFACTURER_PAINT_KEYS, _PAINT_KEYS):
+            options = [_explicit_colors(value[key], depth + 1) for key in keys if key in value]
+            colors = set().union(*(colors for colors, _ in options))
+            if colors:
+                return colors, any(alternatives for _, alternatives in options)
+    return set(), False
+
+
+def _single_color(colors):
+    return next(iter(colors)) if len(colors) == 1 else ""
+
+
+def explicit_paint(value):
+    """Normalize a structured exterior paint value to a single color."""
+    colors, _ = _explicit_colors(value)
+    return _single_color(colors)
 
 
 def color_from_text(listing):
     """Return a single quoted or written color in English, or an empty string."""
+    needs_stated_paint = False
     for field in _FIELDS:
-        colors = _explicit_colors(listing.get(field))
+        colors, alternatives = _explicit_colors(listing.get(field))
         if colors:
-            return next(iter(colors)) if len(colors) == 1 else ""
+            if len(colors) == 1 or not alternatives:
+                return _single_color(colors)
+            needs_stated_paint = True
+            break
 
-    texts = [_fold(_HTML_TAG.sub(" ", value[:10000]))
+    texts = [_fold(value[:10000])
              for field in ("title", "version", "description", "listing_text")
              if isinstance((value := listing.get(field)), str)]
     stated = set()
@@ -102,16 +179,27 @@ def color_from_text(listing):
     for value in texts:
         labels = list(_FIELD_LABEL.finditer(value))
         for i, match in enumerate(labels):
-            if match["interior"] is None:
+            if match["trim"] is None:
                 end = labels[i + 1].start() if i + 1 < len(labels) else len(value)
-                candidate = _VALUE_END.split(value[match.end():min(end, match.end() + 70)], maxsplit=1)[0]
+                candidate = _VALUE_END.split(value[match.end():min(end, match.end() + 100)], maxsplit=1)[0]
                 stated.update(_text_colors(candidate))
         for match in _PAINT_PHRASE.finditer(value):
-            candidate = _VALUE_END.split(value[match.end():match.end() + 70], maxsplit=1)[0]
-            painted.update(_text_colors(" ".join(candidate.split()[:_WORDS_BEFORE_PAINT + 1])))
+            before = value[max(0, match.start() - 70):match.start()]
+            if _TRIM_BEFORE.search(before) or _HISTORIC_PAINT.search(before):
+                continue
+            candidate = _VALUE_END.split(value[match.end():match.end() + 100], maxsplit=1)[0]
+            painted.update(_text_colors(candidate))
+        for match in _PAINT_NOUN.finditer(value):
+            candidate = _VALUE_END.split(value[max(0, match.start() - 70):match.end()])[-1]
+            painted.update(_text_colors(candidate))
+        if _LEADING_PAINT.match(value):
+            candidate = _VALUE_END.split(value[:100], maxsplit=1)[0]
+            painted.update(_text_colors(candidate))
     for colors in (stated, painted):
         if colors:
-            return next(iter(colors)) if len(colors) == 1 else ""
+            return _single_color(colors)
+    if needs_stated_paint:
+        return ""
 
     # A bare color in a headline can describe the car. Free-form prose can
     # mention another car, a wheel or an interior, so requires a paint phrase.
@@ -120,11 +208,8 @@ def color_from_text(listing):
         value = listing.get(field)
         if isinstance(value, str):
             headline = _fold(value[:300])
-            headline = re.split(r"\b(?:with|met|mit|avec|interior|interieur|innenausstattung)\b", headline,
-                                maxsplit=1)[0]
-            headline = re.sub(r"\ballon white\b", "", headline)
             colors.update(_text_colors(headline))
-    return next(iter(colors)) if len(colors) == 1 else ""
+    return _single_color(colors)
 
 
 PHOTO_LIMIT = 96

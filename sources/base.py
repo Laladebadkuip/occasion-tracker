@@ -162,9 +162,9 @@ def slug(text):
 
 def make_listing(source, id, url, title, price, *, version="", mileage=None, year=None, fuel="", gear="",
                  power="", image=None, country="", city="", seller="", currency="EUR", listed_at=None,
-                 color=None, description=None):
+                 color=None, description=None, url_color=None):
     """Normalised listing. `price` is an int in `currency` (the app converts GBP/CHF to EUR for display)."""
-    from exterior import color_from_text
+    import exterior
     from vehicle_specs import advertised
     listing = {
         "id": f"{source}:{id}", "source": source, "url": url, "title": (title or "Listing").strip(),
@@ -173,11 +173,17 @@ def make_listing(source, id, url, title, price, *, version="", mileage=None, yea
         "city": city or "", "seller": seller or "", "listed_at": listed_at,
     }
 
-    if isinstance(color, dict):
-        color = color.get("name") or color.get("label") or color.get("value")
-    paint = color_from_text(dict(listing, color=color, description=description))
+    paint = exterior.color_from_text(dict(listing, color=color, description=description))
+    if paint and exterior.explicit_paint(color):
+        rank = exterior.FEED
+    elif paint and exterior.color_from_text({"description": description}):
+        rank = exterior.DESCRIPTION
+    elif url_color and not color:
+        paint, rank = exterior.explicit_paint(url_color), exterior.URL
+    else:
+        rank = exterior.TITLE
     if paint:
-        listing["color"] = paint
+        listing.update(color=paint, color_rank=rank)
     listing.update(advertised(description))
     return listing
 

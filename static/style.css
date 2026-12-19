@@ -559,6 +559,7 @@ option { background: var(--surface); color: var(--text); }
   transition: border-color .2s, box-shadow .2s;
 }
 .card:not(.sk-card) { content-visibility: auto; contain-intrinsic-block-size: auto 395px; }
+#results[data-layout=grid] .card:not(.sk-card) { grid-template-rows: repeat(4, auto) 1fr; }
 .card:hover { border-color: color-mix(in srgb, var(--accent-text) 65%, var(--edge)); box-shadow: 0 9px 24px #07122c29; }
 .card.sold { opacity: .76; }
 .photo {
@@ -582,7 +583,7 @@ option { background: var(--surface); color: var(--text); }
 .card .title, .byline, .facts, .price-row, .visit { min-width: 0; margin-inline: 9px; }
 .card .title { grid-area: title; font-weight: 650; font-size: 16px; line-height: 1.35; letter-spacing: -.025em; margin-top: 3px; }
 .byline {
-  grid-area: meta; display: grid; align-items: center;
+  grid-area: meta; display: grid; grid-auto-rows: 1lh;
   grid-template-columns: 72px minmax(0, 1fr);
   grid-template-areas: "source source" "paint when";
   gap: 3px 8px; margin-top: -5px; font-size: 12px; line-height: 18px; color: var(--muted);
@@ -590,7 +591,7 @@ option { background: var(--surface); color: var(--text); }
 .source, .paint, .when { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
 .source { grid-area: source; color: var(--text-2); font-weight: 500; }
 .source > :is(.src-logo, .more-ads) { flex: none; }
-.source .more-ads { line-height: 1.3; }
+.source .more-ads { line-height: 14px; }
 .src-logo { border-radius: 4px; }
 .paint { grid-area: paint; gap: 4px; font-size: 11px; font-weight: 500; }
 .when { grid-area: when; font-variant-numeric: tabular-nums; }
@@ -701,7 +702,7 @@ option { background: var(--surface); color: var(--text); }
 @container results (max-width: 485px) {
   [data-layout=list] .card:not(.sk-card) {
     grid-template-columns: 32% minmax(0, 1fr) 35px; gap: 5px 8px; border-radius: 17px;
-    grid-template-areas: "photo title history" "photo price link" "meta meta meta" "facts facts facts";
+    grid-template-areas: "photo title history" "photo meta meta" "photo price link" "facts facts facts";
   }
   [data-layout=list] .card > * { margin: 0; }
   [data-layout=list] .title { align-self: center; font-size: 14px; }
@@ -713,6 +714,11 @@ option { background: var(--surface); color: var(--text); }
   [data-layout=list] .byline { font-size: 11px; gap: 2px 6px; }
   [data-layout=list] .price-row { flex-direction: row; align-items: center; }
   [data-layout=list] .facts { margin-top: 3px; }
+}
+@container results (max-width: 370px) {
+  [data-layout=list] .card:not(.sk-card) {
+    grid-template-areas: "photo title history" "photo price link" "meta meta meta" "facts facts facts";
+  }
 }
 @container results (max-width: 330px) {
   .facts span { gap: 3px; font-size: 11px; }

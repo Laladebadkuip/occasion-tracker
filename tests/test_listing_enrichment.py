@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import collect
 import elise_text
+import exterior
 import server
 import sources
 from sources import autouncle
@@ -78,11 +79,63 @@ class EnrichmentTests(unittest.TestCase):
             "vehicleInteriorColor":"Red","vehicleEngine":{"enginePower":{"value":141,"unitCode":"KWT"}}}</script>"""
         evidence = {}
         elise_text.page_hint(page, "paruvendu", evidence)
-        self.assertEqual(evidence, {"color": "Blue", "detail_bhp": 189})
+        self.assertEqual(evidence, {"color": "Blue", "color_rank": exterior.DETAIL, "detail_bhp": 189})
         evidence = {}
         elise_text.page_hint("<li>Außenfarbe <span>Schwarz</span></li><li>Leistung <span>136 PS</span></li>",
                              "kleinanzeigen", evidence)
-        self.assertEqual(evidence, {"color": "Black", "detail_bhp": 134})
+        self.assertEqual(evidence, {"color": "Black", "color_rank": exterior.DETAIL, "detail_bhp": 134})
+
+    def test_existing_color_corrected_and_not_overwritten_by_later_scans(self):
+        ad = dict(self.ad, power="141 kW", color="Blue")
+        server._store(self.con, 1, "autouncle", [ad], 1)
+        with patch.object(elise_text, "_read", return_value="<dt>Couleur</dt><dd>Gris Metal</dd>") as read:
+            elise_text.refresh_hints(self.con, 1)
+            server._store(self.con, 1, "autouncle", [dict(ad, price=25000)], 2)
+            elise_text.refresh_hints(self.con, 1)
+            read.assert_called_once()
+        self.assertEqual(self.snapshot()["color"], "Gray")
+        self.assertNotIn("color_rank", self.snapshot())
+        self.con.execute("UPDATE listings SET specs_checked=1")
+        with patch.object(elise_text, "_read", return_value="<dt>Couleur</dt><dd>Noir</dd>"):
+            elise_text.refresh_hints(self.con, 1)
+        server._store(self.con, 1, "autouncle", [dict(ad, title="Lotus Elise S2", image="new.jpg")], 3)
+        with patch.object(elise_text, "_read", side_effect=OSError("unavailable")):
+            elise_text.refresh_hints(self.con, 1)
+        self.assertEqual(self.snapshot()["color"], "Black")
+        server._store(self.con, 1, "autouncle", [dict(ad, url=ad["url"] + "-different")], 4)
+        self.assertEqual(self.snapshot()["color"], "Blue")
+
+    def test_vehicle_paint_only_and_manufacturer_value_first(self):
+        for page, expected in (
+            ("<aside><dt>Colour</dt><dd>Red</dd></aside><dt>Upholstery colour</dt><dd>Black</dd>", None),
+            ("<dt>Colour</dt><dd>Gray</dd><dt><span>Manufacturer colour</span></dt><dd>Arctic Silver</dd>", "Silver"),
+            ("<p>Couleur extérieure : Old English White</p><p>Couleur intérieure : Noir</p>", "White"),
+            ('<div class="related-listings"><dt>Kleur</dt><dd>Rood</dd></div><p>Kleur</p><p>Blauw</p>', "Blue"),
+            ('<script type="application/ld+json">[{"@type":"Product","color":"Gold"},'
+             '{"@type":"Car","color":"Zilver of Grijs","description":"Storm Titanium with red leather interior"}]</script>', "Gray"),
+            ('<script id="__NEXT_DATA__">{"props":{"pageProps":{"related":[{"bodyColor":"Red"}],'
+             '"listingDetails":{"vehicle":{"upholsteryColor":"Brown","bodyColor":"Gray",'
+             '"bodyColorOriginal":"Nautilus Blue"}}}}}</script>', "Blue"),
+        ):
+            with self.subTest(page=page):
+                evidence = {}
+                elise_text.page_hint(page, "autoscout24", evidence)
+                self.assertEqual(evidence.get("color"), expected)
+
+    def test_original_seller_can_correct_aggregator_but_headline_cannot(self):
+        page = ('<dt>Colour</dt><dd>White</dd>{"car":{"id":"33","displayableAdvert":'
+                '{"url":"https://www.autoscout24.nl/aanbod/lotus-elise-33"}}}')
+        for original, expected in (("<h1>Lotus Elise Blue</h1>", "White"),
+                                   ("<p>Exterior color: Yellow</p>", "Yellow")):
+            with patch.object(elise_text, "_read", side_effect=[page, original]):
+                evidence = {}
+                elise_text.fetch_hint(self.ad["url"], "autouncle", evidence)
+                self.assertEqual(evidence["color"], expected)
+
+    def test_advertised_description_beats_url_and_headline(self):
+        item = make_listing("autoscout24", "1", "", "Elise Green", 30000, url_color="Red",
+                            description="Finished in Ardent Yellow with a black soft top")
+        self.assertEqual((item["color"], item["color_rank"]), ("Yellow", exterior.DESCRIPTION))
 
     def test_match_only_consistent_direct_values(self):
         ad = dict(source="one", active=1, country="NL", price=32100, year=2002, mileage=54321,
