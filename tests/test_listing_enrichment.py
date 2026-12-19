@@ -132,6 +132,22 @@ class EnrichmentTests(unittest.TestCase):
                 elise_text.fetch_hint(self.ad["url"], "autouncle", evidence)
                 self.assertEqual(evidence["color"], expected)
 
+    def test_specific_paint_in_seller_text_and_contrasting_stripes(self):
+        cases = [
+            ("<dt>Colour</dt><dd>Red</dd><dt>Manufacturer colour</dt><dd>Gris</dd>",
+             "Une élégante teinte New Aluminium / Titanium Silver, associée à un intérieur en cuir rouge bordeaux.", "Silver"),
+            ("<dt>Kleur</dt><dd>Zilver of Grijs</dd>",
+             "RHD Lotus Elise Mk1 111s in Storm Titanium with red leather interior.", "Gray"),
+            ("<dt>Colour</dt><dd>Blue</dd>", "Includes an optional factory hardtop in Storm Titanium.", "Blue"),
+            ("<dt>Colour</dt><dd>Grey</dd>", "Colore esterno: Grigio opaco con doppia banda sportiva rossa", "Gray"),
+            ("", "Lotus Elise S, Solar Yellow Metallic, ich biete meinen Lotus an.", "Yellow"),
+        ]
+        for specs, description, expected in cases:
+            with self.subTest(description=description):
+                evidence = {}
+                elise_text.page_hint(specs + f'<div itemprop="description">{description}</div>', "autoscout24", evidence)
+                self.assertEqual(evidence.get("color"), expected)
+
     def test_advertised_description_beats_url_and_headline(self):
         item = make_listing("autoscout24", "1", "", "Elise Green", 30000, url_color="Red",
                             description="Finished in Ardent Yellow with a black soft top")

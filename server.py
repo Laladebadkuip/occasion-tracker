@@ -103,6 +103,11 @@ def init_db():
                       ("color_estimated", "INTEGER DEFAULT 0"), ("color_checked", "REAL"),
                       ("skip_estimate", "INTEGER DEFAULT 0")):
         _add_column(con, "listings", key, decl)
+    if not get_setting(con, "named_paint_checked"):
+        # Recheck old silver/gray classifications and ambiguous finishes once.
+        con.execute("""UPDATE listings SET specs_checked=NULL WHERE active=1 AND
+                       (color IN ('Silver','Gray') OR COALESCE(color,'')='')""")
+        set_setting(con, "named_paint_checked", 1)
     con.commit()
     con.close()
 
