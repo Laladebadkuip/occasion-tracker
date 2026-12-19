@@ -23,8 +23,8 @@ Keep the window open while you want listings to refresh. Close it to stop. Your 
 
 - Add a make and model. Each full scan checks every supported website and country for each saved car, including the UK. A site can still block requests or cap its search results.
 - Open Filters on the Listings tab to narrow the downloaded ads by country, website, exterior color, fuel, transmission, steering side, mileage, build year, bhp and euro price. Bounds are inclusive. Missing values stay visible. Reloading clears these selections.
-- The collector reads advertised power and converts units to bhp. When the model and version give enough evidence, it can estimate factory power for a Lotus Elise. Seller paint details take priority over photo estimates. An ≈ marks an estimate.
-- Photo checks use Pillow on the collector, with up to 16 images and a 12-second budget per car per full scan. An unclear photo leaves the color unknown. The collector saves the result, not the image.
+- The collector reads advertised power and converts units to bhp. When the model and version give enough evidence, it can estimate factory power for a Lotus Elise. Seller paint details take priority over photo estimates. An ≈ marks an estimate, including values inferred from matching ads on other sites. Cross-site matching requires the same country, year, mileage, currency and price.
+- Photo checks use Pillow on the collector, with up to 96 images and a 38-second budget per car per full scan. An unclear photo leaves the color unknown. The collector saves the result, not the image.
 - Price history and market statistics cover the complete search. The card button opens an individual ad’s price history.
 
 ## Sites

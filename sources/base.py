@@ -58,6 +58,7 @@ class SearchResult:
     listings: list = field(default_factory=list)
     total: int | None = None
     complete: bool = False   # True only if every matching listing on the site was returned
+    unavailable_countries: tuple = ()  # Preserve prior stock where a regional scan failed.
 
 
 RETRY_STATUSES = (403, 429, 503)

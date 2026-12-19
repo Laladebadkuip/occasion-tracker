@@ -142,12 +142,12 @@ def _run_source(mod, car, countries, full):
     try:
         res = mod.search(car, countries, FULL_PAGES if full else QUICK_PAGES)
         items = sources.apply_filters(car, [l for l in res.listings if l.get("price")])
-        return mod.KEY, items, res.total, bool(res.complete), None, None
+        return mod.KEY, items, res.total, bool(res.complete), None, None, res.unavailable_countries
     except FetchError as e:
-        return mod.KEY, None, None, False, str(e), classify_error(e)
+        return mod.KEY, None, None, False, str(e), classify_error(e), ()
     except Exception as e:
         traceback.print_exc()
-        return mod.KEY, None, None, False, f"Unexpected error: {e.__class__.__name__}: {e}", "broken"
+        return mod.KEY, None, None, False, f"Unexpected error: {e.__class__.__name__}: {e}", "broken", ()
 
 
 def annotate_listing(car, row):
@@ -234,7 +234,7 @@ def refresh_car(con, car, full):
     live_success = any(not result[4] for result in results)
     # A successful direct scan supersedes the snapshot, including on later
     # quick scans. Never resurrect an advert absent from a newer full scan.
-    for key, _, _, _, error, _ in results:
+    for key, _, _, _, error, _, _ in results:
         if not error:
             feed.pop(key, None)
     results = [r for r in results if r[0] not in feed]
@@ -259,8 +259,8 @@ def refresh_car(con, car, full):
                 "SELECT 1 FROM car_sources WHERE car_id=? AND source=? AND last_error IS NULL AND last_run>?",
                 (cid, key, at)).fetchone():
             continue
-        results.append((key, items, None, False, None, None))
-    for key, items, total, complete, err, err_state in results:
+        results.append((key, items, None, False, None, None, ()))
+    for key, items, total, complete, err, err_state, unavailable in results:
         observed = feed[key][0] if key in feed else now
         via = ("AutoUncle" if key == "mobilede" else feed[key][2]) if key in feed else None
         if err:
@@ -271,7 +271,11 @@ def refresh_car(con, car, full):
         _store(con, cid, key, items, observed, watch=car if key in feed else None)
         if full:  # only sources whose scan succeeded may retire listings
             cutoff = observed if complete else observed - STALE_AFTER
-            con.execute("UPDATE listings SET active=0 WHERE car_id=? AND source=? AND last_seen<?", (cid, key, cutoff))
+            sql = "UPDATE listings SET active=0 WHERE car_id=? AND source=? AND last_seen<?"
+            if unavailable:
+                print(f"{key}: preserving stock in unavailable countries {', '.join(unavailable)}")
+                sql += " AND country NOT IN (" + ",".join("?" for _ in unavailable) + ")"
+            con.execute(sql, (cid, key, cutoff, *unavailable))
         cnt = con.execute("SELECT COUNT(*) FROM listings WHERE car_id=? AND source=? AND active=1",
                           (cid, key)).fetchone()[0]
         con.execute("""INSERT INTO car_sources(car_id,source,last_run,last_error,count,total,state,via) VALUES(?,?,?,NULL,?,?,?,?)

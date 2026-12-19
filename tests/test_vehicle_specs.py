@@ -25,6 +25,24 @@ class VehicleSpecsTest(unittest.TestCase):
                 self.assertEqual(specs({"make": "Lotus", "model": "Elise", "version": version, "year": year}),
                                  {"bhp": bhp, "bhp_estimated": True, "drive": ""})
 
+    def test_variants_in_missing_ads(self):
+        for title, year, bhp in (
+            ("Elise S1 111 MMC", 1998, 118), ("Elise Roadster Typ 111", 1998, 118),
+            ("Elise 1.8-16V 120 LHD", 1998, 118), ("Elise S1 Sport 135", 1998, 135),
+            ("Elise S2 Sport 135", 2002, 133), ("Elise 1.8-16V R", 2006, 189),
+            ("Elise Roadster 1.6i 136 Sport", 2019, 134), ("Elise S3 220", 2017, 217),
+            ("Elise S2 Type 23", 2003, 120), ("Elise S2 Type 49", 2002, 120),
+            ("Elise S2 JPS Type 72", 2002, 120), ("Elise S3 CR", 2012, 134),
+            ("Elise S2 111", 2001, 120), ("Elise S2 111", 2002, None),
+            ("Elise S1 Type 49", 2000, None), ("Elise S1 111S", 1997, None),
+            ("Elise S3 220 km", 2017, None), ("EliseSport 135", None, None),
+            ("Opel Speedster/Lotus Elise Chassis", 2001, None),
+        ):
+            with self.subTest(title=title, year=year):
+                got = specs({"make": "Lotus", "model": "Elise", "title": title, "year": year})
+                self.assertEqual(got["bhp"], bhp)
+                self.assertEqual(got["bhp_estimated"], bhp is not None)
+
     def test_no_estimate(self):
         for title in ("Lotus Elise", "Elise 111S", "Elise S1 Honda K20", "Elise S1 Sport 160",
                       "Elise S2", "Elise S3", "Elise S1 S2", "Audi S1", "Porsche 1.6"):

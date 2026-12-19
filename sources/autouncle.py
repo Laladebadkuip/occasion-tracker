@@ -202,8 +202,7 @@ def search(car, countries, max_pages=4):
             try:
                 items, t = parse_page(http_get(build_search_url(car, country, page), source=NAME), country)
             except BlockedError:
-                if not out:  # nothing yet: stop, don't hammer the other countries
-                    raise BlockedError(f"Blocked by {NAME} (HTTP 403)")
+                # Stop this domain. Other countries have their own independent inventory.
                 blocked_any = True
                 errors.append(country)
                 break
@@ -227,10 +226,8 @@ def search(car, countries, max_pages=4):
                 break
         total += country_total or 0
         complete = complete and done
-        if blocked_any:
-            break
     if errors and not out:
         if blocked_any:
             raise BlockedError(f"Blocked by {NAME} (HTTP 403)")
         raise FetchError(f"{NAME} failed in {', '.join(errors)}: {last_err}")
-    return SearchResult(out, total if complete else (total or None), complete and not errors)
+    return SearchResult(out, total if complete else (total or None), complete and not errors, unavailable_countries=tuple(errors))

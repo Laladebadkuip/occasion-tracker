@@ -71,6 +71,14 @@ class T(unittest.TestCase):
         with self.assertRaises(src.FetchError):
             src.parse_page("<html>nothing</html>", "NL")
 
+    def test_blocked_region_does_not_skip_other_markets(self):
+        from unittest.mock import patch
+        with patch.object(src, "http_get", side_effect=[src.BlockedError("DE"), NL]), patch.object(src, "polite_sleep"):
+            result = src.search({"make": "Lotus", "model": "Elise"}, ["DE", "NL"])
+        self.assertFalse(result.complete)
+        self.assertEqual(result.unavailable_countries, ("DE",))
+        self.assertEqual([ad["country"] for ad in result.listings], ["NL"])
+
     def test_search(self):
         pages = {"www.autouncle.co.uk": UK, "www.autouncle.nl": NL}
         orig_get, orig_sleep = src.http_get, src.polite_sleep

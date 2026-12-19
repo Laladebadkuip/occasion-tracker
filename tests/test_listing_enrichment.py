@@ -111,3 +111,12 @@ class EnrichmentTests(unittest.TestCase):
         for url in ("https://www.autoscout24.com" + path.replace("-red-", "-"),
                     "https://example.org" + path, "https://www.autoscout24.com/offers/elise?color=blue"):
             self.assertEqual(autoscout24.offer_paint(url), "")
+
+    def test_blocked_country_retains_last_observation(self):
+        server._store(self.con, 1, "autouncle", [self.ad, dict(self.ad, country="NL", id="second")], 1)
+        car = server.car_dict(self.con.execute("SELECT * FROM cars").fetchone())
+        result = sources.SearchResult([], None, False, unavailable_countries=("FR",))
+        with (patch.object(autouncle, "search", return_value=result), patch.object(elise_text, "refresh_hints"),
+              patch.object(server.exterior, "refresh_photos")):
+            server.refresh_car(self.con, car, full=True)
+        self.assertEqual(dict(self.con.execute("SELECT country,active FROM listings")), {"FR": 1, "NL": 0})
