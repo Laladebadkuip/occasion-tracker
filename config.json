@@ -1,5 +1,5 @@
 {
-  "interval": "15min",
+  "interval": "hour",
   "cars": [
     {
       "id": 1797458400000,
