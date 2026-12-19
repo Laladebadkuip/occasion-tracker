@@ -21,8 +21,11 @@ class SourceExpansionTest(unittest.TestCase):
                 collect.sync_cars(con, cfg)
                 con.execute("INSERT INTO listings(car_id,id,source) VALUES(1,'example','allonwhite')")
                 car["sources"].append("hofmanns")
-                self.assertEqual(collect.sync_cars(con, cfg), ([1], False))
+                self.assertEqual(collect.sync_cars(con, cfg), ([], False))
                 self.assertEqual(con.execute("SELECT active FROM listings").fetchone()[0], 1)
                 car["filters"] = {"price_to": 10000}
                 collect.sync_cars(con, cfg)
+                self.assertEqual(con.execute("SELECT active FROM listings").fetchone()[0], 1)
+                car["model"] = "Exige"
+                self.assertEqual(collect.sync_cars(con, cfg), ([1], False))
                 self.assertEqual(con.execute("SELECT active FROM listings").fetchone()[0], 0)

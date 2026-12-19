@@ -108,7 +108,7 @@ def parse_card(m, chunk):
         version = ("Auction (estimate) " + version).strip()
     flag = FLAG_RE.search(chunk)
     return make_listing(KEY, m.group("id"), url, title, price, version=version, mileage=mileage_km(text),
-                        year=int(m.group("year")), power=power_hp(text), image=_image(chunk),
+                        year=int(m.group("year")), description=text, power=power_hp(text), image=_image(chunk),
                         country=flag.group(1).upper() if flag else "", seller=_seller(text))
 
 

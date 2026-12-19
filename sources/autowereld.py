@@ -50,7 +50,7 @@ def parse_feed(xml_text):
         price = digits(price_match.group(1)) if price_match else None
         km = re.search(r"([\d.]+)\s*km\b", blob, re.I)
         listings.append(make_listing(KEY, urlparse(url).path.removesuffix("/details.html").strip("/").split("/")[-1], url, title, price,
-            mileage=digits(km.group(1)) if km else None, year=year_of(blob), country="NL", image=photo(description, BASE)))
+            mileage=digits(km.group(1)) if km else None, year=year_of(blob), country="NL", description=desc, image=photo(description, BASE)))
     if items and not any(row["price"] for row in listings):
         raise LayoutError("AutoWereld: no priced RSS items recognised")
     return listings

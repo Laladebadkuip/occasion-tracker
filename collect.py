@@ -1,6 +1,6 @@
 """Scheduled collector for the GitHub-hosted version.
 
-GitHub Actions runs this every 15 minutes. It reads the car list the dashboard saved
+GitHub Actions requests a check every 15 minutes. It reads the car list the dashboard saved
 (config.json on the `data` branch), scrapes when a refresh is due, and writes static
 JSON the dashboard reads: state.json and history/<car_id>.json.
 
@@ -21,6 +21,18 @@ INTERVALS = {"15min": 900, "minute": 900, "hour": 3600, "day": 86400, "manual": 
 SOLD_VISIBLE_DAYS = 30
 DEFAULT_CONFIG = {"interval": "hour", "cars": []}
 SEARCH_KEYS = ("make", "model", "countries", "filters", "sources")
+
+
+def refresh_due(interval, last, now):
+    """Use fixed hourly and quarter-hour slots so late starts don't shift later scans."""
+    seconds = INTERVALS.get(interval, 3600)
+    if seconds is None:
+        return False
+    if not last or last > now:
+        return True
+    if interval == "day":
+        return now - last >= seconds
+    return now // seconds > last // seconds
 
 
 def load_config(path):
@@ -60,11 +72,8 @@ def sync_cars(con, cfg):
             changed.append(cid)
             continue
         if any((old.get(k) or "") != (v[k] or "") for k in SEARCH_KEYS):
-            # Adding a site must not mark existing ads sold if a different site is blocked.
-            only_added = (all(old.get(k) == v[k] for k in SEARCH_KEYS if k != "sources")
-                          and old.get("sources") and
-                          set(json.loads(old["sources"]) or []) <= set(json.loads(v["sources"])))
-            if not only_added:
+            # Expanding coverage or clearing filters is not evidence of a sale.
+            if any((old[k] or "") != (v[k] or "") for k in ("make", "model")):
                 con.execute("UPDATE listings SET active=0 WHERE car_id=?", (cid,))
                 # Results under the old search cannot supersede a matching feed for the new one.
                 con.execute("DELETE FROM car_sources WHERE car_id=?", (cid,))
@@ -95,7 +104,7 @@ def export(con, data_dir, cfg):
         for r in rows:
             r["source_name"] = names.get(r["source"], r["source"] or "")
             r["first_price_eur"] = server.to_eur(r["first_price"], r["currency"])
-            r.update(classify.classify(car["make"], car["model"], r))
+            server.annotate_listing(car, r)
         car["series_list"] = classify.series_list(car["make"], car["model"])
         state["listings"][str(cid)] = rows
         ids = {r["id"] for r in rows}
@@ -124,6 +133,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data")
     ap.add_argument("--force", action="store_true", help="refresh now with a full scan")
+    ap.add_argument("--on-deploy", action="store_true", help="full scan after code changes unless manual")
     ap.add_argument("--car", type=int, help="only refresh this car")
     args = ap.parse_args(argv)
 
@@ -137,22 +147,23 @@ def main(argv=None):
     con = server.db()
     changed, removed = sync_cars(con, cfg)
 
-    interval = INTERVALS.get(cfg["interval"], 3600)
     last = float(server.get_setting(con, "last_refresh", 0) or 0)
-    due = interval is not None and time.time() - last >= interval - 60  # 1 min slack for cron jitter
+    due = refresh_due(cfg["interval"], last, time.time())
+    has_cars = con.execute("SELECT 1 FROM cars LIMIT 1").fetchone() is not None
     con.close()
 
-    if args.force:
+    if has_cars and (args.force or (args.on_deploy and cfg["interval"] != "manual")):
         print("Forced refresh")
         server.refresh_all(args.car, force_full=True)
+    elif due and has_cars:
+        # sync_cars cleared last_full on changed cars. One pass covers them too.
+        print(f"Refresh due ({cfg['interval']})")
+        server.refresh_all(force_full=INTERVALS.get(cfg["interval"], 3600) >= 3600)
     else:
         for cid in changed:   # new or edited cars get scanned right away
             print(f"Car {cid} is new or changed: full scan")
             server.refresh_all(cid, force_full=True)
-        if due:
-            print(f"Refresh due ({cfg['interval']})")
-            server.refresh_all()
-        elif not changed and not removed:
+        if not changed and not removed:
             print(f"Not due yet ({cfg['interval']}); nothing to do")
             if os.path.exists(os.path.join(args.data, "state.json")):
                 return 0

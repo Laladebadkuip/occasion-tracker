@@ -114,22 +114,18 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(len(self.call(f"cars/{cid}/listings?show=all")["listings"]), 3)
         PRICES["b"] = 35000
 
-        # country toggle: broaden to BE + GB; fake source gets both
-        car = [x for x in self.call("state")["cars"] if x["id"] == cid][0]
+        # Every supported country is collected. Legacy view edits never rescan.
+        self.assertIn(["NL", "BE", "GB"], CALLS)
         CALLS.clear()
-        body = {k: car[k] for k in ("make", "model", "label", "sources", "filters")}
-        body["countries"] = ["NL", "BE", "GB"]
-        self.assertTrue(self.call(f"cars/{cid}", "PUT", body)["refreshing"])
+        body = {"make": "Lotus", "model": "Elise", "countries": ["NL"], "sources": ["broken"],
+                "filters": {"price_to": 30000}}
+        self.assertFalse(self.call(f"cars/{cid}", "PUT", body)["refreshing"])
+        self.assertEqual(CALLS, [])
+        self.call("refresh", "POST", {"car_id": cid, "full": True})
         self.wait_idle()
         self.assertIn(["NL", "BE", "GB"], CALLS)
-        self.assertEqual(len(self.call(f"cars/{cid}/listings")["listings"]), 3)
-
-        # filters: price_to excludes the 35000 one
-        body["filters"] = {"price_to": 30000}
-        self.call(f"cars/{cid}", "PUT", body)
-        self.wait_idle()
         prices = sorted(x["price"] for x in self.call(f"cars/{cid}/listings")["listings"])
-        self.assertEqual(prices, [20000, 28000])
+        self.assertEqual(prices, [20000, 28000, 35000])
 
         # delete
         self.call(f"cars/{cid}", "DELETE")
@@ -167,7 +163,7 @@ class StatusTest(unittest.TestCase):
                                                            search=fake_search)
             self.assertNotIn("off", sources.default_keys())
             self.assertIn("fake", sources.default_keys())
-            self.assertEqual(server.clean_car({"make": "Lotus"})["sources"], json.dumps(sources.default_keys()))
+            self.assertEqual(server.clean_car({"make": "Lotus"})["sources"], json.dumps(list(sources.SOURCES)))
             d = [x for x in sources.describe() if x["key"] == "off"][0]
             self.assertFalse(d["default_on"])
         finally:

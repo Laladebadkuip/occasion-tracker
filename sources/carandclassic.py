@@ -96,7 +96,7 @@ def parse_card(m, chunk):
     flag = FLAG_RE.search(chunk)
     version = "Auction (current bid)" if auction else ""
     return make_listing(KEY, lid, url, title, price, version=version, mileage=mileage_km(text),
-                        year=year, fuel=fuel, gear=gear, image=img,
+                        year=year, fuel=fuel, gear=gear, description=text, image=img,
                         country=flag.group(1) if flag else "", currency=currency)
 
 

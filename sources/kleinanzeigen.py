@@ -119,7 +119,7 @@ def parse_card(chunk):
     dm = re.search(r">\s*((?:Heute|Gestern)[^<]{0,12}|\d{2}\.\d{2}\.\d{4})\s*<", chunk)
     when = dm.group(1) if dm else ""
     listing = make_listing(KEY, ad_id, url, title, price, mileage=mileage, year=year, image=image,
-                           country="DE", city=city, seller=seller, listed_at=parse_listed_date(when.strip()))
+                           description=snippet, country="DE", city=city, seller=seller, listed_at=parse_listed_date(when.strip()))
     listing["_snippet"] = snippet
     return listing
 

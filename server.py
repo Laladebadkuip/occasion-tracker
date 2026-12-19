@@ -17,6 +17,8 @@ from urllib.parse import urlsplit, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import classify  # noqa: E402
+import exterior  # noqa: E402
+import vehicle_specs  # noqa: E402
 import elise_text  # noqa: E402
 import sources  # noqa: E402
 import supplement  # noqa: E402
@@ -29,7 +31,6 @@ FULL_SCAN_EVERY = 3600       # deep scan (all pages) at most hourly, even on the
 QUICK_PAGES = 1              # frequent refreshes only check the newest page per source
 FULL_PAGES = 20
 STALE_AFTER = 2 * 86400      # if a scan was capped, mark a listing sold once unseen this long
-DEFAULT_COUNTRIES = ["NL", "BE", "DE"]
 
 # Approximate fixed exchange rates to EUR, only used for stats and the "≈ €" hint on cards.
 TO_EUR = {"EUR": 1.0, "GBP": 1.17, "CHF": 1.06, "USD": 0.92, "SEK": 0.087, "DKK": 0.134}
@@ -92,6 +93,10 @@ def init_db():
     _add_column(con, "listings", "listed_at", "REAL")
     _add_column(con, "listings", "series_hint", "TEXT")
     _add_column(con, "listings", "series_checked", "REAL")
+    for key, decl in (("detail_bhp", "INTEGER"), ("drive", "TEXT"), ("color", "TEXT"),
+                      ("color_estimated", "INTEGER DEFAULT 0"), ("color_checked", "REAL"),
+                      ("skip_estimate", "INTEGER DEFAULT 0")):
+        _add_column(con, "listings", key, decl)
     con.commit()
     con.close()
 
@@ -109,10 +114,8 @@ def set_setting(con, key, value):
 
 def car_dict(row):
     d = dict(row)
-    d["countries"] = json.loads(d["countries"] or "[]") or list(DEFAULT_COUNTRIES)
-    d["filters"] = json.loads(d["filters"] or "{}")
-    srcs = json.loads(d.get("sources") or "null")
-    d["sources"] = [s for s in srcs if s in sources.SOURCES] if srcs is not None else sources.default_keys()
+    # View preferences from earlier versions must never limit a scheduled scan.
+    d.update(countries=list(sources.COUNTRY_NAMES), filters={}, sources=list(sources.SOURCES), custom_url=None)
     d["name"] = d["label"] or " ".join(x for x in [d["make"], d["model"]] if x)
     return d
 
@@ -142,6 +145,21 @@ def _run_source(mod, car, countries, full):
     except Exception as e:
         traceback.print_exc()
         return mod.KEY, None, None, False, f"Unexpected error: {e.__class__.__name__}: {e}", "broken"
+
+
+def annotate_listing(car, row):
+    """Add the same filter data to the hosted snapshot and the local API."""
+    row.update(classify.classify(car["make"], car["model"], row))
+    values = vehicle_specs.specs(dict(row, make=car["make"], model=car["model"]))
+    detail = row.pop("detail_bhp", None)
+    skip = row.pop("skip_estimate", False)
+    if values["bhp_estimated"] or values["bhp"] is None:
+        if detail or skip:
+            values.update(bhp=detail, bhp_estimated=False)
+    row.update(values)
+    row.pop("color_checked", None)
+    row["color"] = row.get("color") or exterior.color_from_text(row)
+    row["color_estimated"] = bool(row.get("color_estimated"))
 
 
 def _store(con, cid, src, items, now, watch=None):
@@ -179,19 +197,34 @@ def _store(con, cid, src, items, now, watch=None):
                          eur, it.get("listed_at"), cid, it["id"]))
 
 
+        changed = row is None or any(row[k] != it[k] for k in ("url", "title", "version", "year", "power"))
+        image_changed = row is not None and it.get("image") and row["image"] != it["image"]
+        color = exterior.color_from_text(it)
+        if changed or image_changed or color or it.get("detail_bhp") or it.get("drive") or it.get("skip_estimate"):
+            reset_photo = bool(changed or image_changed or color)
+            con.execute("""UPDATE listings SET detail_bhp=?,drive=?,skip_estimate=?,color=?,
+                        color_estimated=?,color_checked=? WHERE car_id=? AND id=?""",
+                        (it.get("detail_bhp") or (None if changed else row["detail_bhp"]),
+                         it.get("drive") or (None if changed else row["drive"]),
+                         it.get("skip_estimate") or (0 if changed else row["skip_estimate"]),
+                         color or (None if changed or (image_changed and row["color_estimated"]) else row["color"]),
+                         0 if reset_photo else row["color_estimated"],
+                         None if reset_photo else row["color_checked"], cid, it["id"]))
+
+
 def refresh_car(con, car, full):
     cid = car["id"]
     jobs = active_sources(car)
     now = time.time()
     feed = supplement.read(os.path.dirname(DB_PATH), car, now)
     enabled = {m.KEY for m, _ in jobs}
-    # Cached data must not prevent a fresh full scan. Germany's mobile.de
-    # inventory is already checked by the live AutoUncle job below.
-    remote = [(m, cs) for m, cs in jobs if m.KEY not in feed or (full and m.KEY != "mobilede")]
+    # A cached fallback must never suppress a scheduled full search.
+    remote = [(m, cs) for m, cs in jobs if full or m.KEY not in feed]
     results = []
     if remote:
         with ThreadPoolExecutor(max_workers=min(4, len(remote))) as ex:
             results = list(ex.map(lambda j: _run_source(j[0], car, j[1], full), remote))
+    live_success = any(not result[4] for result in results)
     # A successful direct scan supersedes the snapshot, including on later
     # quick scans. Never resurrect an advert absent from a newer full scan.
     for key, _, _, _, error, _ in results:
@@ -238,7 +271,7 @@ def refresh_car(con, car, full):
                        ON CONFLICT(car_id,source) DO UPDATE SET last_run=excluded.last_run, last_error=NULL,
                        count=excluded.count, total=excluded.total,
                        state=excluded.state,via=excluded.via""", (cid, key, observed, cnt, total, "ok" if cnt else "empty", via))
-    if full:
+    if full and live_success:
         prices = [r[0] for r in con.execute(
             "SELECT price_eur FROM listings WHERE car_id=? AND active=1 AND price_eur>0", (cid,))]
         if prices:
@@ -248,27 +281,34 @@ def refresh_car(con, car, full):
         con.execute("UPDATE cars SET last_full=? WHERE id=?", (now, cid))
     con.execute("UPDATE cars SET last_run=? WHERE id=?", (now, cid))
     con.commit()
-    if classify.is_elise(car["make"], car["model"]):
-        elise_text.refresh_hints(con, cid)
+    if live_success and full:
+        if classify.is_elise(car["make"], car["model"]):
+            elise_text.refresh_hints(con, cid)
+        exterior.refresh_photos(con, cid)
+    return live_success
 
 
 def refresh_all(car_id=None, force_full=False):
     with _run_lock:   # queue behind any refresh already in progress
         _running.set()
+        started = time.time()
+        con = None
         try:
             con = db()
             rows = con.execute("SELECT * FROM cars" + (" WHERE id=?" if car_id else ""),
                                (car_id,) if car_id else ()).fetchall()
+            observed = False
             for row in rows:
                 car = car_dict(row)
                 full = force_full or not car["last_full"] or time.time() - car["last_full"] >= FULL_SCAN_EVERY
-                refresh_car(con, car, full)
-            if not car_id:
-                set_setting(con, "last_refresh", time.time())
-            con.close()
-        except Exception:
-            traceback.print_exc()
+                observed |= refresh_car(con, car, full)
+            if rows and not observed:
+                raise RuntimeError("All live sources failed. Preserving the previous successful refresh.")
+            if observed and not car_id:
+                set_setting(con, "last_refresh", started)
         finally:
+            if con is not None:
+                con.close()
             _running.clear()
 
 
@@ -361,27 +401,8 @@ def clean_car(body):
     make = (body.get("make") or "").strip()
     if not make:
         raise ValueError("Make is required")
-    countries = [c for c in body.get("countries") or [] if c in sources.COUNTRY_NAMES] or list(DEFAULT_COUNTRIES)
-    srcs = body.get("sources")
-    srcs = [s for s in srcs if s in sources.SOURCES] if srcs is not None else sources.default_keys()
-    if not srcs:
-        raise ValueError("Pick at least one site")
-    f = body.get("filters") or {}
-    filters = {}
-    for k in ("year_from", "year_to", "price_from", "price_to", "km_to"):
-        v = f.get(k)
-        if v not in (None, ""):
-            filters[k] = int(v)
-    fuel = [x for x in f.get("fuel") or [] if x in FUELS]
-    gear = [x for x in f.get("gear") or [] if x in GEARS]
-    if fuel:
-        filters["fuel"] = fuel
-    if gear:
-        filters["gear"] = gear
-    if (f.get("keyword") or "").strip():
-        filters["keyword"] = f["keyword"].strip()
     return {"make": make, "model": (body.get("model") or "").strip(), "label": (body.get("label") or "").strip(),
-            "countries": json.dumps(countries), "filters": json.dumps(filters), "sources": json.dumps(srcs)}
+            "countries": json.dumps(list(sources.COUNTRY_NAMES)), "filters": "{}", "sources": json.dumps(list(sources.SOURCES))}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -459,8 +480,7 @@ class Handler(SimpleHTTPRequestHandler):
                 v = clean_car(self.body())
                 con.execute("UPDATE cars SET make=?,model=?,label=?,countries=?,filters=?,sources=? WHERE id=?",
                             (v["make"], v["model"], v["label"], v["countries"], v["filters"], v["sources"], cid))
-                changed = (old["make"], old["model"] or "", old["countries"], old["filters"], old["sources"]) != \
-                    (v["make"], v["model"], v["countries"], v["filters"], v["sources"])
+                changed = (old["make"], old["model"] or "") != (v["make"], v["model"])
                 if changed:  # re-check everything against the new search
                     con.execute("UPDATE listings SET active=0 WHERE car_id=?", (cid,))
                     con.execute("DELETE FROM car_sources WHERE car_id=?", (cid,))
@@ -488,7 +508,7 @@ class Handler(SimpleHTTPRequestHandler):
                     r["source_name"] = names.get(r["source"], r["source"] or "")
                     r["first_price_eur"] = to_eur(r["first_price"], r["currency"])
                     if car:
-                        r.update(classify.classify(car["make"], car["model"], r))
+                        annotate_listing(car, r)
                 return self.send_json({"listings": rows})
             if p[2:] == ["history"]:
                 snaps = [dict(r) for r in con.execute(

@@ -2,10 +2,16 @@ name: Collect listings
 
 on:
   schedule:
-    - cron: "*/15 * * * *"   # GitHub may start these a few minutes late
+    # Avoid the top of the hour. Later checks can catch a delayed or missed run.
+    - cron: "7,22,37,52 * * * *"
+  workflow_run:
+    workflows: ["Refresh supplemental listings"]
+    branches: [main]
+    types: [completed]
   push:
     branches: [main]
-    paths: ["collect.py", "server.py", ".github/workflows/collect.yml"]
+    paths: ["collect.py", "server.py", "sources/**", "classify.py", "elise_text.py",
+            "supplement.py", "exterior.py", "vehicle_specs.py", "requirements.txt", ".github/workflows/collect.yml"]
   workflow_dispatch:
     inputs:
       force:
@@ -38,7 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -51,17 +57,25 @@ jobs:
           if git ls-remote --exit-code --heads "$REMOTE" data >/dev/null; then
             git clone --depth 1 --branch data "$REMOTE" data
           else
-            mkdir data && git -C data init -b data && git -C data remote add origin "$REMOTE"
+            # Only initialise on a missing branch, never on a network error.
+            [[ $? == 2 ]] || exit 1
+            git init -b data --object-format="$(git rev-parse --show-object-format)" data
+            git -C data remote add origin "$REMOTE"
           fi
 
       - name: Collect
+        env:
+          FORCE: ${{ inputs.force }}
+          CAR: ${{ inputs.car }}
+          DUMP: ${{ inputs.dump }}
         run: |
-          ARGS="--data data"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
-          if [ -n "${{ inputs.car }}" ]; then ARGS="$ARGS --car ${{ inputs.car }}"; fi
+          args=(--data data)
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then args+=(--on-deploy); fi
+          if [[ "$FORCE" == true ]]; then args+=(--force); fi
+          if [[ -n "$CAR" ]]; then args+=(--car "$CAR"); fi
           rm -rf data/debug
-          if [ "${{ inputs.dump }}" = "true" ]; then export OT_DUMP_DIR=data/debug; fi
-          python collect.py $ARGS
+          if [[ "$DUMP" == true ]]; then export OT_DUMP_DIR=data/debug; fi
+          python -u collect.py "${args[@]}"
 
       - name: Save data
         working-directory: data
@@ -72,11 +86,11 @@ jobs:
           git diff --cached --quiet && { echo "No changes"; exit 0; }
           git commit -q -m "Refresh listings"
           for i in 1 2 3; do
-            # the dashboard may have edited config.json meanwhile: rebase onto it, keep its config
-            if git fetch -q --depth 50 origin data 2>/dev/null; then
-              git rebase -q -X ours origin/data || { git rebase --abort; git reset -q --soft origin/data; git commit -q -m "Refresh listings"; }
-            fi
             git push -q origin HEAD:data && exit 0
             sleep 5
+            # Keep concurrent config/feed edits. Fail safely on conflicting data.
+            if git fetch -q --depth 50 origin data; then
+              git rebase -q origin/data
+            fi
           done
           exit 1

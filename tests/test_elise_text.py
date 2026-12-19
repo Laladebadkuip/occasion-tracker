@@ -104,7 +104,7 @@ class AdTextTest(unittest.TestCase):
                 elise_text.refresh_hints(con, 1)
                 server._store(con, 1, "autouncle", [dict(ad, price=18000)], 2)
                 elise_text.refresh_hints(con, 1)
-                fetch.assert_called_once_with(ad["url"], "autouncle")
+                fetch.assert_called_once_with(ad["url"], "autouncle", {})
                 collect.export(con, tmp, cfg)
                 with open(os.path.join(tmp, "state.json")) as f:
                     row = json.load(f)["listings"]["1"][0]

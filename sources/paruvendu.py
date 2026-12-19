@@ -28,7 +28,7 @@ def parse(card):
                         country="FR", year=year_of(specs), mileage=mileage_km(specs),
                         city=re.sub(r"\s*\(\d*\)$", "", text(anchor, "p + p")),
                         gear=parts[2] if len(parts) > 2 else "", fuel=parts[3] if len(parts) > 3 else "",
-                        power=power[0] if power else "", image=photo(card, URL))
+                        power=power[0] if power else "", description=text(card), image=photo(card, URL))
 
 
 def search(car, countries, max_pages):

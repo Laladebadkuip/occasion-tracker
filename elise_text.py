@@ -10,6 +10,8 @@ from urllib.parse import urljoin, urlsplit
 from bs4 import BeautifulSoup
 
 import classify
+import exterior
+import vehicle_specs
 import sources
 from sources.base import UA
 
@@ -103,11 +105,29 @@ def _specs(soup, source):
             yield "S1 Sport 160"
 
 
-def page_hint(page, source):
+def page_hint(page, source, evidence=None):
     """Keep only model markers, not seller descriptions or contact details."""
     soup = BeautifulSoup(page, "html.parser")
     signals = set(_specs(soup, source))
-    for text, headline in _ad_fields(soup, source):
+    fields = list(_ad_fields(soup, source))
+    if evidence is not None:
+        data = {}
+        for label in soup.select("dt, .entity-vehicle-detail tr > td:first-child"):
+            value = label.find_next_sibling("dd" if label.name == "dt" else "td")
+            if value:
+                data.setdefault(label.get_text(" ", strip=True).casefold(), value.get_text(" ", strip=True))
+        description = " ".join(t for t, _ in fields)
+        explicit = " ".join(data.get(k, "") for k in ("power", "horsepower", "vermogen kw (pk)",
+                              "vermogen", "leistung", "puissance", "potenza"))
+        evidence.update(vehicle_specs.advertised(description))
+        evidence.update(vehicle_specs.advertised(explicit))
+        paint = next((data[k] for k in ("exterior colour", "exterior color", "colour", "color",
+                      "kleur", "carrosseriekleur", "aussenfarbe", "farbe", "couleur", "colore") if data.get(k)), "")
+        color = exterior.color_from_text(dict(color=paint, description=description,
+                          title=" ".join(t for t, headline in fields if headline)))
+        if color:
+            evidence["color"] = color
+    for text, headline in fields:
         text = " ".join(text.lower().split())
         if not headline and "<" in text:
             text = BeautifulSoup(text, "html.parser").get_text(" ", strip=True)
@@ -200,15 +220,15 @@ def _read(url, redirects=2):
         return response.read(3_000_000).decode("utf-8", "replace")
 
 
-def fetch_hint(url, source):
+def fetch_hint(url, source, evidence=None):
     page = _read(url)
-    hint = page_hint(page, source)
+    hint = page_hint(page, source, evidence)
     if source == "autouncle":
         try:
             original = _original_ad(page, url)
             if original:
                 seller = _read(original)
-                hint = " ".join(filter(None, (hint, page_hint(seller, "seller"))))
+                hint = " ".join(filter(None, (hint, page_hint(seller, "seller", evidence))))
         except _FETCH_ERRORS:
             if not hint:
                 raise
@@ -219,9 +239,10 @@ def refresh_hints(con, cid):
     """Bound detail checks per scan and recheck old results even if the price is unchanged."""
     now = time.time()
     rows = con.execute("""SELECT * FROM listings WHERE car_id=? AND active=1
-                          AND (year IS NULL OR year<=2001)
+                          AND (year IS NULL OR year<=2001 OR (COALESCE(power,'')='' AND detail_bhp IS NULL))
                           AND (series_checked IS NULL OR series_checked<?)
-                          ORDER BY series_checked, first_seen DESC""", (cid, now - 86400)).fetchall()
+                          ORDER BY series_checked, COALESCE(power,'')='' DESC, first_seen DESC""", (cid, now - 86400)).fetchall()
+    deadline = time.monotonic() + 90
     blocked = set()
     updates = []
     for row in rows:
@@ -231,12 +252,17 @@ def refresh_hints(con, cid):
         if not url or not _allowed(source, url):
             continue
         host = urlsplit(url).netloc
-        if host in blocked or classify.series_tags(f"{row['title']} {row['version']}") & {"S2", "S3"}:
+        if time.monotonic() >= deadline:
+            break
+        if host in blocked:
+            continue
+        if row["power"] and classify.series_tags(f"{row['title']} {row['version']}") & {"S2", "S3"}:
             continue
         if updates:
             time.sleep(1)
+        evidence = {}
         try:
-            hint = fetch_hint(url, source)
+            hint = fetch_hint(url, source, evidence)
         except _FETCH_ERRORS as exc:
             if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 429, 503) and urlsplit(exc.url).netloc == host:
                 blocked.add(host)
@@ -245,8 +271,17 @@ def refresh_hints(con, cid):
         if not classify.series_tags(hint) and row["series_hint"]:
             previous = row["series_hint"]
             hint = previous if hint in previous else f"{previous} {hint}"
-        updates.append((hint, now, cid, row["id"]))
+        # Keep stronger structured values, and replace photo guesses with advertised paint.
+        paint = evidence.get("color") if not row["color"] or row["color_estimated"] else None
+        if row["year"] and row["year"] > 2001:
+            hint = row["series_hint"]  # Only the original early-car checks affect series labels.
+        updates.append((hint, now, evidence.get("detail_bhp"), evidence.get("drive"),
+                        evidence.get("skip_estimate", 0), paint, paint, cid, row["id"]))
         if len(updates) >= 30:
             break
-    con.executemany("UPDATE listings SET series_hint=?, series_checked=? WHERE car_id=? AND id=?", updates)
+    con.executemany("""UPDATE listings SET series_hint=?, series_checked=?,
+                    detail_bhp=COALESCE(?,detail_bhp), drive=COALESCE(?,drive),
+                    skip_estimate=MAX(skip_estimate,?), color=COALESCE(?,color),
+                    color_estimated=CASE WHEN ? IS NOT NULL THEN 0 ELSE color_estimated END
+                    WHERE car_id=? AND id=?""", updates)
     con.commit()

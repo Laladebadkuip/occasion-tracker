@@ -51,7 +51,7 @@ def stock(car, countries, key, name, url, prefix):
         image = re.search(r"""<img\b[^>]*?\s(?:data-)?src=["']([^"']+)""", body, re.I)
         photo = urljoin(url, html.unescape(image[1])) if image else ""
         rows[link] = make_listing(key, parts.path.rstrip("/").split("/")[-1], link,
-            title[:120], digits(price[1]), year=year_of(year[0]) if year else None,
+            title[:120], digits(price[1]), description=info, year=year_of(year[0]) if year else None,
             mileage=round(digits(miles[1]) * 1.609344) if miles else None,
             image=photo if photo.startswith("https://") else None, country="GB", seller=name, currency="GBP")
     if not seen or not priced:

@@ -12,14 +12,8 @@ A source module lives in sources/<key>.py and defines:
     def search(car: dict, countries: list[str], max_pages: int) -> SearchResult
 
 `car` looks like:
-    {"make": "Lotus", "model": "Elise", "filters": {
-        "year_from": 2001, "year_to": None, "price_from": None, "price_to": 50000,
-        "km_to": None, "fuel": ["B"], "gear": ["M"], "keyword": "S2"}}
-  Every filter is optional. Fuel codes: B petrol, D diesel, E electric, 2 hybrid-petrol,
-  3 hybrid-diesel, L LPG. Gear codes: A automatic, M manual, S semi-automatic.
-  Apply filters server-side in the site's URL where possible; anything the site cannot
-  filter is applied afterwards by the app (see apply_filters), so it is fine to skip.
-`countries` is the subset of COUNTRIES the user switched on (never empty).
+    {"make": "Lotus", "model": "Elise", "filters": {}}
+The collector always requests all supported countries and passes no view filters.
 `max_pages` bounds how many result pages to request (1 on quick refreshes).
 
 search() must return SearchResult(listings, total, complete) where each listing is
@@ -166,14 +160,25 @@ def slug(text):
 
 
 def make_listing(source, id, url, title, price, *, version="", mileage=None, year=None, fuel="", gear="",
-                 power="", image=None, country="", city="", seller="", currency="EUR", listed_at=None):
+                 power="", image=None, country="", city="", seller="", currency="EUR", listed_at=None,
+                 color=None, description=None):
     """Normalised listing. `price` is an int in `currency` (the app converts GBP/CHF to EUR for display)."""
-    return {
+    from exterior import color_from_text
+    from vehicle_specs import advertised
+    listing = {
         "id": f"{source}:{id}", "source": source, "url": url, "title": (title or "Listing").strip(),
         "version": (version or "").strip(), "price": price, "currency": currency, "mileage": mileage, "year": year,
         "fuel": fuel or "", "gear": gear or "", "power": power or "", "image": image, "country": (country or "").upper(),
         "city": city or "", "seller": seller or "", "listed_at": listed_at,
     }
+
+    if isinstance(color, dict):
+        color = color.get("name") or color.get("label") or color.get("value")
+    paint = color_from_text(dict(listing, color=color, description=description))
+    if paint:
+        listing["color"] = paint
+    listing.update(advertised(description))
+    return listing
 
 
 def matches_text(car, *texts):

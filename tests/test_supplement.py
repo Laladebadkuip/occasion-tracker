@@ -56,18 +56,18 @@ class SupplementTest(unittest.TestCase):
         self.car["countries"] = ["NL"]
         self.assertEqual(self.read(), {})
 
-    def test_uk_opt_in_and_failed_source_preserves_timestamp(self):
+    @patch.object(supplement, "MODULES", (lotusforsale,))
+    def test_uk_always_checked_and_failed_source_preserves_timestamp(self):
         self.car["sources"] = ["lotusforsale"]
         config = {"cars": [self.car]}
         with patch.object(lotusforsale, "search", return_value=SearchResult([])) as get:
-            self.assertEqual(supplement.build(config, {}), {})
-            get.assert_not_called()
-            self.car["countries"].append("GB")
+            self.car["sources"] = []
             feed = supplement.build(config, {})
             self.assertEqual(feed["10"]["lotusforsale"]["countries"], ["GB"])
             get.side_effect = BlockedError("Unavailable")
             self.assertEqual(supplement.build(config, feed), feed)
 
+    @patch.object(supplement, "MODULES", (mobilede,))
     def test_github_reads_checked_out_data_and_preserves_failed_results(self):
         import contextlib
         config = {"cars": [self.car]}
@@ -90,7 +90,7 @@ class SupplementTest(unittest.TestCase):
             self.car["sources"] = []
             (path / "config.json").write_text(json.dumps(config))
             supplement.main(["--github"])
-            self.assertEqual(supplement.read(path, self.car, time.time()), {})
+            self.assertEqual(supplement.read(path, self.car, time.time())["mobilede"], observation)
 
     def test_cloud_refresh_after_country_change(self):
         self.car["sources"] = ["carandclassic"]
@@ -117,11 +117,11 @@ class SupplementTest(unittest.TestCase):
                 return tuple(con.execute("SELECT active, price, last_seen FROM listings").fetchone())
             self.car["filters"] = {"price_from": 29500}
             server.refresh_car(con, self.car, full=False)
-            self.assertEqual(row(), (0, 29000, self.at + 60))
+            self.assertEqual(row(), (1, 29000, self.at + 60))
             self.car["filters"] = {}
             server.refresh_car(con, self.car, full=True)
             self.assertEqual(row(), (1, 29000, self.at + 60))
-            self.assertEqual(con.execute("SELECT via FROM car_sources").fetchone()[0], "GitHub")
+            self.assertEqual(con.execute("SELECT last_run FROM car_sources").fetchone()[0], self.at + 60)
             server.refresh_car(con, self.car, full=True)
             server.refresh_car(con, self.car, full=False)
             self.assertEqual(row(), (0, 29000, self.at + 60))
@@ -133,7 +133,7 @@ class SupplementTest(unittest.TestCase):
         with (patch.dict(sources.SOURCES, mobilede=mobilede, autouncle=autouncle, lotusforsale=lotusforsale),
               patch.object(server, "DB_PATH", str(self.root / "tracker.db")),
               patch.object(server.elise_text, "refresh_hints"),
-              patch.object(mobilede, "search", side_effect=AssertionError),
+              patch.object(mobilede, "search", side_effect=BlockedError("blocked")),
               patch.object(autouncle, "search", side_effect=[SearchResult([]), SearchResult([live]), SearchResult([])])):
             server.init_db()
             con = server.db()

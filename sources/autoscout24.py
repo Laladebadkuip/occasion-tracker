@@ -102,6 +102,8 @@ def parse_listing(raw):
                         version=vehicle.get("modelVersionInput") or vehicle.get("variant") or "",
                         mileage=mileage, year=year, fuel=vehicle.get("fuel") or details.get("gas_pump") or "",
                         gear=vehicle.get("transmission") or details.get("transmission") or details.get("gearbox") or "",
+                        color=vehicle.get("color") or vehicle.get("exteriorColor") or tracking.get("color"),
+                        description=raw.get("description") or vehicle.get("description"),
                         power=details.get("speedometer") or "", image=_image(raw.get("images")),
                         country=location.get("countryCode") or "", city=location.get("city") or "", seller=seller_name)
 

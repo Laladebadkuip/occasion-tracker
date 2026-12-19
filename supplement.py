@@ -9,6 +9,7 @@ import time
 from urllib.parse import urlsplit
 
 import classify
+import sources
 from sources import autouncle, carandclassic, classicdriver, lotusforsale, mobilede
 from sources.base import FetchError, apply_filters, make_listing
 
@@ -25,7 +26,8 @@ HOSTS = {
 
 
 def scope(car, mod):
-    return sorted(set(car["countries"]).intersection(mod.COUNTRIES))
+    supported = ["DE"] if mod == mobilede else mod.COUNTRIES
+    return sorted(set(car["countries"]).intersection(supported))
 
 
 def valid(item, key, countries):
@@ -50,7 +52,7 @@ def valid(item, key, countries):
 
 
 def inventory(mod, countries):
-    # Collect unfiltered stock and apply the current dashboard filters at import.
+    # Collect the full inventory independently of the visible listings.
     car = {"make": "Lotus", "model": "Elise", "filters": {}}
     if mod == mobilede:
         result = autouncle.search(car, ["DE"], 10)
@@ -80,10 +82,11 @@ def build(config, previous, *, github=False):
     for car in config["cars"]:
         if not classify.is_elise(car["make"], car.get("model")):
             continue
+        car = dict(car, countries=list(sources.COUNTRY_NAMES))
         cid = str(car["id"])
         for mod in MODULES:
             countries = scope(car, mod)
-            if mod.KEY not in car.get("sources", []) or not countries or (mod == mobilede and "DE" not in countries):
+            if not countries or (mod == mobilede and "DE" not in countries):
                 continue
             try:
                 entry = inventory(mod, countries)

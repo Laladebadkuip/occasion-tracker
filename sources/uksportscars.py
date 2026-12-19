@@ -24,7 +24,7 @@ def parse(card):
     km = round(int(short[1]) * 1000 * MILES_TO_KM) if short else mileage_km(title)
     return make_listing(KEY, url.rstrip("/").split("/")[-1], url, title, digits(price[1]),
                         year=year_of(title), mileage=km, currency="GBP", country="GB",
-                        seller=NAME, image=photo(card, URL))
+                        seller=NAME, description=text(card), image=photo(card, URL))
 
 
 def search(car, countries, max_pages):

@@ -74,7 +74,7 @@ def parse(html):
         clean_title = re.sub(r"\s*(?:£\s*|GBP\s*)[\d,]+.*$", "", title, flags=re.I).strip(" -|:") or title
         results.append(make_listing(KEY, urlparse(url).path.strip("/").split("/")[-1], url,
                                     clean_title, price, currency="GBP", country="GB", image=image,
-                                    year=year_of(title)))
+                                    year=year_of(title), description=" ".join(card) if card else ""))
     if not results and not re.search(r"All Ads in Elise\s*\(0\)|no ads found", html, re.I):
         raise LayoutError("LotusForSale listing layout changed or no priced listings were found")
     return results

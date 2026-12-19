@@ -17,7 +17,7 @@ def parse(card):
         return make_listing(KEY, url.rsplit("-", 1)[-1], url, text(card, "h3"), euro(text(card, ".car-prix")),
                             country="BE", year=year_of(text(card, ".car-annee")),
                             mileage=digits(text(card, ".car-km")), fuel=text(card, ".car-energie"),
-                            gear=text(card, ".car-transmission"), image=photo(card, URL))
+                            gear=text(card, ".car-transmission"), description=text(card), image=photo(card, URL))
 
 
 def search(car, countries, max_pages):

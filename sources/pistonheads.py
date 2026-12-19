@@ -169,6 +169,7 @@ def parse_advert(raw, car=None):
     return make_listing(KEY, adv_id, url, title, price, version=version, mileage=_km(_g(spec, "mileage")),
                         year=digits(_g(raw, "year")) or year_of(headline), fuel=_g(spec, "fuelType") or "",
                         gear=_g(spec, "transmissionType", "transmission") or "", power=power, image=image,
+                        color=_g(spec, "colour", "color"), description=_g(raw, "description"),
                         country="GB", city=_city(_g(sell, "location")), seller=_seller(sell),
                         currency=(_g(raw, "currencyCode") or "GBP").upper())
 
