@@ -1144,8 +1144,8 @@ function listingCard(l, P, now, firstScan = 0) {
     <div class="byline">
       <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="clamp1">${esc(src)}</span>
         ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
+      ${l.listed_at || l.first_seen ? `<span class="when" title="${l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}<span class="clamp1">${esc(whenText(l))}</span></span>` : ""}
       ${color ? `<span class="paint" title="${l.color_estimated ? "Estimated exterior color" : "Exterior color"}">${paintSwatch(color)}<span class="clamp1" title="${esc(color)}">${l.color_estimated ? "≈ " : ""}${esc(color)}</span></span>` : ""}
-      <span class="when" title="${l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}<span class="clamp1">${esc(whenText(l))}</span></span>
     </div>
     <div class="facts">
       <span title="Build year" aria-label="Build year ${esc(l.year || "unknown")}">${ICON.year}${esc(l.year || "–")}</span>

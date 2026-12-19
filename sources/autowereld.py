@@ -2,7 +2,7 @@
 import html
 import re
 import xml.etree.ElementTree as ET
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from bs4 import BeautifulSoup
 
@@ -17,6 +17,18 @@ NOTES = "AutoWereld Lotus Elise RSS feed; listings may overlap with other Dutch 
 
 DEFAULT_ON = False
 BASE = "https://www.autowereld.nl"
+_PHOTO_PATH = re.compile(r"/I\d+/\d+x\d+/[^/]+\.jpg", re.I)
+
+
+def photo_url(image):
+    """Use the public image CDN for vehicle photos linked by the RSS feed."""
+    if not image:
+        return image
+    url = urlsplit(image)
+    if (url.scheme == "https" and url.netloc.lower() in ("autowereld.nl", "www.autowereld.nl")
+            and _PHOTO_PATH.fullmatch(url.path)):
+        return url._replace(netloc="cdn.autowereld.nl").geturl()
+    return image
 
 
 def _text(node, *names):
@@ -50,7 +62,8 @@ def parse_feed(xml_text):
         price = digits(price_match.group(1)) if price_match else None
         km = re.search(r"([\d.]+)\s*km\b", blob, re.I)
         listings.append(make_listing(KEY, urlparse(url).path.removesuffix("/details.html").strip("/").split("/")[-1], url, title, price,
-            mileage=digits(km.group(1)) if km else None, year=year_of(blob), country="NL", description=desc, image=photo(description, BASE)))
+            mileage=digits(km.group(1)) if km else None, year=year_of(blob), country="NL", description=desc,
+            image=photo_url(photo(description, BASE))))
     if items and not any(row["price"] for row in listings):
         raise LayoutError("AutoWereld: no priced RSS items recognised")
     return listings

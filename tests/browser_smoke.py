@@ -12,11 +12,12 @@ CAR = dict(id=1, make="Lotus", model="Elise", label="Elise", countries=["NL"], s
 COMMON = dict(active=1, source="one", source_name="One", first_seen=1000, last_seen=1300,
               currency="EUR", url="https://example.org/", price=35000)
 ROWS = [
-    dict(COMMON, id="one:1", title="Lotus Elise A", year=2004, mileage=40000, bhp=189,
+    dict(COMMON, id="one:1", title="Lotus Elise A", listed_at=1500, year=2004, mileage=40000, bhp=189,
          country="NL", color="Blue", drive="LHD", gear="Manual", fuel="Petrol", bhp_estimated=True),
     dict(COMMON, id="two:2", source="two", title="Lotus Elise B " + "Sport Touring " * 8,
-         source_name="A dealer with a very long site name", listed_at=1500, year=2017, mileage=99000,
-         country="GB", color="Red", color_estimated=True, drive="RHD", gear="Automatic", fuel="Diesel", bhp=217),
+         source_name="A dealer with a very long site name", first_seen=1695408300, year=2017, mileage=99000,
+         price=105000, previous_price=107000, country="GB", color="Yellow", color_estimated=True,
+         drive="RHD", gear="Automatic", fuel="Diesel", bhp=217),
     dict(COMMON, id="one:3", title="Lotus Elise C", country="NL", mileage=None, bhp=None),
 ]
 STATE = dict(cars=[dict(CAR, active=3, source_status=[])], generated=1500, last_refresh=1450,
@@ -25,10 +26,20 @@ STATE = dict(cars=[dict(CAR, active=3, source_status=[])], generated=1500, last_
 
 
 def check_columns(page, cards, width):
+    expect(cards.locator(".when", has_text="Listed")).to_have_count(1)
+    expect(cards.locator(".when", has_text="Found 22 Sept 2023, 18:45")).to_have_count(1)
     for layout in ("list", "compact", "grid"):
         page.locator(f'[data-view="{layout}"]').click()
         expect(page.locator("#results")).to_have_attribute("data-layout", layout)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (layout, width)
+        for row in cards.locator(".byline").evaluate_all("""rows => rows.map(row => {
+          const box = row.getBoundingClientRect(), time = row.querySelector('.when').getBoundingClientRect();
+          const paint = row.querySelector('.paint')?.getBoundingClientRect();
+          return [time.left - box.left, paint ? box.right - paint.right : 0,
+                  paint ? paint.left - time.right : 0, paint ? paint.top - time.top : 0];
+        })"""):
+            left, right, gap, offset = row
+            assert abs(left) < 1 and abs(right) < 1 and gap >= 0 and abs(offset) < 1, (layout, width, row)
         for selector, count in ((".paint", 2), (".when", 3)):
             points = cards.locator(selector).evaluate_all("""nodes => nodes.map(n => {
               const card = n.closest('article').getBoundingClientRect(), box = n.getBoundingClientRect();
@@ -42,7 +53,7 @@ def check_columns(page, cards, width):
 
 
 def check(browser, width):
-    page = browser.new_page(viewport={"width": width, "height": 850})
+    page = browser.new_page(viewport={"width": width, "height": 850}, timezone_id="UTC")
     page.set_default_timeout(6000)
     requests, errors = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -87,17 +98,17 @@ def check(browser, width):
         page.locator("#filter-reset").click()
         expect(cards).to_have_count(3)
         blue = page.locator('label:has(input[name="color"][value="Blue"])')
-        red = page.locator('label:has(input[name="color"][value="Red"])')
+        yellow = page.locator('label:has(input[name="color"][value="Yellow"])')
         blue.click()
         expect(cards).to_have_count(1)
         expect(cards.first.locator(".paint")).to_have_text("Blue")
-        red.click()
+        yellow.click()
         expect(cards).to_have_count(2)
         expect(cards.locator(".paint")).to_have_count(2)
         blue.click()
         expect(cards).to_have_count(1)
-        expect(cards.first.locator(".paint")).to_contain_text("Red")
-        red.click()
+        expect(cards.first.locator(".paint")).to_have_text("≈ Yellow")
+        yellow.click()
         expect(cards).to_have_count(3)
         page.locator('label:has(input[name="country"][value="NL"])').click()
         blue.click()
@@ -126,6 +137,6 @@ def check(browser, width):
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
-        for width in (1440, 1280, 900, 768, 375):
+        for width in (1440, 1280, 900, 768, 440, 375, 320):
             check(browser, width)
         browser.close()
