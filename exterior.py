@@ -9,7 +9,8 @@ import socket
 import threading
 import time
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict, deque
+from contextlib import contextmanager
 from urllib.parse import urljoin, urlsplit
 
 COLORS = {
@@ -126,15 +127,18 @@ def color_from_text(listing):
     return next(iter(colors)) if len(colors) == 1 else ""
 
 
-PHOTO_LIMIT = 16
-PHOTO_SECONDS = 12
+PHOTO_LIMIT = 96
+PHOTO_SECONDS = 38
+PHOTO_WORKERS = 8
+_HOST_CONCURRENCY = 2
+_HOST_SPACING = .2
 PHOTO_BYTES = 750_000
 PHOTO_RETRY = 14 * 86400
 _IMAGE_FORMATS = ("JPEG", "PNG", "WEBP", "AVIF")
 _HOSTNAME = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*\Z", re.I)
 
 
-def _public_photo_target(url, resolve=None):
+def _photo_parts(url):
     if not isinstance(url, str) or len(url) > 3000 or re.search(r"[\s\\\x00-\x1f]", url):
         raise ValueError("Invalid photo URL")
     parts = urlsplit(url)
@@ -142,6 +146,12 @@ def _public_photo_target(url, resolve=None):
     if (parts.scheme != "https" or parts.username is not None or parts.password is not None
             or parts.port not in (None, 443) or not _HOSTNAME.fullmatch(host)):
         raise ValueError("Photo URL must have a public HTTPS hostname")
+    return parts
+
+
+def _public_photo_target(url, resolve=None):
+    parts = _photo_parts(url)
+    host = parts.hostname
     records = (resolve or socket.getaddrinfo)(host, 443, socket.AF_INET, socket.SOCK_STREAM)
     addresses = {record[4][0] for record in records}
     if not addresses or any(not ipaddress.IPv4Address(address).is_global
@@ -151,31 +161,76 @@ def _public_photo_target(url, resolve=None):
     return host, sorted(addresses)[0], path + ("?" + parts.query if parts.query else "")
 
 
-def _download_photo(url, deadline):
+class _PhotoDeferred(Exception):
+    """The time budget or host policy prevented the photo request."""
+
+
+class _PhotoHosts:
+    def __init__(self):
+        self.changed = threading.Condition()
+        self.active = Counter()
+        self.last = defaultdict(float)
+        self.paused = set()
+
+    @contextmanager
+    def request(self, host, deadline):
+        with self.changed:
+            while True:
+                now = time.monotonic()
+                if now >= deadline or host in self.paused:
+                    raise _PhotoDeferred
+                if self.active[host] < _HOST_CONCURRENCY:
+                    wait = self.last[host] + _HOST_SPACING - now
+                    if wait <= 0:
+                        break
+                else:
+                    wait = deadline - now
+                self.changed.wait(min(wait, deadline - now))
+            self.active[host] += 1
+            self.last[host] = now
+        try:
+            yield
+        finally:
+            with self.changed:
+                self.active[host] -= 1
+                self.changed.notify_all()
+
+    def pause(self, host):
+        with self.changed:
+            self.paused.add(host)
+            self.changed.notify_all()
+
+
+def _download_photo(url, deadline, hosts=None):
+    hosts = hosts or _PhotoHosts()
     for _ in range(3):
-        host, address, path = _public_photo_target(url)
-        timeout = min(2.5, deadline - time.monotonic())
-        if timeout <= 0:
-            raise TimeoutError("Photo request expired")
-        with _PhotoConnection(host, address, timeout) as connection:
-            connection.request("GET", path, headers={
-                "Accept": "image/jpeg,image/png,image/webp,image/avif",
-                "User-Agent": "Mozilla/5.0",
-            })
-            response = connection.getresponse()
-            if response.status in (301, 302, 303, 307, 308) and response.getheader("Location"):
-                url = urljoin(url, response.getheader("Location"))
-                continue
-            if (response.status != 200 or not response.getheader("Content-Type", "").lower().startswith("image/")
-                    or response.length is not None and response.length > PHOTO_BYTES):
+        host = _photo_parts(url).hostname
+        with hosts.request(host, deadline):
+            _, address, path = _public_photo_target(url)
+            timeout = min(2.5, deadline - time.monotonic())
+            if timeout <= 0:
+                raise TimeoutError("Photo request expired")
+            with _PhotoConnection(host, address, timeout) as connection:
+                connection.request("GET", path, headers={
+                    "Accept": "image/jpeg,image/png,image/webp,image/avif",
+                    "User-Agent": "Mozilla/5.0",
+                })
+                response = connection.getresponse()
+                if response.status in (301, 302, 303, 307, 308) and response.getheader("Location"):
+                    url = urljoin(url, response.getheader("Location"))
+                    continue
+                if response.status in (429, 503):
+                    hosts.pause(host)
+                if (response.status != 200 or not response.getheader("Content-Type", "").lower().startswith("image/")
+                        or response.length is not None and response.length > PHOTO_BYTES):
+                    return b""
+                data = bytearray()
+                while len(data) <= PHOTO_BYTES and time.monotonic() < deadline:
+                    chunk = response.read1(min(64_000, PHOTO_BYTES + 1 - len(data)))
+                    if not chunk:
+                        return bytes(data)
+                    data.extend(chunk)
                 return b""
-            data = bytearray()
-            while len(data) <= PHOTO_BYTES and time.monotonic() < deadline:
-                chunk = response.read1(min(64_000, PHOTO_BYTES + 1 - len(data)))
-                if not chunk:
-                    return bytes(data)
-                data.extend(chunk)
-            return b""
     return b""
 
 
@@ -254,6 +309,79 @@ def _pixel_color(rgb):
     return "Pink"
 
 
+def _paint_components(labels):
+    """Group touching pixels with the same saturated hue."""
+    height, width = len(labels), len(labels[0])
+    seen = set()
+    for y, row in enumerate(labels):
+        for x, color in enumerate(row):
+            if not color or (x, y) in seen:
+                continue
+            seen.add((x, y))
+            component = [(x, y)]
+            for a, b in component:
+                for neighbor in ((a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)):
+                    i, j = neighbor
+                    if (0 <= i < width and 0 <= j < height and labels[j][i] == color
+                            and neighbor not in seen):
+                        seen.add(neighbor)
+                        component.append(neighbor)
+            yield color, component
+
+
+def _strong_paint(image):
+    """Find a broad chromatic panel framed by a windshield and dark lower trim."""
+    small = image.resize((96, 64))
+    width, height = small.size
+    pixels = small.load()
+    dark = []
+    labels = []
+    palette = {"Red", "Blue", "Yellow", "Orange", "Green", "Purple", "Pink"}
+    for y in range(height):
+        dark_row = []
+        row = []
+        for x in range(width):
+            rgb = pixels[x, y]
+            high, low = max(rgb), min(rgb)
+            saturation = (high - low) / high if high else 0
+            dark_row.append(high < 88 or (high < 110 and saturation < .18))
+            color = _pixel_color(rgb) if high >= 60 and saturation >= .43 else ""
+            if color == "Blue" and high > 190 and saturation < .60:
+                color = ""
+            row.append(color if color in palette else "")
+        dark.append(dark_row)
+        labels.append(row)
+
+    hue_totals = Counter(color for row in labels for color in row)
+    borders = (labels[:12], labels[-8:], [row[:8] + row[-8:] for row in labels])
+    background = [Counter(color for row in band for color in row) for band in borders]
+
+    def dark_fraction(left, right, top, bottom):
+        return sum(sum(row[left:right]) for row in dark[top:bottom]) / ((right - left) * (bottom - top))
+
+    matches = []
+    for color, component in _paint_components(labels):
+        if len(component) < 320 or len(component) < .62 * hue_totals[color]:
+            continue
+        if any(band[color] > .065 * sum(band.values()) for band in background):
+            continue
+        xs, ys = zip(*component)
+        left, right, top, base = min(xs), max(xs) + 1, min(ys), max(ys) + 1
+        span = right - left
+        if (not 31 <= span <= 85 or not 9 <= base - top <= 31 or not 21 <= top <= 42
+                or not 38 <= base <= 58 or not 68 <= left + right <= 124
+                or len(component) < .42 * span * (base - top)):
+            continue
+        if sum(ys) / len(ys) < 30:
+            continue
+        inner_left, inner_right = left + span // 5, right - span // 5
+        window = dark_fraction(inner_left, inner_right, top - 9, top + 1)
+        below = dark_fraction(inner_left, inner_right, base - 3, min(base + 5, height))
+        if window >= (.46 if color == "Green" else .32) and below >= .22:
+            matches.append(color)
+    return matches[0] if len(matches) == 1 else ""
+
+
 def _color_in_photo(data):
     from PIL import Image, ImageOps
 
@@ -274,8 +402,10 @@ def _color_in_photo(data):
         image = image.convert("RGB")
 
     wheels = _find_wheels(image)
-    if not wheels:
-        return ""
+    return (_panel_color(image, wheels) if wheels else "") or _strong_paint(image)
+
+
+def _panel_color(image, wheels):
     (x1, y1, r1), (x2, y2, r2) = wheels
     pixels = image.load()
     # Sample the panels between and above the two wheel centers. Require the
@@ -301,39 +431,81 @@ def _color_in_photo(data):
     return color if border and border.count(color) / len(border) < (.20 if neutral else .28) else ""
 
 
-def _estimate_photo(url, deadline):
-    result = queue.Queue(maxsize=1)
-
-    def estimate():
-        try:
-            data = _download_photo(url, deadline)
-            result.put(_color_in_photo(data) if data else "")
-        except (OSError, ValueError, http.client.HTTPException, ImportError):
-            result.put("")
-
-    # Bound the refresh even when DNS or a slow response blocks inside the OS.
-    threading.Thread(target=estimate, daemon=True).start()
+def _estimate_photo(url, deadline, hosts):
     try:
-        return result.get(timeout=max(0, deadline - time.monotonic()))
-    except queue.Empty:
+        data = _download_photo(url, deadline, hosts)
+        return _color_in_photo(data) if data else ""
+    except _PhotoDeferred:
+        return None
+    except (OSError, ValueError, http.client.HTTPException, ImportError, SyntaxError):
         return ""
 
 
-def refresh_photos(con, cid):
+def _ordered_photos(urls):
+    groups = defaultdict(deque)
+    for url in urls:
+        try:
+            host = _photo_parts(url).hostname
+        except ValueError:
+            host = ""
+        groups[host].append(url)
+    lanes = deque(groups.values())
+    while lanes:
+        photos = lanes.popleft()
+        yield photos.popleft()
+        if photos:
+            lanes.append(photos)
+
+
+def _photo_results(urls, deadline):
+    jobs = queue.Queue()
+    results = queue.Queue()
+    for number, url in enumerate(_ordered_photos(urls)):
+        if number >= PHOTO_LIMIT:
+            break
+        jobs.put(url)
+    count = jobs.qsize()
+    hosts = _PhotoHosts()
+
+    def worker():
+        while time.monotonic() < deadline:
+            try:
+                url = jobs.get_nowait()
+            except queue.Empty:
+                return
+            color = _estimate_photo(url, min(deadline, time.monotonic() + 4), hosts)
+            results.put((url, color))
+
+    # Workers hold no DB connection. A slow resolver or response cannot
+    # keep the collector past its deadline.
+    for _ in range(min(PHOTO_WORKERS, count)):
+        threading.Thread(target=worker, daemon=True).start()
+    for _ in range(count):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        try:
+            yield results.get(timeout=remaining)
+        except queue.Empty:
+            return
+
+
+def refresh_photos(con, cid, deadline=None):
     """Try uncached listing photos within a fixed request, time and size budget."""
     now = time.time()
-    deadline = time.monotonic() + PHOTO_SECONDS
+    end = time.monotonic() + PHOTO_SECONDS
+    deadline = end if deadline is None else min(end, deadline)
     rows = con.execute("""SELECT id, image, color_checked FROM listings
         WHERE car_id = ? AND active = 1 AND COALESCE(color, '') = '' AND image LIKE 'https://%'
         AND (color_checked IS NULL OR color_checked < ?)
         ORDER BY color_checked IS NOT NULL, first_seen DESC, id LIMIT ?""",
-                       (cid, now - PHOTO_RETRY, PHOTO_LIMIT)).fetchall()
-    checked = []
+                       (cid, now - PHOTO_RETRY, 8 * PHOTO_LIMIT)).fetchall()
+    photos = defaultdict(list)
     for listing_id, image, previous_check in rows:
-        if time.monotonic() >= deadline:
-            break
-        color = _estimate_photo(image, min(deadline, time.monotonic() + 3))
-        checked.append((color or None, int(bool(color)), now, cid, listing_id, image, previous_check))
+        photos[image].append((listing_id, previous_check))
+    checked = [(color or None, int(bool(color)), now, cid, listing_id, image, previous_check)
+               for image, color in _photo_results(photos, deadline) if color is not None
+               for listing_id, previous_check in photos[image]]
     con.executemany("""UPDATE listings SET color = ?, color_estimated = ?, color_checked = ?
         WHERE car_id = ? AND id = ? AND image = ? AND active = 1 AND color_checked IS ?
         AND COALESCE(color, '') = ''""", checked)

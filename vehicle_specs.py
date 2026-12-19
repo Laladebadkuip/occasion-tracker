@@ -76,10 +76,19 @@ def advertised(description):
 # https://www.lotusdriversguide.com/Press/Lotus-Elise-and-Exige-Final-Editions-Technical-Specifications.pdf
 # https://www.ultimatecarpage.com/spec/284/Lotus-Elise-S1-111s.html
 # https://www.pistonheads.com/news/ph-buying-guides/lotus-elise-s3--ph-used-buying-guide/44760
+# https://www.lotusdriversguide.com/Genealogy/Elise.php
+# https://elise.ch/ressources/LotusEliseS1-ServiceManual.pdf (Introduction, Sport 135)
+# https://www.evo.co.uk/lotus/elise/15927/lotus-elise-s2-buying-guide
+# https://www.111racers.com/lotus-elise-s2-type-23/
+# https://www.111racers.com/lotus-elise-s2-type-49/
+# https://elises.co.uk/models/s2/72/index.html
+# https://lotusproactive.wordpress.com/2013/07/15/elise-s-club-racer/
 def _elise_power(listing, name, description):
     make = (listing.get("make") or "").lower()
     model = (listing.get("model") or "").lower()
     if make not in ("", "lotus") or (model and model != "elise"):
+        return None
+    if re.search(r"\b(?:opel|speedster|vx220|vauxhall|europa|evora)\b", name):
         return None
     if not model and not re.search(r"\belise\b", name):
         return None
@@ -94,7 +103,13 @@ def _elise_power(listing, name, description):
     year = str(listing.get("year") or "")
     year = int(year) if re.fullmatch(r"\d{4}", year) else 0
 
-    if series == "S1" and (year > 2001 or re.search(r"\b(?:111[ -]?r|sc|toyota|1zz|2zz|1zr|1[.,]6)\b", name)):
+    if re.search(r"\b(?:elise)?sport[ -]?135\b", name):
+        if series in ("", "S1") and (1998 <= year <= 2000 or (series and not year)):
+            return 135
+        if series == "S2" and (not year or year >= 2002):
+            return 133
+        return None
+    if series == "S1" and (year > 2001 or re.search(r"\b(?:111[ -]?r|sc|toyota|1zz|2zz|1zr|1[.,]6[il]?)\b", name)):
         return None
     if re.search(r"\b(?:sport[ -]?240|240[ -]?sport)\b", name):
         return 240
@@ -104,9 +119,11 @@ def _elise_power(listing, name, description):
         return 250
     if re.search(r"\b(?:(?:sport|sprint|cup)[ -]?220|220[ -]?(?:sport|sprint|cup)|sc)\b", name):
         return 217
+    if series == "S3" and re.search(r"\b(?:s3|elise|1[.,]8i?) 220\b(?!\s*(?:km|mi|mph|nm))", name):
+        return 217
     if re.search(r"\b(?:supercharg\w*|kompressor)\b", name + " " + description):
         return None
-    if re.search(r"\b(?:111[ -]?r|elise r|s2 r|2zz(?:-?ge)?)\b", name):
+    if re.search(r"\b(?:111[ -]?r|elise r|s2 r|1[.,]8i?(?:[ -]16v)? r|2zz(?:-?ge)?)\b", name):
         return 189
     if re.search(r"\b(?:111[ -]?s|vvc)\b", name):
         if year and year < 1999:
@@ -116,18 +133,33 @@ def _elise_power(listing, name, description):
         if (series == "S2" and (not year or year >= 2002)) or (not series and 2002 <= year <= 2006):
             return 156
         return None
-    if re.search(r"\b(?:1[.,]6l?|1zz(?:-?fe)?|1zr(?:-?fae)?)\b", name):
+    if re.search(r"\b(?:1[.,]6[il]?|1zz(?:-?fe)?|1zr(?:-?fae)?)\b", name):
         return 134
     if re.search(r"\b(?:elise|s[23]) s\b(?![ -]?[123]\b(?![.,]))", name):
         if series == "S2" or 2006 <= year <= 2009:
             return 134
         if series == "S3" or 2012 <= year <= 2016:
             return 217
-    if re.search(r"\b(?:sport\w*|cup\w*|135r?|160|190|111|type|sprint)\b", name):
+    if series == "S3" and 2011 <= year <= 2012 and re.search(r"\b(?:club racer|cr)\b", name):
+        return 134
+    if re.search(r"\b(?:sport\w*|cup\w*|135r?|160|190|sprint)\b", name):
         return None
-    if series == "S1" or (1996 <= year <= 1997 and not series):
+    if series == "S2" and (not year or 2002 <= year <= 2005) and re.search(r"\btype ?(?:23|49|72)\b", name):
+        return 120
+    # "111" also denotes the chassis. It cannot establish the S2 VVC trim.
+    if series == "S1" or (not series and 1996 <= year <= 2000):
+        name = re.sub(r"\btyp(?:e)? 111\b", "111", name)
+        if re.search(r"\btyp(?:e)? ?\d+\b", name):
+            return None
+        if series or re.search(r"\b(?:111|1[.,]8i?[ -]16v 120)\b", name):
+            return 118
+    if series == "S2" and year == 2001:
+        return 120
+    if re.search(r"\b(?:111|type)\b", name):
+        return None
+    if 1996 <= year <= 1997 and not series:
         return 118
-    if series == "S2" and (year == 2001 or re.search(r"\b(?:rover|k[ -]?series)\b", name)):
+    if series == "S2" and re.search(r"\b(?:rover|k[ -]?series)\b", name):
         return 120
 
 

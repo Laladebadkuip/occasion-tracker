@@ -1,5 +1,6 @@
 """Read series evidence from the advertised car, never photos or related listings."""
 import http.client
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import time
@@ -16,7 +17,7 @@ import sources
 from sources.base import UA
 
 
-def _ad_fields(soup, source):
+def _ad_fields(soup, source, structured=None):
     heading = soup.find("h1")
     if heading:
         yield heading.get_text(" ", strip=True), True
@@ -50,6 +51,8 @@ def _ad_fields(soup, source):
             if isinstance(types, str):
                 types = [types]
             if isinstance(types, list) and any(t in types for t in ("Car", "Vehicle", "Product")):
+                if structured is not None and not structured:
+                    structured.update(item)
                 for key in ("name", "model", "vehicleConfiguration", "description"):
                     value = item.get(key)
                     if isinstance(value, str):
@@ -105,26 +108,68 @@ def _specs(soup, source):
             yield "S1 Sport 160"
 
 
+_PAINT = ("exterior colour", "exterior color", "body colour", "body color", "colour", "color",
+          "kleur", "carrosseriekleur", "aussenfarbe", "außenfarbe", "farbe", "couleur extérieure",
+          "couleur carrosserie", "couleur", "colore esterno", "colore")
+_POWER = ("power", "engine power", "horsepower", "vermogen kw (pk)", "vermogen", "leistung",
+          "motorleistung", "puissance réelle", "puissance", "potenza")
+
+
+def _detail_values(soup):
+    """Read paired fields in definition lists, tables and single-row spec lists."""
+    values = {}
+    for node in soup.find_all(string=True):
+        if len(node) > 45 or node.parent.name not in ("dt", "td", "th", "div", "span", "b", "strong", "li", "label"):
+            continue
+        key = " ".join(node.split()).casefold().rstrip(" :")
+        if key not in _PAINT + _POWER or key in values:
+            continue
+        label = node.parent
+        if label.find_parent(["aside", "nav", "footer"]):
+            continue
+        if label.name == "li":
+            value = " ".join(label.stripped_strings)[len(node.strip()):].strip(" :")
+        else:
+            value = ""
+            for sibling in label.next_siblings:
+                if getattr(sibling, "name", None) in ("dt", "th", "tr", "li"):
+                    break
+                value = (sibling.get_text(" ", strip=True) if sibling.name else str(sibling)).strip(" :\n\t")
+                if value:
+                    break
+        if 0 < len(value) <= 70:
+            values[key] = value
+    return values
+
+
+def _engine_power(item):
+    engine = item.get("vehicleEngine")
+    if isinstance(engine, list):
+        engine = engine[0] if engine else None
+    power = engine.get("enginePower") if isinstance(engine, dict) else None
+    if isinstance(power, dict):
+        unit = power.get("unitText") or power.get("unitCode") or ""
+        unit = "kW" if unit == "KWT" else unit
+        return f"{power.get('value')} {unit}"
+    return power if isinstance(power, str) else ""
+
+
 def page_hint(page, source, evidence=None):
-    """Keep only model markers, not seller descriptions or contact details."""
+    """Keep only model markers and normalized specifications."""
     soup = BeautifulSoup(page, "html.parser")
     signals = set(_specs(soup, source))
-    fields = list(_ad_fields(soup, source))
+    structured = {}
+    fields = list(_ad_fields(soup, source, structured))
     if evidence is not None:
-        data = {}
-        for label in soup.select("dt, .entity-vehicle-detail tr > td:first-child"):
-            value = label.find_next_sibling("dd" if label.name == "dt" else "td")
-            if value:
-                data.setdefault(label.get_text(" ", strip=True).casefold(), value.get_text(" ", strip=True))
+        data = _detail_values(soup)
         description = " ".join(t for t, _ in fields)
-        explicit = " ".join(data.get(k, "") for k in ("power", "horsepower", "vermogen kw (pk)",
-                              "vermogen", "leistung", "puissance", "potenza"))
+        explicit = " ".join(data.get(k, "") for k in _POWER)
         evidence.update(vehicle_specs.advertised(description))
+        evidence.update(vehicle_specs.advertised(_engine_power(structured)))
         evidence.update(vehicle_specs.advertised(explicit))
-        paint = next((data[k] for k in ("exterior colour", "exterior color", "colour", "color",
-                      "kleur", "carrosseriekleur", "aussenfarbe", "farbe", "couleur", "colore") if data.get(k)), "")
-        color = exterior.color_from_text(dict(color=paint, description=description,
-                          title=" ".join(t for t, headline in fields if headline)))
+        paint = next((data[k] for k in _PAINT if data.get(k)), "")
+        color = exterior.color_from_text(dict(exterior_color=paint, color=structured.get("color"),
+                          description=description, title=" ".join(t for t, headline in fields if headline)))
         if color:
             evidence["color"] = color
     for text, headline in fields:
@@ -236,50 +281,67 @@ def fetch_hint(url, source, evidence=None):
 
 
 def refresh_hints(con, cid):
-    """Bound detail checks per scan and recheck old results even if the price is unchanged."""
+    """Prioritize missing specifications and bound network work per site and scan."""
     now = time.time()
-    rows = con.execute("""SELECT * FROM listings WHERE car_id=? AND active=1
-                          AND (year IS NULL OR year<=2001 OR (COALESCE(power,'')='' AND detail_bhp IS NULL))
-                          AND (series_checked IS NULL OR series_checked<?)
-                          ORDER BY series_checked, COALESCE(power,'')='' DESC, first_seen DESC""", (cid, now - 86400)).fetchall()
-    deadline = time.monotonic() + 90
-    blocked = set()
-    updates = []
+    rows = con.execute("""SELECT * FROM listings WHERE car_id=? AND active=1 AND (
+        ((year IS NULL OR year<=2001) AND (series_checked IS NULL OR series_checked<?))
+        OR ((COALESCE(color,'')='' OR color_estimated=1 OR
+            (COALESCE(power,'')='' AND detail_bhp IS NULL))
+            AND (specs_checked IS NULL OR specs_checked<?)))
+        ORDER BY specs_checked, (COALESCE(power,'')='' AND detail_bhp IS NULL) DESC,
+                 COALESCE(color,'')='' DESC, first_seen DESC""", (cid, now - 86400, now - 7*86400)).fetchall()
+    hosts = {}
     for row in rows:
         url, source = row["url"], row["source"]
         if source == "mobilede" and row["id"].startswith("autouncle:"):
             source = "autouncle"
         if not url or not _allowed(source, url):
             continue
-        host = urlsplit(url).netloc
-        if time.monotonic() >= deadline:
-            break
-        if host in blocked:
+        needs_specs = (not row["specs_checked"] or row["specs_checked"] < now - 7*86400) and (
+            not row["color"] or row["color_estimated"] or not (row["power"] or row["detail_bhp"]))
+        if not needs_specs and classify.series_tags(f"{row['title']} {row['version']}") & {"S2", "S3"}:
             continue
-        if row["power"] and classify.series_tags(f"{row['title']} {row['version']}") & {"S2", "S3"}:
-            continue
-        if updates:
-            time.sleep(1)
-        evidence = {}
-        try:
-            hint = fetch_hint(url, source, evidence)
-        except _FETCH_ERRORS as exc:
-            if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 429, 503) and urlsplit(exc.url).netloc == host:
-                blocked.add(host)
-            hint = ""
-        # A blocked or empty page is not evidence that the listing changed.
-        if not classify.series_tags(hint) and row["series_hint"]:
-            previous = row["series_hint"]
-            hint = previous if hint in previous else f"{previous} {hint}"
-        # Keep stronger structured values, and replace photo guesses with advertised paint.
-        paint = evidence.get("color") if not row["color"] or row["color_estimated"] else None
-        if row["year"] and row["year"] > 2001:
-            hint = row["series_hint"]  # Only the original early-car checks affect series labels.
-        updates.append((hint, now, evidence.get("detail_bhp"), evidence.get("drive"),
-                        evidence.get("skip_estimate", 0), paint, paint, cid, row["id"]))
-        if len(updates) >= 30:
-            break
-    con.executemany("""UPDATE listings SET series_hint=?, series_checked=?,
+        hosts.setdefault(urlsplit(url).netloc, []).append((dict(row), source))
+    if not hosts:
+        return
+    # Share the budget across hosts. One sequential batch per listing host.
+    deadline = time.monotonic() + 90
+    batches = {host: [] for host in hosts}
+    budget = 90
+    for i in range(35):
+        for host, candidates in hosts.items():
+            if budget and i < len(candidates):
+                batches[host].append(candidates[i])
+                budget -= 1
+
+    def check(batch):
+        updates = []
+        for row, source in batch:
+            if time.monotonic() >= deadline:
+                break
+            if updates:
+                time.sleep(1)
+            evidence = {}
+            try:
+                hint = fetch_hint(row["url"], source, evidence)
+            except _FETCH_ERRORS as exc:
+                if isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403, 429, 503):
+                    break
+                hint = ""
+            if not classify.series_tags(hint) and row["series_hint"]:
+                previous = row["series_hint"]
+                hint = previous if hint in previous else f"{previous} {hint}"
+            if row["year"] and row["year"] > 2001:
+                hint = row["series_hint"]
+            paint = evidence.get("color") if not row["color"] or row["color_estimated"] else None
+            updates.append((hint, now, now, evidence.get("detail_bhp"), evidence.get("drive"),
+                            evidence.get("skip_estimate", 0), paint, paint, cid, row["id"]))
+        return updates
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        updates = [item for group in pool.map(check, sorted(batches.values(), key=len, reverse=True))
+                   for item in group]
+    con.executemany("""UPDATE listings SET series_hint=?, series_checked=?, specs_checked=?,
                     detail_bhp=COALESCE(?,detail_bhp), drive=COALESCE(?,drive),
                     skip_estimate=MAX(skip_estimate,?), color=COALESCE(?,color),
                     color_estimated=CASE WHEN ? IS NOT NULL THEN 0 ELSE color_estimated END
