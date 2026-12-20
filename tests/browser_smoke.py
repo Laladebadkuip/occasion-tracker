@@ -1,4 +1,5 @@
 """Exercise the GitHub Pages UI with fake data in a real browser, without GitHub credentials."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -15,7 +16,9 @@ COMMON = dict(active=1, source="one", source_name="One", first_seen=1000, last_s
               currency="EUR", url="https://example.org/", price=35000)
 ROWS = [
     dict(COMMON, id="one:1", title="Lotus Elise A", listed_at=1500, year=2004, mileage=40000, bhp=189,
-         country="NL", color="Blue", drive="LHD", gear="Manual", fuel="Petrol", bhp_estimated=True),
+         country="NL", color="Blue", drive="LHD", gear="Manual", fuel="Petrol", bhp_estimated=True,
+         image="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='16'%20height='9'%3E"
+               "%3Crect%20width='16'%20height='9'%20fill='gray'/%3E%3C/svg%3E"),
     dict(COMMON, id="two:2", source="two", title="Lotus Elise B " + "Sport Touring " * 8,
          source_name="A dealer with a very long site name", first_seen=1695408300, year=2017, mileage=99000,
          price=105000, previous_price=107000, country="GB", color="Yellow", color_estimated=True,
@@ -89,28 +92,57 @@ def check_auctions(page, cards, width):
 def check_columns(page, cards, width):
     expect(cards.locator(".when", has_text="Listed")).to_have_count(1)
     expect(cards.locator(".when", has_text="Found 22 Sept 2023, 18:45")).to_have_count(1)
+    expect(cards.locator(".byline :is(.paint, .paint-swatch)")).to_have_count(0)
+    blue = cards.filter(has_text="Lotus Elise A")
+    yellow = cards.filter(has_text="Lotus Elise B")
+    unknown = cards.filter(has_text="Lotus Elise C")
+    expect(blue.locator(".photo-paint")).to_have_attribute("data-label", "Blue")
+    expect(yellow.locator(".photo-paint")).to_have_attribute("data-label", "Yellow (estimated)")
+    expect(unknown.locator(".photo-paint .unknown")).to_have_text("?")
     for layout in ("list", "compact", "grid"):
         page.locator(f'[data-view="{layout}"]').click()
         expect(page.locator("#results")).to_have_attribute("data-layout", layout)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (layout, width)
-        for row in cards.locator(".byline").evaluate_all("""rows => rows.map(row => {
-          const box = row.getBoundingClientRect(), time = row.querySelector('.when').getBoundingClientRect();
-          const paint = row.querySelector('.paint')?.getBoundingClientRect();
-          return [time.left - box.left, paint ? box.right - paint.right : 0,
-                  paint ? paint.left - time.right : 0, paint ? paint.top - time.top : 0];
-        })"""):
-            left, right, gap, offset = row
-            assert abs(left) < 1 and abs(right) < 1 and gap >= 0 and abs(offset) < 1, (layout, width, row)
-        for selector, count in ((".paint", 2), (".when", 3)):
-            points = cards.locator(selector).evaluate_all("""nodes => nodes.map(n => {
-              const card = n.closest('article').getBoundingClientRect(), box = n.getBoundingClientRect();
-              const label = n.querySelector('.clamp1');
-              return [box.x-card.x, box.y-card.y, box.width, box.height, label.scrollWidth-label.clientWidth];
-            })""")
-            assert len(points) == count
-            for x, y, w, h, clipped in points:
-                assert w > 0 and h > 0 and clipped <= 1, (layout, width, selector, points)
-                assert abs(x-points[0][0]) < 1 and abs(y-points[0][1]) < 1, (layout, width, selector, points)
+        points = cards.locator(".byline .when").evaluate_all("""nodes => nodes.map(n => {
+          const card = n.closest('article').getBoundingClientRect(), box = n.getBoundingClientRect();
+          const byline = n.parentElement.getBoundingClientRect(), label = n.querySelector('.clamp1');
+          return [box.x-card.x, box.y-card.y, box.width, box.height, label.scrollWidth-label.clientWidth, box.left-byline.left];
+        })""")
+        assert len(points) == 3
+        for x, y, w, h, clipped, left in points:
+            assert w > 0 and h > 0 and clipped <= 1 and abs(left) < 1, (layout, width, points)
+            assert abs(x-points[0][0]) < 1 and abs(y-points[0][1]) < 1, (layout, width, points)
+        for card in (blue, yellow, unknown):
+            photo = card.locator(".photo").bounding_box()
+            swatch = card.locator(".paint-swatch")
+            expect(swatch).to_have_count(1)
+            if photo is None:
+                assert layout == "compact", (layout, width)
+                expect(swatch).to_be_hidden()
+                continue
+            box = swatch.bounding_box()
+            assert box and box["width"] > 0 and box["height"] > 0, (layout, width)
+            assert box["x"] >= photo["x"] and box["y"] >= photo["y"], (layout, width)
+            right_gap = photo["x"] + photo["width"] - box["x"] - box["width"]
+            bottom_gap = photo["y"] + photo["height"] - box["y"] - box["height"]
+            assert 0 <= right_gap <= 16 and 0 <= bottom_gap <= 16, (layout, width, right_gap, bottom_gap)
+            loc = card.locator(".loc").bounding_box()
+            assert loc, (layout, width)
+            overlap_x = min(loc["x"] + loc["width"], box["x"] + box["width"]) - max(loc["x"], box["x"])
+            overlap_y = min(loc["y"] + loc["height"], box["y"] + box["height"]) - max(loc["y"], box["y"])
+            assert overlap_x <= 0 or overlap_y <= 0, (layout, width, "location overlaps the color circle")
+    image = blue.locator(".photo img")
+    image.scroll_into_view_if_needed()
+    image.evaluate("img => img.decode()")
+    expect(yellow.locator(".photo img")).to_have_count(0)
+    expect(yellow.locator(".photo .noimg")).to_be_visible()
+    tooltip = "button => getComputedStyle(button, '::after').content"
+    blue.locator(".photo-paint").hover()
+    assert "Blue" in blue.locator(".photo-paint").evaluate(tooltip)
+    yellow.locator(".hist").focus()
+    page.keyboard.press("Tab")
+    expect(yellow.locator(".photo-paint")).to_be_focused()
+    assert "Yellow (estimated)" in yellow.locator(".photo-paint").evaluate(tooltip)
 
 
 def check(browser, width, state=STATE):
@@ -145,6 +177,10 @@ def check(browser, width, state=STATE):
             return
         expect(cards).to_have_count(3)
         baseline = requests.copy()
+        if width == 375:
+            cards.first.locator(".photo-paint").click()
+            expect(page.locator("#settings-dialog")).to_be_visible()
+            page.keyboard.press("Escape")
         check_columns(page, cards, width)
         page.locator("#filter-toggle").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
@@ -163,17 +199,23 @@ def check(browser, width, state=STATE):
         expect(cards.first).to_contain_text("Lotus Elise C")
         page.locator("#filter-reset").click()
         expect(cards).to_have_count(3)
-        blue = page.locator('label:has(input[name="color"][value="Blue"])')
-        yellow = page.locator('label:has(input[name="color"][value="Yellow"])')
+        colors = page.get_by_role("group", name="Exterior color")
+        colors.locator('label:has(input[value="Unknown"])').click()
+        expect(cards).to_have_count(1)
+        expect(cards.first.locator(".title")).to_have_text(ROWS[2]["title"])
+        page.locator("#filter-reset").click()
+        blue = colors.get_by_text("Blue", exact=True)
+        yellow = colors.get_by_text("Yellow", exact=True)
         blue.click()
         expect(cards).to_have_count(1)
-        expect(cards.first.locator(".paint")).to_have_text("Blue")
+        expect(cards.first.locator(".title")).to_have_text(ROWS[0]["title"])
         yellow.click()
         expect(cards).to_have_count(2)
-        expect(cards.locator(".paint")).to_have_count(2)
+        expect(cards.filter(has_text="Lotus Elise A")).to_have_count(1)
+        expect(cards.filter(has_text="Lotus Elise B")).to_have_count(1)
         blue.click()
         expect(cards).to_have_count(1)
-        expect(cards.first.locator(".paint")).to_have_text("≈ Yellow")
+        expect(cards.first.locator(".title")).to_have_text(ROWS[1]["title"])
         yellow.click()
         expect(cards).to_have_count(3)
         page.locator('label:has(input[name="country"][value="NL"])').click()
@@ -181,6 +223,7 @@ def check(browser, width, state=STATE):
         expect(cards).to_have_count(1)
         page.locator("#filter-reset").click()
         expect(cards).to_have_count(3)
+        expect(colors.get_by_role("checkbox", checked=True)).to_have_count(0)
         for field, value in (("country", "NL"), ("drive", "LHD"),
                              ("source", "one"), ("gear", "manual"), ("fuel", "petrol")):
             page.locator(f'label:has(input[name="{field}"][value="{value}"])').click()
@@ -200,10 +243,108 @@ def check(browser, width, state=STATE):
         page.close()
 
 
+def check_paint_edits(browser, width):
+    """Mock the GitHub Contents API, including an edit made by another device."""
+    page = browser.new_page(viewport={"width": width, "height": 800})
+    page.set_default_timeout(6000)
+    page.add_init_script("localStorage.setItem('ot_token', 'fake-token')")
+    config = {"cars": [CAR], "interval": "hour"}
+    rows = [dict(row) for row in ROWS]
+    writes, errors = [], []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+
+    def route(r):
+        req = r.request
+        url = urlsplit(req.url)
+        name = Path(url.path).name
+        if url.hostname == "demo.github.io" and req.method == "GET":
+            return r.fulfill(path=ASSETS / ("index.html" if url.path.endswith("/") else name))
+        if url.hostname != "api.github.com":
+            return r.abort()
+        headers = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, PUT",
+                   "Access-Control-Allow-Headers": "authorization, content-type, x-github-api-version"}
+        if req.method == "OPTIONS":
+            return r.fulfill(status=204, headers=headers)
+        if req.method == "GET" and name == "runs":
+            return r.fulfill(json={"total_count": 0}, headers=headers)
+        if req.method == "GET" and name == "config.json" and req.headers["accept"] == "application/vnd.github+json":
+            content = base64.b64encode(json.dumps(config).encode()).decode()
+            return r.fulfill(json={"sha": str(len(writes)), "content": content}, headers=headers)
+        if req.method == "PUT" and url.path == "/repos/demo/occasion-tracker/contents/config.json":
+            body = req.post_data_json
+            assert body["branch"] == "data" and body["sha"] == str(len(writes))
+            writes.append(json.loads(base64.b64decode(body["content"])))
+            if len(writes) == 1:
+                config["interval"] = "day"
+                config["color_overrides"] = {"2": {"one:3": "White"}}
+                return r.fulfill(status=409, json={}, headers=headers)
+            if len(writes) == 3:
+                return r.fulfill(status=403, json={"message": "Write denied"}, headers=headers)
+            config.update(writes[-1])
+            return r.fulfill(json={}, headers=headers)
+        if req.method == "GET" and name in ("config.json", "state.json", "1.json"):
+            data = {"config.json": config, "state.json": dict(STATE, listings={"1": rows}),
+                    "1.json": {"prices": {}, "snapshots": []}}
+            return r.fulfill(json=data[name], headers=headers)
+        errors.append(f"Unexpected {req.method} {url.path}")
+        return r.abort()
+
+    page.route("**/*", route)
+    try:
+        page.goto(PAGE)
+        cards = page.locator("article.card")
+        expect(cards).to_have_count(3)
+        button = cards.filter(has_text="Lotus Elise C").locator(".photo-paint")
+        dialog = page.locator("#paint-dialog")
+        button.focus()
+        page.keyboard.press("Enter")
+        expect(dialog).to_be_visible()
+        expect(dialog.locator("input:checked")).to_have_value("Unknown")
+        expect(dialog.locator("input[type=radio]")).to_have_count(15)
+        assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth")
+        dialog.get_by_text("Green", exact=True).click()
+        page.locator("#paint-save").click()
+        expect(button).to_have_attribute("data-label", "Green (manual)")
+        assert config["interval"] == "day"
+        assert config["color_overrides"] == {"1": {"one:3": "Green"}, "2": {"one:3": "White"}}
+        page.locator("#filter-toggle").click()
+        page.locator('label:has(input[name="color"][value="Green"])').click()
+        expect(cards).to_have_count(1)
+        expect(button).to_be_visible()
+        button.click()
+        dialog.get_by_text("Red", exact=True).click()
+        page.locator("#paint-save").click()
+        expect(page.locator("#paint-error")).to_contain_text("Write denied")
+        expect(button).to_have_attribute("data-label", "Green (manual)")
+        page.locator("#paint-save").click()
+        expect(cards).to_have_count(0)
+        page.locator("#filter-reset").click()
+        rows[2].update(color="Silver", color_estimated=True)
+        page.reload()
+        expect(button).to_have_attribute("data-label", "Red (manual)")
+        page.locator("#find").fill("Red")
+        expect(cards).to_have_count(1)
+        page.locator("#find").fill("")
+        button.click()
+        page.locator("#paint-restore").click()
+        expect(button).to_have_attribute("data-label", "Silver (estimated)")
+        assert config["color_overrides"] == {"2": {"one:3": "White"}}
+        config["color_overrides"]["1"] = {"one:3": "Unknown"}
+        page.evaluate("refreshState()")
+        expect(button).to_have_attribute("data-label", "Unknown (manual)")
+        expect(button.locator(".unknown")).to_have_text("?")
+        assert not errors, errors
+        print(f"Verified manual color editing at {width}px")
+    finally:
+        page.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
         for width in (1440, 1280, 900, 768, 440, 375, 320):
             check(browser, width)
             check(browser, width, AUCTION_STATE)
+        for width in (1280, 375):
+            check_paint_edits(browser, width)
         browser.close()
