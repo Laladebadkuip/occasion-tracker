@@ -3,6 +3,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 from urllib.parse import urlsplit
 
@@ -23,7 +24,7 @@ ROWS = [
          source_name="A dealer with a very long site name", first_seen=1695408300, year=2017, mileage=99000,
          price=105000, previous_price=107000, country="GB", color="Yellow", color_estimated=True,
          drive="RHD", gear="Automatic", fuel="Diesel", bhp=217),
-    dict(COMMON, id="one:3", title="Lotus Elise C", country="NL", mileage=None, bhp=None),
+    dict(COMMON, id="one:3", title="Lotus Elise C", first_seen=1400, country="NL", mileage=None, bhp=None),
 ]
 STATE = dict(cars=[dict(CAR, active=3, source_status=[])], generated=1500, last_refresh=1450,
              listings={"1": ROWS}, countries={"NL": "Netherlands", "GB": "United Kingdom"},
@@ -94,8 +95,11 @@ def check_auctions(page, cards, width):
 
 
 def check_columns(page, cards, width):
-    expect(cards.locator(".when", has_text="Listed")).to_have_count(1)
-    expect(cards.locator(".when", has_text="Found 22 Sept 2023, 18:45")).to_have_count(1)
+    expect(page.get_by_text("Listed")).to_have_count(0)
+    expect(cards.locator(".when", has_text="Found")).to_have_count(3)
+    # Newest first follows the found date: B (2023), C (1400), A (1000, although the seller dated it 1500).
+    assert [t.split()[-1] for t in cards.locator(".listing-heading .title").all_text_contents()] == ["Touring", "C", "A"]
+    expect(cards.locator(".when", has_text=re.compile("^Found 22 Sept 2023$"))).to_have_count(1)
     expect(cards.locator(".byline :is(.paint, .paint-swatch)")).to_have_count(0)
     blue = cards.filter(has_text="Lotus Elise A")
     yellow = cards.filter(has_text="Lotus Elise B")
@@ -107,15 +111,43 @@ def check_columns(page, cards, width):
         page.locator(f'[data-view="{layout}"]').click()
         expect(page.locator("#results")).to_have_attribute("data-layout", layout)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (layout, width)
-        points = cards.locator(".byline .when").evaluate_all("""nodes => nodes.map(n => {
-          const card = n.closest('article').getBoundingClientRect(), box = n.getBoundingClientRect();
-          const byline = n.parentElement.getBoundingClientRect(), label = n.querySelector('.clamp1');
-          return [box.x-card.x, box.y-card.y, box.width, box.height, label.scrollWidth-label.clientWidth, box.left-byline.left];
+        points = cards.evaluate_all("""cards => cards.map(card => {
+          const c = card.getBoundingClientRect(), by = card.querySelector('.byline'), when = by.querySelector('.when');
+          const w = when.getBoundingClientRect(), label = when.querySelector('.clamp1');
+          const src = by.querySelector('.source'), s = src.getBoundingClientRect(), shown = !!s.width;
+          const text = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+          // Compare the gaps between the letters themselves, as the eye does, instead of the line boxes.
+          const pen = document.createElement('canvas').getContext('2d');
+          const letters = el => {
+            const css = getComputedStyle(el), top = text(el).top;
+            pen.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+            const m = pen.measureText('E');
+            return {top: top + m.fontBoundingBoxAscent - m.actualBoundingBoxAscent, bottom: top + m.fontBoundingBoxAscent};
+          };
+          const t = letters(card.querySelector('.title')), name = letters(src.querySelector('.clamp1')), f = card.querySelector('.facts span').getBoundingClientRect();
+          const pencil = card.querySelector('.edit-listing')?.getBoundingClientRect();
+          const bhp = card.querySelector('.facts span:last-child').getBoundingClientRect();
+          return {y: w.y-c.y, mid: w.y+w.height/2, srcMid: s.y+s.height/2, shown, clipped: label.scrollWidth-label.clientWidth,
+                  overlap: shown && s.right > w.left + .5, left: w.left, right: w.right, byRight: by.getBoundingClientRect().right,
+                  cardRight: c.right, cardLeft: c.left, pencil: pencil && pencil.right, bhp: bhp.right,
+                  gapAbove: shown ? name.top - t.bottom : 0,
+                  gapBelow: shown ? f.top - name.bottom : 0};
         })""")
         assert len(points) == 3
-        for x, y, w, h, clipped, left in points:
-            assert w > 0 and h > 0 and clipped <= 1 and abs(left) < 1, (layout, width, points)
-            assert abs(x-points[0][0]) < 1 and abs(y-points[0][1]) < 1, (layout, width, points)
+        for p in points:
+            assert p["right"] - p["left"] > 0 and p["clipped"] <= 1, (layout, width, p)
+            assert p["left"] >= p["cardLeft"] and p["right"] <= p["cardRight"] + .5, (layout, width, "date leaves the card", p)
+            assert not p["overlap"], (layout, width, "website name overlaps the date", p)
+            if p["shown"]:
+                assert abs(p["mid"] - p["srcMid"]) <= 1, (layout, width, "name and date are not on one line", p)
+        assert max(p["y"] for p in points) - min(p["y"] for p in points) < 1, (layout, width, points)
+        if layout == "grid":
+            for p in points:
+                assert abs(p["right"] - p["pencil"]) <= 1, (layout, width, "date is not aligned with the pencil", p)
+                assert abs(p["gapAbove"] - p["gapBelow"]) <= 1.2, (layout, width, "uneven gaps", p)
+        if layout == "list":
+            for p in points:
+                assert abs(p["right"] - p["bhp"]) <= 1 or p["right"] < p["bhp"], (layout, width, p)
         for card in (blue, yellow, unknown):
             photo = card.locator(".photo").bounding_box()
             swatch = card.locator(".paint-swatch")
@@ -145,8 +177,106 @@ def check_columns(page, cards, width):
     assert "Blue" in blue.locator(".photo-paint").evaluate(tooltip)
     yellow.locator(".hist").focus()
     page.keyboard.press("Tab")
-    expect(yellow.locator(".photo-paint")).to_be_focused()
+    expect(yellow.locator(".photo-paint button")).to_be_focused()
     assert "Yellow (estimated)" in yellow.locator(".photo-paint").evaluate(tooltip)
+
+
+BOXES = """cards => [scrollX, scrollY, document.documentElement.scrollHeight, ...cards.flatMap(card => {
+  const box = card.getBoundingClientRect();
+  return [box.x, box.y, box.width, box.height];
+})]"""
+
+
+def check_editor_layer(page, cards, width):
+    """The editor lies over its card in the grid and moves nothing. The other views have no editing."""
+    card = cards.filter(has=page.locator(".title", has_text="Lotus Elise B"))
+    pencil, editor = card.locator(".edit-listing"), card.locator(".listing-editor")
+    title, swatch = editor.locator('[name="title"]'), card.locator(".paint-swatch")
+    view = {name: page.locator(f'[data-view="{name}"]') for name in ("grid", "list", "compact")}
+
+    def boxes():
+        page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        return cards.evaluate_all(BOXES)
+
+    def scroll_card_to(y):
+        for _ in range(2):  # content-visibility can change the page height after the first scroll
+            card.evaluate("(card, y) => scrollTo(0, card.getBoundingClientRect().top + scrollY - y)", y)
+            boxes()
+
+    closed = {}
+    for layout in ("list", "compact", "grid"):
+        view[layout].click()
+        expect(cards.locator(".edit-listing:visible")).to_have_count(3 if layout == "grid" else 0)
+        page.evaluate("scrollTo(0, 0)")
+        closed[layout] = boxes()
+    scroll_card_to(130)
+    before = boxes()
+    pencil.click()
+    expect(editor).to_be_visible()
+    expect(cards.locator(".listing-editor:visible")).to_have_count(1)
+    assert boxes() == before, (width, "opening the editor moved the page")
+    layer = editor.evaluate("""form => {
+      const card = form.parentElement.getBoundingClientRect(), own = form.getBoundingClientRect();
+      const fields = form.querySelector('.edit-fields');
+      return {
+        gap: [own.left - card.left, own.top - card.top, card.right - own.right, card.bottom - own.bottom],
+        outside: [...form.querySelectorAll('label, input, select, button, p')].filter(node => {
+          const box = node.getBoundingClientRect();
+          return box.width && (box.left < own.left || box.right > own.right || box.top < own.top || box.bottom > own.bottom);
+        }).map(node => node.outerHTML),
+        scrolls: fields.scrollHeight > fields.clientHeight || fields.scrollWidth > fields.clientWidth,
+        background: getComputedStyle(form).backgroundColor,
+        showing: [...form.parentElement.children].filter(node =>
+          node !== form && getComputedStyle(node).visibility !== 'hidden').map(node => node.className),
+      };
+    }""")
+    assert all(0 <= gap <= 1.01 for gap in layer["gap"]), (width, layer["gap"], "the editor should cover the card")
+    assert not layer["outside"] and not layer["scrolls"], (width, layer)
+    assert layer["background"].startswith("rgb("), (width, layer["background"], "the editor should be opaque")
+    assert not layer["showing"], (width, layer["showing"])
+    page.keyboard.press("Escape")
+    expect(editor).to_have_count(0)
+    expect(pencil).to_be_focused()
+    assert boxes() == before, (width, "closing the editor moved the page")
+
+    if width <= 440:
+        scroll_card_to(-40)
+        pencil.click()
+        top, bottom, bars = card.evaluate("""card => {
+          const box = card.getBoundingClientRect();
+          return [box.top, box.bottom, Math.max(...['.topbar', '.sidebar'].map(s => document.querySelector(s).getBoundingClientRect().bottom))];
+        }""")
+        assert abs(top - bars - 12) < 2 and bottom <= page.viewport_size["height"], (width, top, bottom, bars)
+        editor.locator(".edit-cancel").click()
+        expect(pencil).to_be_focused()
+
+    pencil.click()
+    typed = title.is_enabled()
+    if typed:
+        expect(title).to_be_focused()
+        title.fill("Draft name")
+    for layout in ("list", "compact"):
+        view[layout].click()
+        page.locator("#sort").select_option("price_desc")  # a full render while the form is hidden
+        page.locator("#sort").select_option("newest")
+        expect(editor).to_have_count(1)
+        expect(editor).to_be_hidden()
+        expect(cards.locator(".edit-listing:visible, .photo-paint button:visible")).to_have_count(0)
+        page.evaluate("scrollTo(0, 0)")
+        assert boxes() == closed[layout], (layout, width, "the hidden editor changed the layout")
+        if swatch.is_visible():
+            swatch.hover()
+            assert "Yellow (estimated)" in card.locator(".photo-paint").evaluate("node => getComputedStyle(node, '::after').content")
+            expect(swatch).to_have_attribute("aria-label", "Exterior color: Yellow (estimated)")
+            swatch.click()
+            expect(page.locator("#paint-dialog")).to_be_hidden()
+    view["grid"].click()
+    expect(editor).to_be_visible()
+    if typed:
+        expect(title).to_have_value("Draft name")
+    editor.locator(".edit-cancel").click()
+    page.evaluate("scrollTo(0, 0)")
+    assert boxes() == closed["grid"], width
 
 
 def check(browser, width, state=STATE):
@@ -188,6 +318,7 @@ def check(browser, width, state=STATE):
             expect(page.locator("#settings-dialog")).to_be_visible()
             page.keyboard.press("Escape")
         check_columns(page, cards, width)
+        check_editor_layer(page, cards, width)
         page.locator("#filter-toggle").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
         page.locator('[data-select-all="country"]').click()
@@ -199,7 +330,7 @@ def check(browser, width, state=STATE):
         page.locator("#filter-reset").click()
         page.locator('[name="mileage-max"]').fill("50000")
         expect(cards).to_have_count(2)
-        expect(cards.first.locator(".facts")).to_contain_text("≈189")
+        expect(cards.filter(has_text="Lotus Elise A").locator(".facts")).to_contain_text("≈189")
         page.locator('[name="bhp-min"]').fill("200")
         expect(cards).to_have_count(1)
         expect(cards.first).to_contain_text("Lotus Elise C")
@@ -258,35 +389,38 @@ def check(browser, width, state=STATE):
         page.close()
 
 
+REJECTED = "Rejected name"  # the mock API refuses to save this one
+
+
 def check_listing_edits(page, cards, width, writes):
     expect(cards.locator(".edit-listing")).to_have_count(3)
     long_title = cards.filter(has=page.locator(".title", has_text="Lotus Elise B"))
     button = long_title.locator(".edit-listing")
-    for layout in ("grid", "list", "compact"):
-        page.locator(f'[data-view="{layout}"]').click()
-        expect(page.locator("#results")).to_have_attribute("data-layout", layout)
-        assert long_title.evaluate("""card => {
-          const bounds = card.getBoundingClientRect();
-          const title = card.querySelector('.title').getBoundingClientRect();
-          const edit = card.querySelector('.edit-listing').getBoundingClientRect();
-          return title.left >= bounds.left - 1 && edit.right <= bounds.right + 1 &&
-            title.right <= edit.left + 1 && title.top < edit.bottom && edit.top < title.bottom;
-        }"""), (layout, width, "edit button should sit beside the title")
-        button.click()
-        editor = long_title.locator(".listing-editor")
-        expect(editor).to_be_visible()
-        expect(cards.locator(".listing-editor:visible")).to_have_count(1)
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (layout, width)
-        overflow = editor.evaluate("""editor => {
-          const card = editor.closest('.card').getBoundingClientRect();
-          return [editor, ...editor.querySelectorAll('input, select, button')].some(node => {
-            const box = node.getBoundingClientRect();
-            return box.width && (box.left < card.left - 1 || box.right > card.right + 1 || box.bottom > card.bottom + 1);
-          });
-        }""")
-        assert not overflow, (layout, width, "listing editor overflows its card")
-        button.click()
-        expect(editor).to_be_hidden()
+    assert long_title.evaluate("""card => {
+      const bounds = card.getBoundingClientRect();
+      const title = card.querySelector('.title').getBoundingClientRect();
+      const edit = card.querySelector('.edit-listing').getBoundingClientRect();
+      return title.left >= bounds.left - 1 && edit.right <= bounds.right + 1 &&
+        title.right <= edit.left + 1 && title.top < edit.bottom && edit.top < title.bottom;
+    }"""), (width, "edit button should sit beside the title")
+    check_editor_layer(page, cards, width)
+
+    button.click()
+    editor = long_title.locator(".listing-editor")
+    editor.locator('[name="title"]').fill(REJECTED)
+    before = cards.evaluate_all(BOXES)
+    editor.locator('[type="submit"]').click()
+    expect(editor.locator(".form-error")).to_contain_text("Write denied")
+    assert cards.evaluate_all(BOXES) == before, (width, "a long error moved the page")
+    for action in (".edit-cancel", '[type="submit"]'):
+        expect(editor.locator(action)).to_be_in_viewport(ratio=1)
+    assert editor.evaluate("""form => {
+      const box = form.getBoundingClientRect(), fields = form.querySelector('.edit-fields');
+      return fields.scrollHeight > fields.clientHeight && [...form.querySelectorAll('.edit-actions button')].every(node =>
+        node.getBoundingClientRect().bottom < box.bottom && node.getBoundingClientRect().top >= fields.getBoundingClientRect().bottom);
+    }"""), (width, "a long error should scroll above the buttons")
+    editor.locator(".edit-cancel").click()
+    assert not writes
 
     listing = ROWS[0]
     original_title = listing["title"] + " Sport"
@@ -303,8 +437,6 @@ def check_listing_edits(page, cards, width, writes):
     assert not writes, "cancel triggered a config write"
 
     edit.click()
-    original.locator('.facts [data-field="year"]').click()
-    expect(editor.locator('[name="year"]')).to_be_focused()
     editor.locator('[name="year"]').fill(str(changes["year"]))
     editor.locator('[type="submit"]').click()
     expect(original.locator(".facts")).to_contain_text(str(changes["year"]))
@@ -331,6 +463,12 @@ def check_listing_edits(page, cards, width, writes):
     editor = corrected.locator(".listing-editor")
     for field, value in changes.items():
         expect(editor.locator(f'[name="{field}"]')).to_have_value(str(value))
+    expect(editor.locator("[data-restore]")).to_have_count(6)
+    crowded = editor.locator(".edit-field").evaluate_all("""fields => fields.filter(field => {
+      const label = field.querySelector('label'), restore = field.querySelector('[data-restore]');
+      return label.scrollWidth > label.clientWidth || label.getBoundingClientRect().right > restore.getBoundingClientRect().left;
+    }).map(field => field.textContent)""")
+    assert not crowded, (width, crowded, "a label runs into its reset arrow")
     editor.locator(".edit-cancel").click()
     page.locator("#filter-toggle").click()
     year_max = page.locator('[name="year-max"]')
@@ -362,7 +500,8 @@ def check_listing_edits(page, cards, width, writes):
 
 def check_github_edits(browser, width, *, listing_edits=False):
     """Mock the GitHub Contents API, including an edit made by another device."""
-    page = browser.new_page(viewport={"width": width, "height": 800})
+    touch = listing_edits and width == 320  # taller fields
+    page = browser.new_page(viewport={"width": width, "height": 800}, has_touch=touch, is_mobile=touch)
     page.set_default_timeout(6000)
     page.add_init_script("localStorage.setItem('ot_token', 'fake-token')")
     config = {"cars": [CAR], "interval": "hour"}
@@ -392,7 +531,10 @@ def check_github_edits(browser, width, *, listing_edits=False):
         if req.method == "PUT" and url.path == "/repos/demo/occasion-tracker/contents/config.json":
             body = req.post_data_json
             assert body["branch"] == "data" and body["sha"] == str(len(writes))
-            writes.append(json.loads(base64.b64decode(body["content"])))
+            saved = json.loads(base64.b64decode(body["content"]))
+            if REJECTED in json.dumps(saved):
+                return r.fulfill(status=403, json={"message": "Write denied. " * 60}, headers=headers)
+            writes.append(saved)
             if not listing_edits and len(writes) == 1:
                 config["interval"] = "day"
                 config["color_overrides"] = {"2": {"one:3": "White"}}
@@ -420,7 +562,7 @@ def check_github_edits(browser, width, *, listing_edits=False):
             return
         button = cards.filter(has_text="Lotus Elise C").locator(".photo-paint")
         dialog = page.locator("#paint-dialog")
-        button.focus()
+        button.locator("button").focus()
         page.keyboard.press("Enter")
         expect(dialog).to_be_visible()
         expect(dialog.locator("input:checked")).to_have_value("Unknown")

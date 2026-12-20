@@ -564,7 +564,7 @@ option { background: var(--surface); color: var(--text); }
   gap: clamp(14px, 1.3vw, 24px);
 }
 .card {
-  display: grid; align-items: center; min-width: 0;
+  display: grid; align-items: center; min-width: 0; position: relative;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas: "photo photo" "title title" "meta meta" "facts facts" "price link";
   padding: 6px 6px 14px; gap: 10px 6px;
@@ -572,6 +572,7 @@ option { background: var(--surface); color: var(--text); }
   box-shadow: 0 6px 22px #07122c1a, inset 0 1px #ffffff12;
   transition: border-color .2s, box-shadow .2s;
 }
+.card, #edit-title { scroll-margin-block: calc(var(--bar) + 12px) 12px; }
 .card:not(.sk-card) { content-visibility: auto; contain-intrinsic-block-size: auto 395px; }
 #results[data-layout=grid] .card:not(.sk-card) { grid-template-rows: repeat(4, auto) 1fr; }
 .card:hover { border-color: color-mix(in srgb, var(--accent-text) 65%, var(--edge)); box-shadow: 0 9px 24px #07122c29; }
@@ -592,8 +593,9 @@ option { background: var(--surface); color: var(--text); }
 .loc:has(.clamp1:empty) { display: none; }
 .photo-paint {
   grid-area: photo; place-self: end; position: relative; display: grid; place-items: center;
-  width: 40px; height: 40px; padding: 0; margin: 0; border: 0; border-radius: 50%; background: transparent;
+  width: 40px; height: 40px; margin: 0; cursor: default;
 }
+.photo-paint button { position: absolute; inset: 0; padding: 0; border: 0; border-radius: 50%; background: none; }
 .photo-paint .paint-swatch {
   width: 14px; height: 14px; border: 2px solid white; box-shadow: 0 1px 5px #0009;
 }
@@ -601,8 +603,8 @@ option { background: var(--surface); color: var(--text); }
   display: inline-grid; place-items: center; background: #545b66; color: white;
   font-size: 10px; font-weight: 700; line-height: 1;
 }
-.photo-paint:focus-visible .paint-swatch { outline: 2px solid #3168ef; outline-offset: 3px; }
-.photo-paint:is(:hover, :focus-visible)::after {
+.photo-paint:has(:focus-visible) .paint-swatch { outline: 2px solid #3168ef; outline-offset: 3px; }
+.photo-paint:is(:hover, :has(:focus-visible))::after {
   content: attr(data-label); position: absolute; bottom: calc(50% + 13px); right: 4px; z-index: 1;
   padding: 4px 8px; border-radius: 7px; background: #101627ed; color: white;
   font-size: 12px; line-height: 1.4; white-space: nowrap; pointer-events: none;
@@ -618,45 +620,46 @@ option { background: var(--surface); color: var(--text); }
 .listing-heading { display: flex; height: 1.35em; align-items: center; justify-content: space-between; gap: 5px; }
 .icon-btn.edit-listing { width: 24px; height: 24px; background: var(--surface-2); color: var(--text-2); }
 .icon-btn.edit-listing:hover { background: var(--hover); color: var(--accent-text); }
-.icon-btn.edit-listing[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-text); }
-.card:has(.listing-editor) { content-visibility: visible; border-color: var(--accent); opacity: 1; }
-.grid:has(.listing-editor) > .card { align-self: start; }
-.card:has(.listing-editor input:enabled) [data-field] { cursor: pointer; pointer-events: auto; }
-.card:has(.listing-editor input:enabled) [data-field]:hover { text-decoration: underline; }
-.listing-editor {
-  grid-column: 1 / -1; grid-row: -1; min-width: 0; padding: 12px 8px 0; border-top: 1px solid var(--border);
-  container: editor / inline-size;
+/* The editor lies over its card and never changes the layout. Other views show neither the form nor the edit buttons. */
+#results:not([data-layout=grid]) :is(.edit-listing, .photo-paint button, .listing-editor) { display: none; }
+[data-layout=grid] .card:has(.listing-editor) { border-color: var(--accent); opacity: 1; }
+[data-layout=grid] .card:has(.listing-editor) > :not(.listing-editor) { visibility: hidden; }
+.listing-editor { position: absolute; inset: 0; display: flex; flex-direction: column; border-radius: 20px; background: var(--surface); }
+.edit-fields {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 14px 14px 0; scrollbar-width: thin;
+  display: grid; grid-template-columns: 12fr 2fr 11.5fr 10.5fr; grid-auto-rows: 1fr; gap: 12px 8px;
 }
-.edit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.edit-field:first-child, .edit-field:last-child { grid-column: 1 / -1; }
-.edit-field { min-width: 0; }
-.edit-field > div { display: flex; align-items: center; justify-content: space-between; height: 23px; margin-bottom: 3px; }
-.edit-field label { font-size: 12px; color: var(--text-2); font-weight: 500; }
+.edit-field { grid-column: span 2; min-width: 0; }
+.edit-field:is(:nth-child(2), :nth-child(4)) { grid-column: auto; }
+.edit-field:first-child, .edit-fields p { grid-column: 1 / -1; }
+.edit-field > div { display: flex; align-items: center; justify-content: space-between; height: 20px; margin-bottom: 3px; }
+.edit-field label { font-size: 12px; color: var(--text-2); font-weight: 500; white-space: nowrap; }
 .edit-field [data-restore] {
-  width: 24px; height: 24px; background: transparent; border: 0; padding: 0; font-size: 18px;
-  line-height: 1; border-radius: 6px; color: var(--accent-text);
+  display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -2px -4px -2px 0; padding: 0;
+  background: transparent; border: 0; border-radius: 6px; color: var(--accent-text);
 }
+.edit-field [data-restore] svg { width: 15px; height: 15px; stroke-width: 2; }
 .edit-field [data-restore]:hover { background: var(--accent-soft); }
 .edit-field :is(input, select) {
-  width: 100%; min-width: 0; height: 38px; padding: 0 8px; background: var(--surface);
+  width: 100%; min-width: 0; height: 38px; padding: 0 8px; background-color: var(--surface);
   color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-sm); font-size: 14px;
 }
+.edit-field select { padding-right: 18px; background-position: right 4px center; text-overflow: ellipsis; }
+.edit-field :is(input, select):disabled { opacity: .7; }
 .edit-field :is(input, select):focus { border-color: var(--accent); box-shadow: var(--ring); }
-.listing-editor .small { margin: 12px 0 0; font-size: 12px; }
-.edit-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
-@container editor (min-width: 540px) {
-  .edit-fields { grid-template-columns: 1.6fr 1fr 1fr; }
-  .edit-field:first-child, .edit-field:last-child { grid-column: auto; }
-}
+.edit-fields p { align-self: end; min-height: auto; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.form-error:not(:empty) + .small { display: none; }
+.edit-actions { display: flex; justify-content: flex-end; gap: 6px; padding: 10px 14px 14px; }
 @media (pointer: coarse) {
   .edit-field :is(input, select) { font-size: 16px; height: 42px; }
+  .edit-actions .btn { height: 40px; }
 }
 .byline {
-  grid-area: meta; display: grid; grid-auto-rows: 1lh; container: byline / inline-size;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 3px; margin-top: -5px; font-size: 12px; line-height: 18px; color: var(--muted);
+  grid-area: meta; display: flex; align-items: center; justify-content: space-between; gap: 8px; container: byline / inline-size;
+  min-height: calc(2lh + 3px); padding-top: 3px; margin-top: -5px; font-size: 12px; line-height: 18px; color: var(--muted);
 }
 .source, .when { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
+.when { flex: none; margin-left: auto; max-width: 100%; }
 .source { color: var(--text-2); font-weight: 500; }
 .source > :is(.src-logo, .more-ads) { flex: none; }
 .source .more-ads { line-height: 14px; }
@@ -699,7 +702,8 @@ option { background: var(--surface); color: var(--text); }
 }
 [data-layout=list] .photo { aspect-ratio: auto; min-height: clamp(136px, 13cqi, 205px); }
 [data-layout=list] .listing-heading { align-self: end; font-size: 18px; }
-[data-layout=list] .facts { align-self: start; max-width: 440px; }
+[data-layout=list] :is(.byline, .facts) { max-width: 440px; }
+[data-layout=list] .facts { align-self: start; }
 [data-layout=list] .price-row { flex-direction: column; align-items: end; margin-right: 9px; }
 [data-layout=list] .price { font-size: 24px; }
 [data-layout=list] .visit { align-self: start; justify-self: end; }
@@ -720,7 +724,7 @@ option { background: var(--surface); color: var(--text); }
 [data-layout=compact] .hist:hover { background: var(--hover); }
 [data-layout=compact] .loc { grid-area: place; max-width: 100%; align-self: center; padding: 0; background: none; color: var(--text-2); border: 0; backdrop-filter: none; }
 [data-layout=compact] .listing-heading { font-size: 14px; align-self: end; }
-[data-layout=compact] .byline { align-self: start; font-size: 11px; line-height: 16px; }
+[data-layout=compact] .byline { align-self: start; font-size: 11px; line-height: 16px; padding-top: 0; }
 [data-layout=compact] .price-row { flex-direction: column; align-items: end; }
 [data-layout=compact] .price { font-size: 17px; }
 [data-layout=compact] .visit { width: 36px; padding: 0; }
@@ -744,6 +748,8 @@ option { background: var(--surface); color: var(--text); }
     grid-template-areas: "photo title price history link" "photo meta meta meta meta" "photo facts facts facts facts";
   }
   [data-layout=compact] .source { display: none; }
+  [data-layout=compact] .byline { min-height: 0; }
+  [data-layout=compact] .when { margin-left: 0; }
   [data-layout=compact] .facts { max-width: 350px; }
   [data-layout=compact] .facts span { font-size: 11px; height: 27px; }
 }
@@ -789,7 +795,7 @@ option { background: var(--surface); color: var(--text); }
   [data-layout=list] .card .loc { margin: 5px; padding: 4px; }
   [data-layout=list] .photo-paint { width: 28px; height: 28px; }
   [data-layout=list] .photo-paint::after { left: 0; right: auto; }
-  [data-layout=list] .byline { font-size: 11px; gap: 2px; }
+  [data-layout=list] .byline { font-size: 11px; min-height: calc(2lh + 2px); }
   [data-layout=list] .price-row { flex-direction: row; align-items: center; }
   [data-layout=list] .facts { margin-top: 3px; }
 }
@@ -828,6 +834,7 @@ option { background: var(--surface); color: var(--text); }
   .find { flex: 1; }
   .sidebar { height: auto; padding: 8px var(--gutter); }
   .car-item { min-height: 34px; padding: 6px 12px; border-radius: 10px; }
+  .card, #edit-title { scroll-margin-top: calc(var(--bar) + 65px); } /* The saved searches stick below the top bar. */
   #market { display: none; }
   .main { padding-top: 18px; }
   .pill { font-size: 12px; }

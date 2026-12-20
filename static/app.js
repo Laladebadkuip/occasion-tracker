@@ -308,6 +308,7 @@ const ICON = {
   chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>',
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>',
+  restore: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5V10h5.5M4.6 10a8 8 0 1 1-.3 4.5"/></svg>',
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   car: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l1.6-4.6A2 2 0 0 1 8.5 9h7a2 2 0 0 1 1.9 1.4L19 15M4 15h16v3H4zM7 18v1.5M17 18v1.5"/></svg>',
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
@@ -687,7 +688,7 @@ const SORTERS = {
 };
 /** A past auction result belongs at its sale date, not at the day the tracker found it. */
 const isResult = (l) => !!l.auction && l.sale_state === "sold";
-const adTime = (l) => (isResult(l) && l.sale_at) || l.listed_at || l.first_seen;
+const adTime = (l) => (isResult(l) && l.sale_at) || l.first_seen;
 
 const QF = new Map(); // Per-car view filters live in memory until the page reloads.
 function quickFilters() {
@@ -792,9 +793,10 @@ function filterOptions(field) {
   return [...options].sort((a, b) => a[1].localeCompare(b[1]));
 }
 
-function paintSwatch(color) {
-  if (!Object.hasOwn(COLOR_SWATCHES, color)) return '<span class="paint-swatch unknown" aria-hidden="true">?</span>';
-  return `<span class="paint-swatch" style="--paint: ${COLOR_SWATCHES[color]}" aria-hidden="true"></span>`;
+function paintSwatch(color, label) {
+  const name = label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"';
+  if (!Object.hasOwn(COLOR_SWATCHES, color)) return `<span class="paint-swatch unknown" ${name}>?</span>`;
+  return `<span class="paint-swatch" style="--paint: ${COLOR_SWATCHES[color]}" ${name}></span>`;
 }
 
 // Corrections belong to one listing in one saved search. Keep the scanner's value intact.
@@ -906,7 +908,7 @@ function openPaintDialog(listing, title, source) {
       await saveCorrections(carId, listing.id, { color });
       dialog.close();
       renderTab();
-      const button = document.querySelector(`.photo-paint[data-listing="${CSS.escape(listing.id)}"]`);
+      const button = document.querySelector(`[data-listing="${CSS.escape(listing.id)}"]`);
       (button || $("#filter-toggle")).focus({ preventScroll: true });
       toast(color === null ? "Automatic color restored." : "Color saved.");
     } catch (err) {
@@ -1257,12 +1259,10 @@ function priceKind(l) {
 }
 function whenText(l) {
   if (l.auction) return saleText(l);
-  const ts = l.listed_at || l.first_seen;
-  if (!ts) return "";
-  const d = new Date(ts * 1000);
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  const day = (sameYear ? dateFmt : dateYearFmt).format(d);
-  return l.listed_at ? `Listed ${day}` : `Found ${day}, ${timeFmt.format(d)}`;
+  if (!l.first_seen) return "";
+  const d = new Date(l.first_seen * 1000);
+  // The year takes the place of the time, so the website name keeps its room.
+  return "Found " + (d.getFullYear() === new Date().getFullYear() ? `${dateFmt.format(d)}, ${timeFmt.format(d)}` : dateYearFmt.format(d));
 }
 
 // Source feeds mix mechanical horsepower, metric horsepower and kilowatts.
@@ -1298,46 +1298,21 @@ function listingTitle(l) {
   return [l.title, version].filter(Boolean).join(" ").replace(/\s+/g, " ") || "Listing";
 }
 
-// Keep the open form alive through sorting, filtering and background scan updates.
+// The form covers its card in the grid. Keep it alive through sorting, filtering, background updates and the other views.
 let activeEditor = null;
 const EDIT_FIELDS = {
   title: "Car name", year: "Build year", mileage: "Mileage (km)",
-  bhp: "Power (bhp)", color: "Color", country: "Country",
+  bhp: "Bhp", color: "Color", country: "Country",
 };
 
-function focusListingField(card, key) {
-  const input = $(".listing-editor", card)?.elements.namedItem(key);
-  if (!input || input.disabled) return;
-  input.focus();
-  if (input.tagName === "SELECT") {
-    if (typeof input.showPicker === "function" && navigator.userActivation?.isActive) input.showPicker();
-  } else input.select();
-}
-
-function attachEditor(card, form) {
-  card.append(form);
-  $(".edit-listing", card).setAttribute("aria-expanded", "true");
-  for (const value of card.querySelectorAll("[data-field]")) {
-    value.onclick = () => focusListingField(card, value.dataset.field);
-  }
-}
-
 function closeListingEditor() {
-  if (!activeEditor) return;
-  const { form } = activeEditor;
-  const card = form.closest(".card");
-  form.remove();
+  activeEditor?.form.remove();
   activeEditor = null;
-  if (!card) return;
-  $(".edit-listing", card).setAttribute("aria-expanded", "false");
-  for (const value of card.querySelectorAll("[data-field]")) value.onclick = null;
 }
 
-function toggleListingEditor(card, listing) {
+function openListingEditor(card, listing) {
   if (activeEditor?.form.inert) return;
-  const alreadyOpen = !!$(".listing-editor", card);
   closeListingEditor();
-  if (alreadyOpen) return;
 
   const carId = S.carId, id = listing.id, locked = readOnly();
   const original = S.listings.find((row) => row.id === id);
@@ -1354,6 +1329,7 @@ function toggleListingEditor(card, listing) {
   };
   const form = document.createElement("form");
   form.className = "listing-editor";
+  form.tabIndex = -1; // Escape keeps working after a click beside the fields.
   form.setAttribute("aria-label", "Edit listing");
   form.innerHTML = `
     <div class="edit-fields">${Object.entries(EDIT_FIELDS).map(([key, label]) => {
@@ -1361,26 +1337,27 @@ function toggleListingEditor(card, listing) {
       const attrs = key === "title" ? 'type="text"' : 'type="number" inputmode="numeric" step="1" ' +
         (key === "year" ? 'min="1000" max="9999"' : key === "bhp" ? 'min="1"' : 'min="0"');
       const control = choices[key]
-        ? `<select id="edit-${key}" name="${key}">${choices[key].map(([code, name]) =>
+        ? `<select class="select" id="edit-${key}" name="${key}">${choices[key].map(([code, name]) =>
             `<option value="${esc(code)}" ${code === value ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>`
-        : `<input id="edit-${key}" name="${key}" ${attrs} value="${esc(value)}" placeholder="Unknown" autocomplete="off">`;
+        : `<input id="edit-${key}" name="${key}" ${attrs} value="${esc(value)}" placeholder="–" autocomplete="off">`;
       return `<div class="edit-field">
         <div><label for="edit-${key}">${label}</label>
           ${!locked && saved[key] != null ? `<button type="button" data-restore="${key}" aria-label="Restore automatic ${label.toLowerCase()}"
-            title="Use ${esc(automatic[key] ?? "Unknown")} from the latest scan">↺</button>` : ""}
+            title="Use ${esc(automatic[key] ?? "Unknown")} from the latest scan">${ICON.restore}</button>` : ""}
         </div>${control}
       </div>`;
-    }).join("")}</div>
-    <p class="muted small">${locked ? "Add a GitHub token in Settings to edit this listing." :
-      GH.on ? "Only this ad will change. Edits are public on GitHub." : "Edits apply to this ad in this browser."}</p>
-    <p class="form-error" role="alert"></p>
+    }).join("")}
+      <p class="form-error" role="alert"></p>
+      <p class="muted small">${locked ? "Add a GitHub token in Settings to edit this listing." :
+        GH.on ? "Only this ad will change. Edits are public on GitHub." : "Edits apply to this ad in this browser."}</p>
+    </div>
     <div class="edit-actions">
       <button type="button" class="btn btn-ghost edit-cancel">Cancel</button>
       ${locked ? '<button type="button" class="btn btn-primary edit-settings">Open settings</button>' :
         '<button type="submit" class="btn btn-primary">Save changes</button>'}
     </div>`;
 
-  const controls = [...form.querySelectorAll("input, select")];
+  const controls = [...form.querySelectorAll("input, select")], error = $(".form-error", form);
   const initial = new Map(controls.map((input) => [input.name, input.value.trim()]));
   const restore = new Set();
   const cancel = () => {
@@ -1420,7 +1397,7 @@ function toggleListingEditor(card, listing) {
     }
     if (!Object.keys(changes).length) return cancel();
     const submit = $("button[type=submit]", form);
-    $(".form-error", form).textContent = "";
+    error.textContent = "";
     form.inert = true;
     submit.textContent = "Saving…";
     try {
@@ -1428,22 +1405,24 @@ function toggleListingEditor(card, listing) {
       if (activeEditor?.form === form) closeListingEditor();
       if (S.carId === carId && S.tab === "listings") {
         renderTab();
-        const updated = document.querySelector(`.photo-paint[data-listing="${CSS.escape(id)}"]`)?.closest(".card");
+        const updated = document.querySelector(`[data-listing="${CSS.escape(id)}"]`)?.closest(".card");
         (updated?.querySelector(".edit-listing") || $("#filter-toggle"))?.focus({ preventScroll: true });
       }
       toast("Listing saved.");
     } catch (err) {
-      $(".form-error", form).textContent = err.message;
+      error.textContent = err.message;
+      error.scrollIntoView({ block: "nearest" });
     } finally {
       form.inert = false;
       submit.textContent = "Save changes";
     }
   };
   activeEditor = { carId, id, form };
-  attachEditor(card, form);
-  form.scrollIntoView({ block: "nearest" });
-  if (locked) $(".edit-settings", form).focus({ preventScroll: true });
-  else form.elements.namedItem("title").focus({ preventScroll: true });
+  card.append(form);
+  const first = locked ? $(".edit-settings", form) : form.elements.namedItem("title");
+  // A card that is taller than the window can leave the first control out of view.
+  for (const node of [card, first]) node.scrollIntoView({ block: "nearest" });
+  first.focus({ preventScroll: true });
 }
 
 function listingCard(l, P, now, firstScan = 0) {
@@ -1470,7 +1449,7 @@ function listingCard(l, P, now, firstScan = 0) {
       ${l.image ? `<img loading="lazy" decoding="async" src="${esc(l.image)}" alt="" referrerpolicy="no-referrer">` : ""}
       <span class="noimg" ${l.image ? "hidden" : ""}>${ICON.photo}</span>
     </a>
-    <div class="loc" data-field="country" title="${esc(place)}">${flag(l.country)}<span class="clamp1">${esc(place)}</span></div>
+    <div class="loc" title="${esc(place)}">${flag(l.country)}<span class="clamp1">${esc(place)}</span></div>
     <div class="badges">
       ${l.auction ? `<span class="badge auction">${ICON.gavel}<span>Auction</span></span>` : ""}
       ${!l.active ? `<span class="badge">${l.auction && !isResult(l) ? "Ended" : "Sold"}</span>` : isNew ? '<span class="badge new">New</span>' : ""}
@@ -1478,22 +1457,23 @@ function listingCard(l, P, now, firstScan = 0) {
         `<span class="badge" title="Typical ${esc(band.label)} asking price ${eur(band.lo)}–${eur(band.hi)}">${l.price_eur < band.lo ? "Below" : "Above"} typical</span>` : ""}
     </div>
     <button class="icon-btn hist" data-hist title="Price history" aria-label="Price history for ${esc(title)}">${ICON.chart}</button>
-    <button class="photo-paint" type="button" data-listing="${esc(l.id)}" data-label="${esc(paintLabel)}" aria-haspopup="dialog"
-      aria-label="Edit exterior color for ${esc(title)}, ${esc(paintLabel)}">${paintSwatch(color)}</button>
+    <div class="photo-paint" data-label="${esc(paintLabel)}">${paintSwatch(color, `Exterior color: ${paintLabel}`)}
+      <button type="button" data-listing="${esc(l.id)}" aria-haspopup="dialog" aria-label="Edit exterior color for ${esc(title)}, ${esc(paintLabel)}"></button>
+    </div>
     <div class="listing-heading">
-      <span class="title clamp1" data-field="title" title="${esc(title)}">${esc(title)}</span>
-      <button type="button" class="icon-btn sm edit-listing" title="Edit listing" aria-expanded="false"
+      <span class="title clamp1" title="${esc(title)}">${esc(title)}</span>
+      <button type="button" class="icon-btn sm edit-listing" title="Edit listing"
         aria-label="Edit listing for ${esc(title)}">${ICON.edit}</button>
     </div>
     <div class="byline">
       <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="clamp1">${esc(src)}</span>
         ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
-      ${l.listed_at || l.first_seen ? `<span class="when" title="${l.auction ? "Auction date" : l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}<span class="clamp1">${esc(whenText(l))}</span></span>` : ""}
+      ${l.first_seen ? `<span class="when" title="${l.auction ? "Auction date" : "First seen by the tracker"}">${ICON.clock}<span class="clamp1">${esc(whenText(l))}</span></span>` : ""}
     </div>
     <div class="facts">
-      <span data-field="year" title="Build year" aria-label="Build year ${esc(l.year || "unknown")}">${ICON.year}${esc(l.year || "–")}</span>
-      <span data-field="mileage" title="Mileage">${ICON.mileage}${l.mileage == null ? "–" : nf.format(l.mileage)} km</span>
-      <span data-field="bhp" title="${esc(specs || "Engine power")}">${ICON.power}${estimatedPower ? "≈" : ""}${bhp ?? "–"} bhp</span>
+      <span title="Build year" aria-label="Build year ${esc(l.year || "unknown")}">${ICON.year}${esc(l.year || "–")}</span>
+      <span title="Mileage">${ICON.mileage}${l.mileage == null ? "–" : nf.format(l.mileage)} km</span>
+      <span title="${esc(specs || "Engine power")}">${ICON.power}${estimatedPower ? "≈" : ""}${bhp ?? "–"} bhp</span>
     </div>
     <div class="price-row">
       <span class="price">${esc(l.price_eur != null ? eur(l.price_eur) : money(l.price, l.currency))}${priceArrow(l)}</span>
@@ -1501,13 +1481,9 @@ function listingCard(l, P, now, firstScan = 0) {
       ${kind ? `<span class="price-kind clamp1" title="${esc(kind)}">${esc(kind)}</span>` : ""}
     </div>
     <a class="btn visit" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing for ${esc(title)}"><span>View listing</span>${ICON.arrow}</a>`;
-  const edit = $(".edit-listing", card);
-  edit.onclick = () => toggleListingEditor(card, l);
-  $(".photo-paint", card).onclick = () => {
-    if ($(".listing-editor", card)) focusListingField(card, "color");
-    else openPaintDialog(l, title, src);
-  };
-  if (activeEditor?.carId === S.carId && activeEditor.id === l.id) attachEditor(card, activeEditor.form);
+  $(".edit-listing", card).onclick = () => openListingEditor(card, l);
+  $("[data-listing]", card).onclick = () => openPaintDialog(l, title, src);
+  if (activeEditor?.carId === S.carId && activeEditor.id === l.id) card.append(activeEditor.form);
   const img = card.querySelector(".photo img");
   const logo = card.querySelector(".src-logo");
   if (logo) logo.onerror = () => { logo.hidden = true; };
