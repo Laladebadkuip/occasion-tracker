@@ -613,8 +613,43 @@ option { background: var(--surface); color: var(--text); }
 .badge svg { width: 12px; height: 12px; }
 .hist { place-self: start end; border-radius: 50%; width: 33px; height: 33px; }
 .hist:hover { background: #295de8; color: white; }
-.card .title, .byline, .facts, .price-row, .visit { min-width: 0; margin-inline: 9px; }
-.card .title { grid-area: title; font-weight: 650; font-size: 16px; line-height: 1.35; letter-spacing: -.025em; margin-top: 3px; }
+.card .listing-heading, .byline, .facts, .price-row, .visit { min-width: 0; margin-inline: 9px; }
+.card .listing-heading { grid-area: title; font-weight: 650; font-size: 16px; line-height: 1.35; letter-spacing: -.025em; margin-top: 3px; }
+.listing-heading { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+.edit-listing { background: var(--surface-2); color: var(--text-2); }
+.edit-listing[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.card:has(.listing-editor) { border-color: var(--accent); opacity: 1; }
+.grid:has(.listing-editor) > .card { align-self: start; }
+.card:has(.listing-editor input:enabled) [data-field] { cursor: pointer; pointer-events: auto; }
+.card:has(.listing-editor input:enabled) [data-field]:hover { text-decoration: underline; }
+.listing-editor {
+  grid-column: 1 / -1; grid-row: -1; min-width: 0; padding: 12px 8px 0; border-top: 1px solid var(--border);
+  container: editor / inline-size;
+}
+.edit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.edit-field:first-child, .edit-field:last-child { grid-column: 1 / -1; }
+.edit-field { min-width: 0; }
+.edit-field > div { display: flex; align-items: center; justify-content: space-between; height: 23px; margin-bottom: 3px; }
+.edit-field label { font-size: 12px; color: var(--text-2); font-weight: 500; }
+.edit-field [data-restore] {
+  width: 24px; height: 24px; background: transparent; border: 0; padding: 0; font-size: 18px;
+  line-height: 1; border-radius: 6px; color: var(--accent-text);
+}
+.edit-field [data-restore]:hover { background: var(--accent-soft); }
+.edit-field :is(input, select) {
+  width: 100%; min-width: 0; height: 38px; padding: 0 8px; background: var(--surface);
+  color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-sm); font-size: 14px;
+}
+.edit-field :is(input, select):focus { border-color: var(--accent); box-shadow: var(--ring); }
+.listing-editor .small { margin: 12px 0 0; font-size: 12px; }
+.edit-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+@container editor (min-width: 540px) {
+  .edit-fields { grid-template-columns: 1.6fr 1fr 1fr; }
+  .edit-field:first-child, .edit-field:last-child { grid-column: auto; }
+}
+@media (pointer: coarse) {
+  .edit-field :is(input, select) { font-size: 16px; height: 42px; }
+}
 .byline {
   grid-area: meta; display: grid; grid-auto-rows: 1lh; container: byline / inline-size;
   grid-template-columns: minmax(0, 1fr);
@@ -662,7 +697,7 @@ option { background: var(--surface); color: var(--text); }
   padding: 7px 12px 7px 7px; column-gap: 12px; row-gap: 8px; contain-intrinsic-block-size: auto 170px;
 }
 [data-layout=list] .photo { aspect-ratio: auto; min-height: clamp(136px, 13cqi, 205px); }
-[data-layout=list] .title { align-self: end; font-size: 18px; }
+[data-layout=list] .listing-heading { align-self: end; font-size: 18px; }
 [data-layout=list] .facts { align-self: start; max-width: 440px; }
 [data-layout=list] .price-row { flex-direction: column; align-items: end; margin-right: 9px; }
 [data-layout=list] .price { font-size: 24px; }
@@ -683,7 +718,7 @@ option { background: var(--surface); color: var(--text); }
 [data-layout=compact] .hist { grid-area: history; place-self: center; background: transparent; color: var(--text-2); border-color: var(--border); border-radius: 10px; width: 36px; height: 35px; }
 [data-layout=compact] .hist:hover { background: var(--hover); }
 [data-layout=compact] .loc { grid-area: place; max-width: 100%; align-self: center; padding: 0; background: none; color: var(--text-2); border: 0; backdrop-filter: none; }
-[data-layout=compact] .title { font-size: 14px; align-self: end; }
+[data-layout=compact] .listing-heading { font-size: 14px; align-self: end; }
 [data-layout=compact] .byline { align-self: start; font-size: 11px; line-height: 16px; }
 [data-layout=compact] .price-row { flex-direction: column; align-items: end; }
 [data-layout=compact] .price { font-size: 17px; }
@@ -720,7 +755,7 @@ option { background: var(--surface); color: var(--text); }
   [data-layout=list] .price-row { align-items: start; }
   [data-layout=list] .price { font-size: 20px; }
   [data-layout=list] .visit { align-self: center; }
-  [data-layout=list] .title { font-size: 16px; }
+  [data-layout=list] .listing-heading { font-size: 16px; }
   [data-layout=list] .badge[title] { display: none; }
 }
 @container results (max-width: 590px) {
@@ -730,7 +765,7 @@ option { background: var(--surface); color: var(--text); }
   }
   [data-layout=compact] .hist, [data-layout=compact] .visit { width: 29px; height: 29px; }
   [data-layout=compact] .price { font-size: 15px; gap: 3px; }
-  [data-layout=compact] .title { align-self: center; font-size: 13px; }
+  [data-layout=compact] .listing-heading { align-self: center; font-size: 13px; }
   [data-layout=compact] .price-alt { display: none; }
   [data-layout=compact] .price-kind { max-width: 88px; }
   [data-layout=compact] .badge { padding-inline: 5px; }
@@ -745,7 +780,7 @@ option { background: var(--surface); color: var(--text); }
     grid-template-areas: "photo title history" "photo meta meta" "photo price link" "facts facts facts";
   }
   [data-layout=list] .card > * { margin: 0; }
-  [data-layout=list] .title { align-self: center; font-size: 14px; }
+  [data-layout=list] .listing-heading { align-self: center; font-size: 14px; }
   [data-layout=list] .hist { grid-area: history; place-self: center; background: var(--surface-2); color: var(--text-2); border-color: var(--border); border-radius: 10px; }
   [data-layout=list] .photo { min-height: 105px; border-radius: 11px; }
   [data-layout=list] .visit { width: 35px; padding: 0; }
