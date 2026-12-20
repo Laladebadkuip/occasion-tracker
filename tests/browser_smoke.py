@@ -226,17 +226,23 @@ def check_editor_layer(page, cards, width):
         }).map(node => node.outerHTML),
         scrolls: fields.scrollHeight > fields.clientHeight || fields.scrollWidth > fields.clientWidth,
         background: getComputedStyle(form).backgroundColor,
-        showing: [...form.parentElement.children].filter(node =>
-          node !== form && getComputedStyle(node).visibility !== 'hidden').map(node => node.className),
+        reachable: [...form.parentElement.children].filter(node => node !== form && !node.inert).map(node => node.className),
+        // Safari can leave content hidden after the editor closes, so the covered content must never be hidden.
+        hidden: [...form.parentElement.children].filter(node =>
+          node.matches('.photo, .listing-heading, .byline, .facts, .price-row') && !node.checkVisibility({visibilityProperty: true, opacityProperty: true})).map(node => node.className),
+        through: [.04, .2, .4, .6, .8, .96].flatMap(x => [.04, .2, .4, .6, .8, .96].map(y =>
+          document.elementFromPoint(own.left + own.width * x, own.top + own.height * y))).filter(node => !form.contains(node)).length,
       };
     }""")
     assert all(0 <= gap <= 1.01 for gap in layer["gap"]), (width, layer["gap"], "the editor should cover the card")
     assert not layer["outside"] and not layer["scrolls"], (width, layer)
     assert layer["background"].startswith("rgb("), (width, layer["background"], "the editor should be opaque")
-    assert not layer["showing"], (width, layer["showing"])
+    assert not layer["reachable"] and not layer["hidden"] and not layer["through"], (width, layer)
     page.keyboard.press("Escape")
     expect(editor).to_have_count(0)
     expect(pencil).to_be_focused()
+    expect(cards.locator("[inert]")).to_have_count(0)
+    expect(page.locator(".card.editing")).to_have_count(0)
     assert boxes() == before, (width, "closing the editor moved the page")
 
     if width <= 440:
@@ -258,8 +264,10 @@ def check_editor_layer(page, cards, width):
     for layout in ("list", "compact"):
         view[layout].click()
         page.locator("#sort").select_option("price_desc")  # a full render while the form is hidden
+        expect(cards.locator("[inert]")).to_have_count(0)
         page.locator("#sort").select_option("newest")
         expect(editor).to_have_count(1)
+        expect(cards.locator("[inert]")).to_have_count(0)
         expect(editor).to_be_hidden()
         expect(cards.locator(".edit-listing:visible, .photo-paint button:visible")).to_have_count(0)
         page.evaluate("scrollTo(0, 0)")

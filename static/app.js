@@ -1135,6 +1135,8 @@ function renderTab() {
     localStorage.setItem("listing-view", S.view);
     for (const btn of views) btn.setAttribute("aria-pressed", String(btn === b));
     $("#results").dataset.layout = S.view;
+    const edited = activeEditor?.form.closest(".card");
+    if (edited) coverCard(edited, true);
   };
   $("#results").dataset.layout = S.view;
   const qf = $("#qf"), qf2 = $("#qf2");
@@ -1305,9 +1307,24 @@ const EDIT_FIELDS = {
   bhp: "Bhp", color: "Color", country: "Country",
 };
 
+// The opaque form covers the card, so its content only has to be out of reach. Never hide it with a CSS :has() rule:
+// Safari keeps such a rule after the form is gone and leaves the card blank.
+function coverCard(card, covered) {
+  card.classList.toggle("editing", covered);
+  card.style.contentVisibility = "visible";
+  for (const node of card.children) if (!node.matches(".listing-editor")) node.inert = covered && S.view === "grid";
+}
+
+function attachEditor(card) {
+  card.append(activeEditor.form);
+  coverCard(card, true);
+}
+
 function closeListingEditor() {
+  const card = activeEditor?.form.closest(".card");
   activeEditor?.form.remove();
   activeEditor = null;
+  if (card) coverCard(card, false);
 }
 
 function openListingEditor(card, listing) {
@@ -1406,6 +1423,7 @@ function openListingEditor(card, listing) {
       if (S.carId === carId && S.tab === "listings") {
         renderTab();
         const updated = document.querySelector(`[data-listing="${CSS.escape(id)}"]`)?.closest(".card");
+        if (updated) coverCard(updated, false);
         (updated?.querySelector(".edit-listing") || $("#filter-toggle"))?.focus({ preventScroll: true });
       }
       toast("Listing saved.");
@@ -1418,7 +1436,7 @@ function openListingEditor(card, listing) {
     }
   };
   activeEditor = { carId, id, form };
-  card.append(form);
+  attachEditor(card);
   const first = locked ? $(".edit-settings", form) : form.elements.namedItem("title");
   // A card that is taller than the window can leave the first control out of view.
   for (const node of [card, first]) node.scrollIntoView({ block: "nearest" });
@@ -1483,7 +1501,7 @@ function listingCard(l, P, now, firstScan = 0) {
     <a class="btn visit" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing for ${esc(title)}"><span>View listing</span>${ICON.arrow}</a>`;
   $(".edit-listing", card).onclick = () => openListingEditor(card, l);
   $("[data-listing]", card).onclick = () => openPaintDialog(l, title, src);
-  if (activeEditor?.carId === S.carId && activeEditor.id === l.id) card.append(activeEditor.form);
+  if (activeEditor?.carId === S.carId && activeEditor.id === l.id) attachEditor(card);
   const img = card.querySelector(".photo img");
   const logo = card.querySelector(".src-logo");
   if (logo) logo.onerror = () => { logo.hidden = true; };
