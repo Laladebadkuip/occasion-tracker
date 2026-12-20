@@ -119,6 +119,24 @@
   </form>
 </dialog>
 
+<dialog id="paint-dialog" class="dialog" aria-labelledby="paint-heading">
+  <form id="paint-form">
+    <div class="dialog-head">
+      <h3 id="paint-heading">Exterior color</h3>
+      <button type="button" class="icon-btn sm" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <p class="muted small lead" id="paint-listing"></p>
+    <div id="paint-options" role="radiogroup" aria-labelledby="paint-heading"></div>
+    <p class="muted small" id="paint-note"></p>
+    <p class="form-error" id="paint-error" role="alert"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-ghost" id="paint-restore">Restore automatic</button>
+      <span class="spacer"></span>
+      <button type="submit" class="btn btn-primary" id="paint-save">Save color</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="history-dialog" class="dialog wide" tabindex="-1">
   <div class="dialog-head">
     <h3 id="history-title" class="clamp1">Price history</h3>

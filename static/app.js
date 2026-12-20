@@ -26,7 +26,7 @@ const fmtDate = (ts, withTime = true) =>
    GitHub mode: reads JSON from the `data` branch, writes config.json through the GitHub API. */
 const GH = {
   on: false,
-  config: null, stateJson: null, meta: null, hist: new Map(), graceUntil: 0,
+  config: null, configVersion: 0, stateJson: null, meta: null, hist: new Map(), graceUntil: 0,
   get token() { return localStorage.getItem("ot_token") || ""; },
   get owner() {
     return localStorage.getItem("ot_owner") || (location.hostname.endsWith(".github.io") ? location.hostname.split(".")[0] : "");
@@ -104,6 +104,7 @@ async function ghUpdateConfig(mutate, attempt = 0) {
   if ((put.status === 409 || put.status === 422) && attempt === 0) return ghUpdateConfig(mutate, 1);
   if (!put.ok) throw await ghFail(put, "Could not save");
   GH.config = cfg;
+  GH.configVersion++;
   return result;
 }
 
@@ -139,8 +140,10 @@ async function ghMeta() {
 }
 
 async function ghState() {
+  const version = GH.configVersion;
   const [cfg, st, meta, refreshing] = await Promise.all([ghRead("config.json"), ghRead("state.json"), ghMeta(), ghIsRefreshing()]);
-  GH.config = cfg || { interval: "hour", cars: [] };
+  // A poll started before a successful edit must not undo it.
+  if (version === GH.configVersion) GH.config = cfg || { interval: "hour", cars: [] };
   if (!st || st.generated !== GH.stateJson?.generated) GH.hist.clear();
   GH.stateJson = st;
   const byId = new Map((st?.cars || []).map((c) => [c.id, c]));
@@ -166,6 +169,7 @@ async function ghState() {
   }
   return {
     interval: GH.config.interval === "minute" ? "15min" : GH.config.interval || "hour",
+    color_overrides: GH.config.color_overrides,
     last_refresh: st?.last_refresh ?? null,
     generated: st?.generated || null,
     refreshing, cars,
@@ -208,7 +212,10 @@ async function ghApi(path, opts) {
   }
   if (seg[0] === "cars" && seg.length === 2 && method === "DELETE") {
     const id = Number(seg[1]);
-    await ghUpdateConfig((cfg) => { cfg.cars = cfg.cars.filter((c) => c.id !== id); });
+    await ghUpdateConfig((cfg) => {
+      cfg.cars = cfg.cars.filter((c) => c.id !== id);
+      if (cfg.color_overrides) delete cfg.color_overrides[id];
+    });
     return { ok: true };
   }
   if (seg[0] === "cars" && seg[2] === "listings" && seg.length === 3) {
@@ -225,7 +232,10 @@ async function ghApi(path, opts) {
 
 async function api(path, opts = {}) {
   await modeReady;
-  return GH.on ? ghApi(path, opts) : localApi(path, opts);
+  if (GH.on) return ghApi(path, opts);
+  const data = await localApi(path, opts);
+  if (path === "state") data.color_overrides = localPaintOverrides();
+  return data;
 }
 
 /* toast + read-only prompt */
@@ -694,7 +704,7 @@ const COLOR_SWATCHES = {
 };
 const FILTER_OPTIONS = {
   sale: { auction: "Auction", regular: "Regular sale" },
-  color: Object.fromEntries(Object.keys(COLOR_SWATCHES).map((color) => [color, color])),
+  color: Object.fromEntries([...Object.keys(COLOR_SWATCHES), "Unknown"].map((color) => [color, color])),
   fuel: { petrol: "Petrol", diesel: "Diesel", electric: "Electric", hybrid: "Hybrid", lpg: "LPG", cng: "CNG", hydrogen: "Hydrogen" },
   gear: { manual: "Manual", automatic: "Automatic", semi: "Semi-automatic" },
   drive: { LHD: "Left-hand drive", RHD: "Right-hand drive" },
@@ -702,8 +712,12 @@ const FILTER_OPTIONS = {
 
 function listingChoice(row, field) {
   if (field === "sale") return row.auction ? "auction" : "regular";
+  if (field === "color") {
+    const override = paintOverride(row);
+    if (override) return override;
+  }
   const raw = String(row[field] ?? "").trim();
-  if (!raw || /^(?:unknown|n\/?a|unspecified|[-–—])$/i.test(raw)) return "";
+  if (!raw || /^(?:unknown|n\/?a|unspecified|[-–—])$/i.test(raw)) return field === "color" ? "Unknown" : "";
   const value = raw.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
   if (field === "country") return raw.toUpperCase();
   if (field === "source") return value;
@@ -747,8 +761,6 @@ function listingRangeValue(row, field, rates) {
 function matchesViewFilters(row, choices, ranges, rates) {
   for (const [field, selected] of Object.entries(choices)) {
     const value = listingChoice(row, field);
-    // A color choice is an explicit paint match, so unlabeled cars cannot match it.
-    if (field === "color" && !value) return false;
     if (value && !selected.has(value)) return false;
   }
   for (const [field, { min, max }] of Object.entries(ranges)) {
@@ -778,8 +790,93 @@ function filterOptions(field) {
 }
 
 function paintSwatch(color) {
-  const swatch = COLOR_SWATCHES[color];
-  return swatch ? `<span class="paint-swatch" style="--paint: ${swatch}" aria-hidden="true"></span>` : "";
+  if (!Object.hasOwn(COLOR_SWATCHES, color)) return '<span class="paint-swatch unknown" aria-hidden="true">?</span>';
+  return `<span class="paint-swatch" style="--paint: ${COLOR_SWATCHES[color]}" aria-hidden="true"></span>`;
+}
+
+// Corrections belong to one listing in one saved search. Keep the scanner's value intact.
+function paintOverride(row) {
+  const color = S.state?.color_overrides?.[S.carId]?.[row.id];
+  return Object.hasOwn(FILTER_OPTIONS.color, color) ? color : null;
+}
+
+function localPaintOverrides() {
+  try { return JSON.parse(localStorage.getItem("listing-colors") || "{}"); }
+  catch { return {}; }
+}
+
+async function savePaint(carId, listingId, color) {
+  if (color !== null && !Object.hasOwn(FILTER_OPTIONS.color, color)) throw new Error("Choose an exterior color.");
+  function update(overrides) {
+    if (color === null) {
+      delete overrides[carId]?.[listingId];
+      if (!Object.keys(overrides[carId] || {}).length) delete overrides[carId];
+    } else {
+      (overrides[carId] ||= {})[listingId] = color;
+    }
+  }
+  if (GH.on) {
+    if (!GH.token) throw new Error("Add a GitHub token in Settings to change colors.");
+    await ghUpdateConfig((cfg) => {
+      if (!cfg.cars.some((c) => c.id === carId)) throw new Error("This saved search no longer exists.");
+      update(cfg.color_overrides ||= {});
+    });
+    S.state.color_overrides = GH.config.color_overrides;
+  } else {
+    const overrides = localPaintOverrides();
+    update(overrides);
+    localStorage.setItem("listing-colors", JSON.stringify(overrides));
+    S.state.color_overrides = overrides;
+  }
+}
+
+function openPaintDialog(listing, title, source) {
+  const locked = readOnly();
+  const carId = S.carId, current = listingChoice(listing, "color");
+  const dialog = $("#paint-dialog"), form = $("#paint-form"), error = $("#paint-error");
+  const save = $("#paint-save"), restore = $("#paint-restore");
+  $("#paint-listing").textContent = [title, source].filter(Boolean).join(" · ");
+  $("#paint-note").textContent = locked ? "Add a GitHub token in Settings to edit this color."
+    : GH.on ? "Changes apply only to this ad and are public on GitHub."
+    : "Changes apply only to this ad in this browser.";
+  save.textContent = locked ? "Open settings" : "Save color";
+  $("#paint-options").innerHTML = Object.keys(FILTER_OPTIONS.color).map((color) => `
+    <label><input type="radio" name="paint" value="${color}" required ${locked ? "disabled" : ""} ${color === current ? "checked" : ""}>
+      ${paintSwatch(color)}${color}</label>`).join("");
+  restore.hidden = locked || !paintOverride(listing);
+  error.textContent = "";
+
+  async function apply(color) {
+    if (save.disabled) return;
+    save.disabled = restore.disabled = true;
+    form.inert = true;
+    save.textContent = "Saving…";
+    error.textContent = "";
+    try {
+      await savePaint(carId, listing.id, color);
+      dialog.close();
+      renderTab();
+      const button = document.querySelector(`.photo-paint[data-listing="${CSS.escape(listing.id)}"]`);
+      (button || $("#filter-toggle")).focus({ preventScroll: true });
+      toast(color === null ? "Automatic color restored." : "Color saved.");
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      form.inert = false;
+      save.disabled = restore.disabled = false;
+      save.textContent = "Save color";
+    }
+  }
+
+  dialog.oncancel = (event) => { if (form.inert) event.preventDefault(); };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (locked) { dialog.close(); openSettings(); return; }
+    apply(form.elements.paint.value);
+  };
+  restore.onclick = () => apply(null);
+  dialog.showModal();
+  form.querySelector("input:checked")?.focus();
 }
 
 function mountListingFilters() {
@@ -800,7 +897,7 @@ function mountListingFilters() {
         <fieldset><legend>${label}</legend><div class="chips filter-options" data-choices="${field}"></div>
           ${["country", "source"].includes(field) ? `<button type="button" class="filter-select-all" data-select-all="${field}">Select all</button>` : ""}
         </fieldset>`).join("")}</div>
-      <p class="muted small filter-note">Missing details stay visible, except when filtering by exterior color.</p>
+      <p class="muted small filter-note">Missing details stay visible. For missing colors, select Unknown.</p>
     </form>`;
   const toggle = $("#filter-toggle", root), panel = $("#filter-panel", root);
   toggle.onclick = () => {
@@ -951,7 +1048,7 @@ function renderTab() {
     if (filterCount && !matchesViewFilters(l, q.choices, q.ranges, S.state.rates)) return false;
     if (!terms.length) return true;
     const text = [l.title, l.version, l.year, l.source_name, l.city, S.state.countries?.[l.country],
-      l.country, l.series, l.group_label, l.seller, l.color, l.drive, l.fuel, l.gear, l.auction ? "auction" : ""].join(" ").toLowerCase();
+      l.country, l.series, l.group_label, l.seller, listingChoice(l, "color"), l.drive, l.fuel, l.gear, l.auction ? "auction" : ""].join(" ").toLowerCase();
     return terms.every((term) => text.includes(term));
   });
   rows.sort(SORTERS[S.sort] || SORTERS.newest);
@@ -1150,6 +1247,7 @@ function listingCard(l, P, now, firstScan = 0) {
   const isNew = now - seen < 86400 && seen > firstScan;
   const bhp = powerBhp(l);
   const color = listingChoice(l, "color");
+  const paintLabel = color + (paintOverride(l) ? " (manual)" : color !== "Unknown" && l.color_estimated ? " (estimated)" : "");
   const estimatedPower = bhp != null && l.bhp_estimated;
   const specs = [estimatedPower ? "Estimated engine power" : l.power, l.fuel, l.gear, FILTER_OPTIONS.drive[l.drive]].filter(Boolean).join(" · ");
   // Older sources repeat the sale type in the version. The tag already says it.
@@ -1178,12 +1276,13 @@ function listingCard(l, P, now, firstScan = 0) {
         `<span class="badge" title="Typical ${esc(band.label)} asking price ${eur(band.lo)}–${eur(band.hi)}">${l.price_eur < band.lo ? "Below" : "Above"} typical</span>` : ""}
     </div>
     <button class="icon-btn hist" data-hist title="Price history" aria-label="Price history for ${esc(title)}">${ICON.chart}</button>
+    <button class="photo-paint" type="button" data-listing="${esc(l.id)}" data-label="${esc(paintLabel)}" aria-haspopup="dialog"
+      aria-label="Edit exterior color for ${esc(title)}, ${esc(paintLabel)}">${paintSwatch(color)}</button>
     <div class="title clamp1" title="${esc(title)}">${esc(title)}</div>
     <div class="byline">
       <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="clamp1">${esc(src)}</span>
         ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
       ${l.listed_at || l.first_seen ? `<span class="when" title="${l.auction ? "Auction date" : l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}<span class="clamp1">${esc(whenText(l))}</span></span>` : ""}
-      ${color ? `<span class="paint" title="${l.color_estimated ? "Estimated exterior color" : "Exterior color"}">${paintSwatch(color)}<span class="clamp1" title="${esc(color)}">${l.color_estimated ? "≈ " : ""}${esc(color)}</span></span>` : ""}
     </div>
     <div class="facts">
       <span title="Build year" aria-label="Build year ${esc(l.year || "unknown")}">${ICON.year}${esc(l.year || "–")}</span>
@@ -1196,6 +1295,7 @@ function listingCard(l, P, now, firstScan = 0) {
       ${kind ? `<span class="price-kind clamp1" title="${esc(kind)}">${esc(kind)}</span>` : ""}
     </div>
     <a class="btn visit" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing for ${esc(title)}"><span>View listing</span>${ICON.arrow}</a>`;
+  card.querySelector(".photo-paint").onclick = () => openPaintDialog(l, title, src);
   const img = card.querySelector(".photo img");
   const logo = card.querySelector(".src-logo");
   if (logo) logo.onerror = () => { logo.hidden = true; };
@@ -1432,7 +1532,7 @@ $("#delete-car").onclick = async () => {
 };
 
 document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
-document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
+document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d && !d.querySelector("form[inert]")) d.close(); }));
 
 /* ------------------------------------------------------------------ polling */
 /** Show a toast for an error only once until it changes (polling must not spam). */
@@ -1461,8 +1561,10 @@ async function refreshState() {
       const dialogOpen = document.querySelector("dialog[open]");
       if (!dialogOpen) renderMain();
       await loadCarData();
-    } else if (!document.querySelector("dialog[open]") && car()) {
-      renderSourceStatus(car());
+    } else if (car()) {
+      if (!document.querySelector("dialog[open]")) renderSourceStatus(car());
+      const colorsChanged = JSON.stringify(prev.color_overrides?.[S.carId]) !== JSON.stringify(S.state.color_overrides?.[S.carId]);
+      if (S.tab === "listings" && colorsChanged) renderTab();
     }
   } catch (e) {
     console.error(e);
