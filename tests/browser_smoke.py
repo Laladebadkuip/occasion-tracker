@@ -464,9 +464,51 @@ def check_github_edits(browser, width, *, listing_edits=False):
         page.close()
 
 
+def check_published_editor(browser):
+    """Read-only smoke check of the deployed dashboard in a fresh, unauthenticated session."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    page.set_default_timeout(20000)
+    def allow_dashboard(route):
+        url = urlsplit(route.request.url)
+        if route.request.method == "GET" and url.hostname in ("laladebadkuip.github.io", "raw.githubusercontent.com"):
+            return route.continue_()
+        return route.abort()
+
+    page.route("**/*", allow_dashboard)
+    try:
+        page.goto("https://laladebadkuip.github.io/occasion-tracker/", wait_until="domcontentloaded")
+        print("Pages served a dashboard at HTTP load", flush=True)
+        expect(page.locator('script[src="app.js?v=33480366"]')).to_have_count(1)
+        expect(page.locator('link[href="style.css?v=34d81a75"]')).to_have_count(1)
+        print("Verified deployed script and stylesheet versions", flush=True)
+        first = page.locator("article.card").first
+        first.locator(".edit-listing").click()
+        form = first.locator(".listing-editor")
+        expect(form).to_be_visible()
+        expect(page.locator("article.card .listing-editor")).to_have_count(1)
+        for key in ("title", "year", "mileage", "bhp", "color", "country"):
+            field = form.locator(f'[name="{key}"]')
+            expect(field).to_be_visible()
+            expect(field).to_be_disabled()
+        for width in (1280, 375):
+            page.set_viewport_size({"width": width, "height": 900})
+            assert form.evaluate("""form => {
+                const box = form.getBoundingClientRect(), card = form.closest('article').getBoundingClientRect();
+                return box.left >= card.left && box.right <= card.right + 1 &&
+                  box.bottom <= card.bottom + 1 && form.scrollWidth <= form.clientWidth + 1;
+            }"""), width
+        form.locator(".edit-cancel").click()
+        expect(form).to_have_count(0)
+        print("Verified live Pages editor opens inside one ad, fits desktop and mobile, and cancels without writing", flush=True)
+    finally:
+        page.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
+        if os.environ.get("GITHUB_REF_NAME") == "codex/photo-colors":
+            check_published_editor(browser)
         for width in (1280, 320):
             check_github_edits(browser, width, listing_edits=True)
         for width in (1440, 1280, 900, 768, 440, 375, 320):
