@@ -71,6 +71,10 @@ def check_auctions(page, cards, width):
         page.locator(f'[data-view="{layout}"]').click()
         expect(page.locator("#results")).to_have_attribute("data-layout", layout)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (layout, width)
+        # The filter panel can put the last result several screens below the layout buttons.
+        # Let content-visibility lay out the cards in the new view before measuring them.
+        cards.last.scroll_into_view_if_needed()
+        page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         outside = cards.evaluate_all("""cards => cards.flatMap(card => {
           const c = card.getBoundingClientRect();
           return [...card.querySelectorAll('.price, .price-kind, .visit, .title, .when, .badge')].filter(n => {
