@@ -71,12 +71,16 @@ def check_auctions(page, cards, width):
         page.locator(f'[data-view="{layout}"]').click()
         expect(page.locator("#results")).to_have_attribute("data-layout", layout)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (layout, width)
+        # The filter panel can put the last result several screens below the layout buttons.
+        # Let content-visibility lay out the cards in the new view before measuring them.
+        cards.last.scroll_into_view_if_needed()
+        page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         outside = cards.evaluate_all("""cards => cards.flatMap(card => {
           const c = card.getBoundingClientRect();
           return [...card.querySelectorAll('.price, .price-kind, .visit, .title, .when, .badge')].filter(n => {
             const b = n.getBoundingClientRect();
             return b.width && (b.left < c.left - 1 || b.right > c.right + 1 || b.bottom > c.bottom + 1);
-          }).map(n => n.className);
+          }).map(n => [n.className, n.getBoundingClientRect().toJSON(), c.toJSON()]);
         })""")
         assert not outside, (layout, width, outside)
         overlap = cards.evaluate_all("""cards => cards.filter(card => {
@@ -237,6 +241,15 @@ def check(browser, width, state=STATE):
         assert baseline == requests, "a filter triggered a network read"
         page.reload()
         expect(cards).to_have_count(3)
+        if width == 320:
+            card = cards.first
+            card.locator(".edit-listing").click()
+            editor = card.locator(".listing-editor")
+            expect(editor).to_be_visible()
+            for field in ("title", "year", "mileage", "bhp", "color", "country"):
+                expect(editor.locator(f'[name="{field}"]')).to_be_disabled()
+            editor.locator(".edit-settings").click()
+            expect(page.locator("#settings-dialog")).to_be_visible()
         assert not errors, errors
         print(f"Verified {width}px with no API calls on filter changes")
     finally:
@@ -245,13 +258,117 @@ def check(browser, width, state=STATE):
         page.close()
 
 
-def check_paint_edits(browser, width):
+def check_listing_edits(page, cards, width, writes):
+    expect(cards.locator(".edit-listing")).to_have_count(3)
+    long_title = cards.filter(has=page.locator(".title", has_text="Lotus Elise B"))
+    button = long_title.locator(".edit-listing")
+    for layout in ("grid", "list", "compact"):
+        page.locator(f'[data-view="{layout}"]').click()
+        expect(page.locator("#results")).to_have_attribute("data-layout", layout)
+        assert long_title.evaluate("""card => {
+          const bounds = card.getBoundingClientRect();
+          const title = card.querySelector('.title').getBoundingClientRect();
+          const edit = card.querySelector('.edit-listing').getBoundingClientRect();
+          return title.left >= bounds.left - 1 && edit.right <= bounds.right + 1 &&
+            title.right <= edit.left + 1 && title.top < edit.bottom && edit.top < title.bottom;
+        }"""), (layout, width, "edit button should sit beside the title")
+        button.click()
+        editor = long_title.locator(".listing-editor")
+        expect(editor).to_be_visible()
+        expect(cards.locator(".listing-editor:visible")).to_have_count(1)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (layout, width)
+        overflow = editor.evaluate("""editor => {
+          const card = editor.closest('.card').getBoundingClientRect();
+          return [editor, ...editor.querySelectorAll('input, select, button')].some(node => {
+            const box = node.getBoundingClientRect();
+            return box.width && (box.left < card.left - 1 || box.right > card.right + 1 || box.bottom > card.bottom + 1);
+          });
+        }""")
+        assert not overflow, (layout, width, "listing editor overflows its card")
+        button.click()
+        expect(editor).to_be_hidden()
+
+    listing = ROWS[0]
+    original_title = listing["title"] + " Sport"
+    changes = dict(title="Lotus Elise Club Racer", year=1998, mileage=25000, bhp=246, color="Green", country="GB")
+    original = cards.filter(has=page.locator(".title", has_text=original_title))
+    edit = original.locator(".edit-listing")
+    editor = original.locator(".listing-editor")
+    edit.click()
+    expect(editor.locator('[name="title"]')).to_have_value(original_title)
+    editor.locator('[name="title"]').fill("Unsaved title")
+    editor.locator(".edit-cancel").click()
+    expect(editor).to_be_hidden()
+    expect(original.locator(".title")).to_have_text(original_title)
+    assert not writes, "cancel triggered a config write"
+
+    edit.click()
+    original.locator('.facts [data-field="year"]').click()
+    expect(editor.locator('[name="year"]')).to_be_focused()
+    editor.locator('[name="year"]').fill(str(changes["year"]))
+    editor.locator('[type="submit"]').click()
+    expect(original.locator(".facts")).to_contain_text(str(changes["year"]))
+    assert len(writes) == 1 and writes[0]["listing_overrides"] == {"1": {listing["id"]: {"year": changes["year"]}}}
+    assert not writes[0].get("color_overrides")
+
+    edit.click()
+    for field in ("title", "mileage", "bhp"):
+        editor.locator(f'input[name="{field}"]').fill(str(changes[field]))
+    for field in ("color", "country"):
+        editor.locator(f'select[name="{field}"]').select_option(changes[field])
+    editor.locator('[type="submit"]').click()
+    corrected = cards.filter(has=page.locator(".title", has_text=changes["title"]))
+    expect(corrected.locator(".title")).to_have_text(changes["title"])
+    expect(corrected.locator(".facts")).to_contain_text(f'{changes["mileage"]:,}')
+    expect(corrected.locator(".facts")).to_contain_text(str(changes["bhp"]))
+    expect(corrected.locator(".loc")).to_have_attribute("title", STATE["countries"][changes["country"]])
+    fields = {field: value for field, value in changes.items() if field != "color"}
+    assert len(writes) == 2 and writes[-1]["listing_overrides"] == {"1": {listing["id"]: fields}}
+    assert writes[-1]["color_overrides"] == {"1": {listing["id"]: changes["color"]}}
+
+    page.reload()
+    corrected.locator(".edit-listing").click()
+    editor = corrected.locator(".listing-editor")
+    for field, value in changes.items():
+        expect(editor.locator(f'[name="{field}"]')).to_have_value(str(value))
+    editor.locator(".edit-cancel").click()
+    page.locator("#filter-toggle").click()
+    year_max = page.locator('[name="year-max"]')
+    year_max.fill("1999")
+    expect(corrected).to_be_visible()
+    page.locator("#filter-reset").click()
+
+    corrected.locator(".edit-listing").click()
+    restore = editor.locator('[data-restore="year"]')
+    expect(restore).to_have_attribute("type", "button")
+    restore.click()
+    expect(editor.locator('[name="year"]')).to_have_value(str(listing["year"]))
+    assert len(writes) == 2, "restore should wait for submit"
+    editor.locator('[type="submit"]').click()
+    expect(corrected.locator(".facts")).to_contain_text(str(listing["year"]))
+    del fields["year"]
+    assert len(writes) == 3 and writes[-1]["listing_overrides"] == {"1": {listing["id"]: fields}}
+    assert writes[-1]["color_overrides"] == writes[-2]["color_overrides"]
+    year_max.fill("1999")
+    expect(corrected).to_have_count(0)
+    page.locator("#filter-reset").click()
+    page.locator('[data-view="grid"]').click()
+    corrected.locator(".photo-paint").click()
+    dialog = page.locator("#paint-dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator("input:checked")).to_have_value(changes["color"])
+    page.keyboard.press("Escape")
+
+
+def check_github_edits(browser, width, *, listing_edits=False):
     """Mock the GitHub Contents API, including an edit made by another device."""
     page = browser.new_page(viewport={"width": width, "height": 800})
     page.set_default_timeout(6000)
     page.add_init_script("localStorage.setItem('ot_token', 'fake-token')")
     config = {"cars": [CAR], "interval": "hour"}
     rows = [dict(row) for row in ROWS]
+    if listing_edits:
+        rows[0]["version"] = "Sport"
     writes, errors = [], []
     page.on("pageerror", lambda err: errors.append(str(err)))
 
@@ -276,11 +393,11 @@ def check_paint_edits(browser, width):
             body = req.post_data_json
             assert body["branch"] == "data" and body["sha"] == str(len(writes))
             writes.append(json.loads(base64.b64decode(body["content"])))
-            if len(writes) == 1:
+            if not listing_edits and len(writes) == 1:
                 config["interval"] = "day"
                 config["color_overrides"] = {"2": {"one:3": "White"}}
                 return r.fulfill(status=409, json={}, headers=headers)
-            if len(writes) == 3:
+            if not listing_edits and len(writes) == 3:
                 return r.fulfill(status=403, json={"message": "Write denied"}, headers=headers)
             config.update(writes[-1])
             return r.fulfill(json={}, headers=headers)
@@ -296,6 +413,11 @@ def check_paint_edits(browser, width):
         page.goto(PAGE)
         cards = page.locator("article.card")
         expect(cards).to_have_count(3)
+        if listing_edits:
+            check_listing_edits(page, cards, width, writes)
+            assert not errors, errors
+            print(f"Verified listing corrections at {width}px")
+            return
         button = cards.filter(has_text="Lotus Elise C").locator(".photo-paint")
         dialog = page.locator("#paint-dialog")
         button.focus()
@@ -345,9 +467,11 @@ def check_paint_edits(browser, width):
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
+        for width in (1280, 320):
+            check_github_edits(browser, width, listing_edits=True)
         for width in (1440, 1280, 900, 768, 440, 375, 320):
             check(browser, width)
             check(browser, width, AUCTION_STATE)
         for width in (1280, 375):
-            check_paint_edits(browser, width)
+            check_github_edits(browser, width)
         browser.close()

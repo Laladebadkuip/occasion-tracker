@@ -170,6 +170,7 @@ async function ghState() {
   return {
     interval: GH.config.interval === "minute" ? "15min" : GH.config.interval || "hour",
     color_overrides: GH.config.color_overrides,
+    listing_overrides: GH.config.listing_overrides,
     last_refresh: st?.last_refresh ?? null,
     generated: st?.generated || null,
     refreshing, cars,
@@ -215,6 +216,7 @@ async function ghApi(path, opts) {
     await ghUpdateConfig((cfg) => {
       cfg.cars = cfg.cars.filter((c) => c.id !== id);
       if (cfg.color_overrides) delete cfg.color_overrides[id];
+      if (cfg.listing_overrides) delete cfg.listing_overrides[id];
     });
     return { ok: true };
   }
@@ -234,7 +236,7 @@ async function api(path, opts = {}) {
   await modeReady;
   if (GH.on) return ghApi(path, opts);
   const data = await localApi(path, opts);
-  if (path === "state") data.color_overrides = localPaintOverrides();
+  if (path === "state") Object.assign(data, localCorrections());
   return data;
 }
 
@@ -462,6 +464,7 @@ function renderSidebar() {
 }
 
 async function selectCar(id) {
+  activeEditor = null;
   findListings.value = "";
   S.carId = id;
   localStorage.setItem("car", id);
@@ -710,9 +713,9 @@ const FILTER_OPTIONS = {
   drive: { LHD: "Left-hand drive", RHD: "Right-hand drive" },
 };
 
-function listingChoice(row, field) {
+function listingChoice(row, field, automatic = false) {
   if (field === "sale") return row.auction ? "auction" : "regular";
-  if (field === "color") {
+  if (field === "color" && !automatic) {
     const override = paintOverride(row);
     if (override) return override;
   }
@@ -780,7 +783,7 @@ function filterOptions(field) {
   }
   if (["country", "source", "color"].includes(field)) {
     for (const row of S.listings) {
-      const code = listingChoice(row, field);
+      const code = listingChoice(field === "country" ? correctedListing(row) : row, field);
       if (code && !options.has(code)) options.set(code, field === "source" ? row.source_name || code : code);
     }
   }
@@ -800,34 +803,81 @@ function paintOverride(row) {
   return Object.hasOwn(FILTER_OPTIONS.color, color) ? color : null;
 }
 
-function localPaintOverrides() {
-  try { return JSON.parse(localStorage.getItem("listing-colors") || "{}"); }
-  catch { return {}; }
+function localCorrections() {
+  // Older installations saved just the color map. Keep those corrections on upgrade.
+  try {
+    const saved = JSON.parse(localStorage.getItem("listing-corrections") || "null");
+    if (saved) return { color_overrides: saved.color_overrides, listing_overrides: saved.listing_overrides };
+    return { color_overrides: JSON.parse(localStorage.getItem("listing-colors") || "{}") };
+  } catch { return {}; }
 }
 
-async function savePaint(carId, listingId, color) {
-  if (color !== null && !Object.hasOwn(FILTER_OPTIONS.color, color)) throw new Error("Choose an exterior color.");
-  function update(overrides) {
-    if (color === null) {
-      delete overrides[carId]?.[listingId];
-      if (!Object.keys(overrides[carId] || {}).length) delete overrides[carId];
-    } else {
-      (overrides[carId] ||= {})[listingId] = color;
+function manualFields(row) {
+  return S.state?.listing_overrides?.[S.carId]?.[row.id] || {};
+}
+
+// Apply only display fields. The scan, original ad ID, price and history stay untouched.
+function correctedListing(row) {
+  const fields = manualFields(row);
+  if (!Object.keys(fields).length) return row;
+  const listing = { ...row };
+  if (fields.title) {
+    listing.bhp = powerBhp(row); // A display name should not change power inferred from the original ad.
+    listing.title = fields.title;
+    listing.version = "";
+  }
+  if (fields.bhp != null) {
+    listing.bhp = fields.bhp;
+    listing.bhp_estimated = false;
+    listing.power = "Manual engine power";
+  }
+  for (const key of ["mileage", "country", "year"]) {
+    if (fields[key] != null) listing[key] = fields[key];
+  }
+  return listing;
+}
+
+// One read-modify-write for the whole form. A null value restores that field to the latest scan.
+async function saveCorrections(carId, listingId, changes) {
+  if (changes.color != null && !Object.hasOwn(FILTER_OPTIONS.color, changes.color)) throw new Error("Choose an exterior color.");
+  function update(cfg) {
+    const { color, ...details } = changes;
+    if (color !== undefined) {
+      const colors = (cfg.color_overrides ||= {});
+      if (color === null) {
+        delete colors[carId]?.[listingId];
+        if (!Object.keys(colors[carId] || {}).length) delete colors[carId];
+      } else {
+        (colors[carId] ||= {})[listingId] = color;
+      }
+    }
+    if (Object.keys(details).length) {
+      const byCar = (cfg.listing_overrides ||= {});
+      const ads = (byCar[carId] ||= {});
+      const values = (ads[listingId] ||= {});
+      for (const [key, value] of Object.entries(details)) {
+        if (value === null) delete values[key];
+        else values[key] = value;
+      }
+      if (!Object.keys(values).length) delete ads[listingId];
+      if (!Object.keys(ads).length) delete byCar[carId];
     }
   }
+  let cfg;
   if (GH.on) {
-    if (!GH.token) throw new Error("Add a GitHub token in Settings to change colors.");
-    await ghUpdateConfig((cfg) => {
-      if (!cfg.cars.some((c) => c.id === carId)) throw new Error("This saved search no longer exists.");
-      update(cfg.color_overrides ||= {});
+    if (!GH.token) throw new Error("Add a GitHub token in Settings to edit a listing.");
+    await ghUpdateConfig((current) => {
+      if (!current.cars.some((c) => c.id === carId)) throw new Error("This saved search no longer exists.");
+      update(current);
     });
-    S.state.color_overrides = GH.config.color_overrides;
+    cfg = GH.config;
   } else {
-    const overrides = localPaintOverrides();
-    update(overrides);
-    localStorage.setItem("listing-colors", JSON.stringify(overrides));
-    S.state.color_overrides = overrides;
+    cfg = localCorrections();
+    update(cfg);
+    localStorage.setItem("listing-corrections", JSON.stringify(cfg));
   }
+  S.state.color_overrides = cfg.color_overrides;
+  S.state.listing_overrides = cfg.listing_overrides;
 }
 
 function openPaintDialog(listing, title, source) {
@@ -853,7 +903,7 @@ function openPaintDialog(listing, title, source) {
     save.textContent = "Saving…";
     error.textContent = "";
     try {
-      await savePaint(carId, listing.id, color);
+      await saveCorrections(carId, listing.id, { color });
       dialog.close();
       renderTab();
       const button = document.querySelector(`.photo-paint[data-listing="${CSS.escape(listing.id)}"]`);
@@ -1033,7 +1083,7 @@ function renderTab() {
   const listings = S.showSold ? S.listings : S.listings.filter((l) => l.active);
   const otherCount = excl ? listings.filter(isOther).length : 0;
   const q = quickFilters();
-  const base = excl && q.hide ? listings.filter((l) => !isOther(l)) : listings;
+  const base = (excl && q.hide ? listings.filter((l) => !isOther(l)) : listings).map(correctedListing);
   const SL = c.series_list || [];
   if (q.series && q.series !== "_none" && !SL.some((x) => x.key === q.series)) q.series = q.group = "";
   const cnt = (rs, f) => rs.filter(f).length;
@@ -1047,7 +1097,7 @@ function renderTab() {
     if (q.group && l.group !== q.group) return false;
     if (filterCount && !matchesViewFilters(l, q.choices, q.ranges, S.state.rates)) return false;
     if (!terms.length) return true;
-    const text = [l.title, l.version, l.year, l.source_name, l.city, S.state.countries?.[l.country],
+    const text = [l.title, l.version, l.year, l.mileage, powerBhp(l), l.source_name, l.city, S.state.countries?.[l.country],
       l.country, l.series, l.group_label, l.seller, listingChoice(l, "color"), l.drive, l.fuel, l.gear, l.auction ? "auction" : ""].join(" ").toLowerCase();
     return terms.every((term) => text.includes(term));
   });
@@ -1242,6 +1292,160 @@ function priceArrow(l) {
     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"/></svg></span>`;
 }
 
+function listingTitle(l) {
+  // Older sources repeat the sale type in the version. The tag already says it.
+  const version = l.auction ? String(l.version || "").replace(/^Auction\b(?: \([^)]*\)|, ends \d+ \w+)?[\s·,]*/, "") : l.version;
+  return [l.title, version].filter(Boolean).join(" ").replace(/\s+/g, " ") || "Listing";
+}
+
+// Keep the open form alive through sorting, filtering and background scan updates.
+let activeEditor = null;
+const EDIT_FIELDS = {
+  title: "Car name", year: "Build year", mileage: "Mileage (km)",
+  bhp: "Power (bhp)", color: "Color", country: "Country",
+};
+
+function focusListingField(card, key) {
+  const input = $(".listing-editor", card)?.elements.namedItem(key);
+  if (!input || input.disabled) return;
+  input.focus();
+  if (input.tagName === "SELECT") {
+    if (typeof input.showPicker === "function" && navigator.userActivation?.isActive) input.showPicker();
+  } else input.select();
+}
+
+function attachEditor(card, form) {
+  card.append(form);
+  $(".edit-listing", card).setAttribute("aria-expanded", "true");
+  for (const value of card.querySelectorAll("[data-field]")) {
+    value.onclick = () => focusListingField(card, value.dataset.field);
+  }
+}
+
+function closeListingEditor() {
+  if (!activeEditor) return;
+  const { form } = activeEditor;
+  const card = form.closest(".card");
+  form.remove();
+  activeEditor = null;
+  if (!card) return;
+  $(".edit-listing", card).setAttribute("aria-expanded", "false");
+  for (const value of card.querySelectorAll("[data-field]")) value.onclick = null;
+}
+
+function toggleListingEditor(card, listing) {
+  if (activeEditor?.form.inert) return;
+  const alreadyOpen = !!$(".listing-editor", card);
+  closeListingEditor();
+  if (alreadyOpen) return;
+
+  const carId = S.carId, id = listing.id, locked = readOnly();
+  const original = S.listings.find((row) => row.id === id);
+  const automatic = {
+    title: listingTitle(original), year: original.year, mileage: original.mileage,
+    bhp: powerBhp(original), color: listingChoice(original, "color", true), country: original.country,
+  };
+  const saved = { ...manualFields(listing), color: paintOverride(listing) };
+  const countries = new Map(filterOptions("country"));
+  if (original.country && !countries.has(original.country)) countries.set(original.country, original.country);
+  const choices = {
+    country: [["", "Unknown"], ...countries],
+    color: Object.entries(FILTER_OPTIONS.color),
+  };
+  const form = document.createElement("form");
+  form.className = "listing-editor";
+  form.setAttribute("aria-label", "Edit listing");
+  form.innerHTML = `
+    <div class="edit-fields">${Object.entries(EDIT_FIELDS).map(([key, label]) => {
+      const value = saved[key] ?? automatic[key] ?? "";
+      const attrs = key === "title" ? 'type="text"' : 'type="number" inputmode="numeric" step="1" ' +
+        (key === "year" ? 'min="1000" max="9999"' : key === "bhp" ? 'min="1"' : 'min="0"');
+      const control = choices[key]
+        ? `<select id="edit-${key}" name="${key}">${choices[key].map(([code, name]) =>
+            `<option value="${esc(code)}" ${code === value ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>`
+        : `<input id="edit-${key}" name="${key}" ${attrs} value="${esc(value)}" placeholder="Unknown" autocomplete="off">`;
+      return `<div class="edit-field">
+        <div><label for="edit-${key}">${label}</label>
+          ${!locked && saved[key] != null ? `<button type="button" data-restore="${key}" aria-label="Restore automatic ${label.toLowerCase()}"
+            title="Use ${esc(automatic[key] ?? "Unknown")} from the latest scan">↺</button>` : ""}
+        </div>${control}
+      </div>`;
+    }).join("")}</div>
+    <p class="muted small">${locked ? "Add a GitHub token in Settings to edit this listing." :
+      GH.on ? "Only this ad will change. Edits are public on GitHub." : "Edits apply to this ad in this browser."}</p>
+    <p class="form-error" role="alert"></p>
+    <div class="edit-actions">
+      <button type="button" class="btn btn-ghost edit-cancel">Cancel</button>
+      ${locked ? '<button type="button" class="btn btn-primary edit-settings">Open settings</button>' :
+        '<button type="submit" class="btn btn-primary">Save changes</button>'}
+    </div>`;
+
+  const controls = [...form.querySelectorAll("input, select")];
+  const initial = new Map(controls.map((input) => [input.name, input.value.trim()]));
+  const restore = new Set();
+  const cancel = () => {
+    const button = $(".edit-listing", form.closest(".card"));
+    closeListingEditor();
+    button.focus({ preventScroll: true });
+  };
+  for (const button of form.querySelectorAll("[data-restore]")) {
+    button.onclick = () => {
+      const key = button.dataset.restore;
+      const input = form.elements.namedItem(key);
+      input.value = automatic[key] ?? "";
+      restore.add(key);
+      button.hidden = true;
+      input.focus();
+    };
+  }
+  form.oninput = (event) => restore.delete(event.target.name);
+  form.onkeydown = (event) => { if (event.key === "Escape") cancel(); };
+  $(".edit-cancel", form).onclick = cancel;
+  if (locked) {
+    for (const input of controls) input.disabled = true;
+    $(".edit-settings", form).onclick = () => { cancel(); openSettings(); };
+  }
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (locked || form.inert) return;
+    const changes = {};
+    for (const input of controls) {
+      const key = input.name, value = input.value.trim();
+      if (restore.has(key)) changes[key] = null;
+      else if (value !== initial.get(key)) {
+        if (key === "country") changes[key] = value;
+        else if (!value) changes[key] = null;
+        else changes[key] = input.type === "number" ? input.valueAsNumber : value;
+      }
+    }
+    if (!Object.keys(changes).length) return cancel();
+    const submit = $("button[type=submit]", form);
+    $(".form-error", form).textContent = "";
+    form.inert = true;
+    submit.textContent = "Saving…";
+    try {
+      await saveCorrections(carId, id, changes);
+      if (activeEditor?.form === form) closeListingEditor();
+      if (S.carId === carId && S.tab === "listings") {
+        renderTab();
+        const updated = document.querySelector(`.photo-paint[data-listing="${CSS.escape(id)}"]`)?.closest(".card");
+        (updated?.querySelector(".edit-listing") || $("#filter-toggle"))?.focus({ preventScroll: true });
+      }
+      toast("Listing saved.");
+    } catch (err) {
+      $(".form-error", form).textContent = err.message;
+    } finally {
+      form.inert = false;
+      submit.textContent = "Save changes";
+    }
+  };
+  activeEditor = { carId, id, form };
+  attachEditor(card, form);
+  form.scrollIntoView({ block: "nearest" });
+  if (locked) $(".edit-settings", form).focus({ preventScroll: true });
+  else form.elements.namedItem("title").focus({ preventScroll: true });
+}
+
 function listingCard(l, P, now, firstScan = 0) {
   const seen = l.matches ? Math.min(l.first_seen, ...l.matches.map(m => m.first_seen)) : l.first_seen;
   const isNew = now - seen < 86400 && seen > firstScan;
@@ -1250,9 +1454,7 @@ function listingCard(l, P, now, firstScan = 0) {
   const paintLabel = color + (paintOverride(l) ? " (manual)" : color !== "Unknown" && l.color_estimated ? " (estimated)" : "");
   const estimatedPower = bhp != null && l.bhp_estimated;
   const specs = [estimatedPower ? "Estimated engine power" : l.power, l.fuel, l.gear, FILTER_OPTIONS.drive[l.drive]].filter(Boolean).join(" · ");
-  // Older sources repeat the sale type in the version. The tag already says it.
-  const version = l.auction ? String(l.version || "").replace(/^Auction\b(?: \([^)]*\)|, ends \d+ \w+)?[\s·,]*/, "") : l.version;
-  const title = [l.title, version].filter(Boolean).join(" ").replace(/\s+/g, " ") || "Listing";
+  const title = listingTitle(l);
   const band = typicalBand(P, l);
   const country = S.state.countries?.[l.country] || l.country || "";
   const place = [country, l.city].filter(Boolean).join(" · ");
@@ -1268,7 +1470,7 @@ function listingCard(l, P, now, firstScan = 0) {
       ${l.image ? `<img loading="lazy" decoding="async" src="${esc(l.image)}" alt="" referrerpolicy="no-referrer">` : ""}
       <span class="noimg" ${l.image ? "hidden" : ""}>${ICON.photo}</span>
     </a>
-    <div class="loc" title="${esc(place)}">${flag(l.country)}<span class="clamp1">${esc(place)}</span></div>
+    <div class="loc" data-field="country" title="${esc(place)}">${flag(l.country)}<span class="clamp1">${esc(place)}</span></div>
     <div class="badges">
       ${l.auction ? `<span class="badge auction">${ICON.gavel}<span>Auction</span></span>` : ""}
       ${!l.active ? `<span class="badge">${l.auction && !isResult(l) ? "Ended" : "Sold"}</span>` : isNew ? '<span class="badge new">New</span>' : ""}
@@ -1278,16 +1480,20 @@ function listingCard(l, P, now, firstScan = 0) {
     <button class="icon-btn hist" data-hist title="Price history" aria-label="Price history for ${esc(title)}">${ICON.chart}</button>
     <button class="photo-paint" type="button" data-listing="${esc(l.id)}" data-label="${esc(paintLabel)}" aria-haspopup="dialog"
       aria-label="Edit exterior color for ${esc(title)}, ${esc(paintLabel)}">${paintSwatch(color)}</button>
-    <div class="title clamp1" title="${esc(title)}">${esc(title)}</div>
+    <div class="listing-heading">
+      <span class="title clamp1" data-field="title" title="${esc(title)}">${esc(title)}</span>
+      <button type="button" class="icon-btn sm edit-listing" title="Edit listing" aria-expanded="false"
+        aria-label="Edit listing for ${esc(title)}">${ICON.edit}</button>
+    </div>
     <div class="byline">
       <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="clamp1">${esc(src)}</span>
         ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
       ${l.listed_at || l.first_seen ? `<span class="when" title="${l.auction ? "Auction date" : l.listed_at ? "Date placed by seller" : "First seen by the tracker"}">${ICON.clock}<span class="clamp1">${esc(whenText(l))}</span></span>` : ""}
     </div>
     <div class="facts">
-      <span title="Build year" aria-label="Build year ${esc(l.year || "unknown")}">${ICON.year}${esc(l.year || "–")}</span>
-      <span title="Mileage">${ICON.mileage}${l.mileage == null ? "–" : nf.format(l.mileage)} km</span>
-      <span title="${esc(specs || "Engine power")}">${ICON.power}${estimatedPower ? "≈" : ""}${bhp ?? "–"} bhp</span>
+      <span data-field="year" title="Build year" aria-label="Build year ${esc(l.year || "unknown")}">${ICON.year}${esc(l.year || "–")}</span>
+      <span data-field="mileage" title="Mileage">${ICON.mileage}${l.mileage == null ? "–" : nf.format(l.mileage)} km</span>
+      <span data-field="bhp" title="${esc(specs || "Engine power")}">${ICON.power}${estimatedPower ? "≈" : ""}${bhp ?? "–"} bhp</span>
     </div>
     <div class="price-row">
       <span class="price">${esc(l.price_eur != null ? eur(l.price_eur) : money(l.price, l.currency))}${priceArrow(l)}</span>
@@ -1295,7 +1501,13 @@ function listingCard(l, P, now, firstScan = 0) {
       ${kind ? `<span class="price-kind clamp1" title="${esc(kind)}">${esc(kind)}</span>` : ""}
     </div>
     <a class="btn visit" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing for ${esc(title)}"><span>View listing</span>${ICON.arrow}</a>`;
-  card.querySelector(".photo-paint").onclick = () => openPaintDialog(l, title, src);
+  const edit = $(".edit-listing", card);
+  edit.onclick = () => toggleListingEditor(card, l);
+  $(".photo-paint", card).onclick = () => {
+    if ($(".listing-editor", card)) focusListingField(card, "color");
+    else openPaintDialog(l, title, src);
+  };
+  if (activeEditor?.carId === S.carId && activeEditor.id === l.id) attachEditor(card, activeEditor.form);
   const img = card.querySelector(".photo img");
   const logo = card.querySelector(".src-logo");
   if (logo) logo.onerror = () => { logo.hidden = true; };
@@ -1436,7 +1648,7 @@ function lineChart(el, pts, o = {}) {
 
 async function openListingHistory(l) {
   const dlg = $("#history-dialog");
-  const title = [l.title, l.version].filter(Boolean).join(" ");
+  const title = listingTitle(l);
   $("#history-title").textContent = title;
   $("#history-title").title = title;
   const body = $("#history-body");
@@ -1563,8 +1775,8 @@ async function refreshState() {
       await loadCarData();
     } else if (car()) {
       if (!document.querySelector("dialog[open]")) renderSourceStatus(car());
-      const colorsChanged = JSON.stringify(prev.color_overrides?.[S.carId]) !== JSON.stringify(S.state.color_overrides?.[S.carId]);
-      if (S.tab === "listings" && colorsChanged) renderTab();
+      const corrections = (st) => JSON.stringify([st.color_overrides?.[S.carId], st.listing_overrides?.[S.carId]]);
+      if (S.tab === "listings" && corrections(prev) !== corrections(S.state)) renderTab();
     }
   } catch (e) {
     console.error(e);
