@@ -805,8 +805,11 @@ function paintOverride(row) {
 
 function localCorrections() {
   // Older installations saved just the color map. Keep those corrections on upgrade.
-  const saved = localStorage.getItem("listing-corrections");
-  return saved ? JSON.parse(saved) : { color_overrides: JSON.parse(localStorage.getItem("listing-colors") || "{}") };
+  try {
+    const saved = JSON.parse(localStorage.getItem("listing-corrections") || "null");
+    if (saved) return { color_overrides: saved.color_overrides, listing_overrides: saved.listing_overrides };
+    return { color_overrides: JSON.parse(localStorage.getItem("listing-colors") || "{}") };
+  } catch { return {}; }
 }
 
 function manualFields(row) {
@@ -1306,8 +1309,9 @@ function focusListingField(card, key) {
   const input = $(".listing-editor", card)?.elements.namedItem(key);
   if (!input || input.disabled) return;
   input.focus();
-  if (input.tagName === "SELECT") input.showPicker?.();
-  else input.select();
+  if (input.tagName === "SELECT") {
+    if (typeof input.showPicker === "function" && navigator.userActivation?.isActive) input.showPicker();
+  } else input.select();
 }
 
 function attachEditor(card, form) {
@@ -1377,7 +1381,7 @@ function toggleListingEditor(card, listing) {
     </div>`;
 
   const controls = [...form.querySelectorAll("input, select")];
-  const initial = new Map(controls.map((input) => [input.name, input.value]));
+  const initial = new Map(controls.map((input) => [input.name, input.value.trim()]));
   const restore = new Set();
   const cancel = () => {
     const button = $(".edit-listing", form.closest(".card"));
@@ -1409,7 +1413,9 @@ function toggleListingEditor(card, listing) {
       const key = input.name, value = input.value.trim();
       if (restore.has(key)) changes[key] = null;
       else if (value !== initial.get(key)) {
-        changes[key] = !value ? null : input.type === "number" ? input.valueAsNumber : value;
+        if (key === "country") changes[key] = value;
+        else if (!value) changes[key] = null;
+        else changes[key] = input.type === "number" ? input.valueAsNumber : value;
       }
     }
     if (!Object.keys(changes).length) return cancel();

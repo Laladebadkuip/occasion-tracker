@@ -615,10 +615,11 @@ option { background: var(--surface); color: var(--text); }
 .hist:hover { background: #295de8; color: white; }
 .card .listing-heading, .byline, .facts, .price-row, .visit { min-width: 0; margin-inline: 9px; }
 .card .listing-heading { grid-area: title; font-weight: 650; font-size: 16px; line-height: 1.35; letter-spacing: -.025em; margin-top: 3px; }
-.listing-heading { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
-.edit-listing { background: var(--surface-2); color: var(--text-2); }
-.edit-listing[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-text); }
-.card:has(.listing-editor) { border-color: var(--accent); opacity: 1; }
+.listing-heading { display: flex; height: 1.35em; align-items: center; justify-content: space-between; gap: 5px; }
+.icon-btn.edit-listing { width: 24px; height: 24px; background: var(--surface-2); color: var(--text-2); }
+.icon-btn.edit-listing:hover { background: var(--hover); color: var(--accent-text); }
+.icon-btn.edit-listing[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-text); }
+.card:has(.listing-editor) { content-visibility: visible; border-color: var(--accent); opacity: 1; }
 .grid:has(.listing-editor) > .card { align-self: start; }
 .card:has(.listing-editor input:enabled) [data-field] { cursor: pointer; pointer-events: auto; }
 .card:has(.listing-editor input:enabled) [data-field]:hover { text-decoration: underline; }

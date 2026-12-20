@@ -76,7 +76,7 @@ def check_auctions(page, cards, width):
           return [...card.querySelectorAll('.price, .price-kind, .visit, .title, .when, .badge')].filter(n => {
             const b = n.getBoundingClientRect();
             return b.width && (b.left < c.left - 1 || b.right > c.right + 1 || b.bottom > c.bottom + 1);
-          }).map(n => n.className);
+          }).map(n => [n.className, n.getBoundingClientRect().toJSON(), c.toJSON()]);
         })""")
         assert not outside, (layout, width, outside)
         overlap = cards.evaluate_all("""cards => cards.filter(card => {
@@ -299,6 +299,8 @@ def check_listing_edits(page, cards, width, writes):
     assert not writes, "cancel triggered a config write"
 
     edit.click()
+    original.locator('.facts [data-field="year"]').click()
+    expect(editor.locator('[name="year"]')).to_be_focused()
     editor.locator('[name="year"]').fill(str(changes["year"]))
     editor.locator('[type="submit"]').click()
     expect(original.locator(".facts")).to_contain_text(str(changes["year"]))
@@ -461,11 +463,11 @@ def check_github_edits(browser, width, *, listing_edits=False):
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
+        for width in (1280, 320):
+            check_github_edits(browser, width, listing_edits=True)
         for width in (1440, 1280, 900, 768, 440, 375, 320):
             check(browser, width)
             check(browser, width, AUCTION_STATE)
         for width in (1280, 375):
             check_github_edits(browser, width)
-        for width in (1280, 320):
-            check_github_edits(browser, width, listing_edits=True)
         browser.close()
