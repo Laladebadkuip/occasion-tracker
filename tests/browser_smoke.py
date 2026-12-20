@@ -179,6 +179,8 @@ def check(browser, width, state=STATE):
         baseline = requests.copy()
         if width == 375:
             cards.first.locator(".photo-paint").click()
+            expect(page.locator("#paint-options input:checked")).to_be_disabled()
+            page.get_by_role("button", name="Open settings").click()
             expect(page.locator("#settings-dialog")).to_be_visible()
             page.keyboard.press("Escape")
         check_columns(page, cards, width)
@@ -300,6 +302,7 @@ def check_paint_edits(browser, width):
         page.keyboard.press("Enter")
         expect(dialog).to_be_visible()
         expect(dialog.locator("input:checked")).to_have_value("Unknown")
+        expect(page.locator("#paint-note")).to_contain_text("public on GitHub")
         expect(dialog.locator("input[type=radio]")).to_have_count(15)
         assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth")
         dialog.get_by_text("Green", exact=True).click()

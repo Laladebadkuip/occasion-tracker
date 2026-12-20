@@ -831,20 +831,26 @@ async function savePaint(carId, listingId, color) {
 }
 
 function openPaintDialog(listing, title, source) {
-  if (needToken()) return;
+  const locked = readOnly();
   const carId = S.carId, current = listingChoice(listing, "color");
   const dialog = $("#paint-dialog"), form = $("#paint-form"), error = $("#paint-error");
   const save = $("#paint-save"), restore = $("#paint-restore");
   $("#paint-listing").textContent = [title, source].filter(Boolean).join(" · ");
+  $("#paint-note").textContent = locked ? "Add a GitHub token in Settings to edit this color."
+    : GH.on ? "Changes apply only to this ad and are public on GitHub."
+    : "Changes apply only to this ad in this browser.";
+  save.textContent = locked ? "Open settings" : "Save color";
   $("#paint-options").innerHTML = Object.keys(FILTER_OPTIONS.color).map((color) => `
-    <label><input type="radio" name="paint" value="${color}" required ${color === current ? "checked" : ""}>
+    <label><input type="radio" name="paint" value="${color}" required ${locked ? "disabled" : ""} ${color === current ? "checked" : ""}>
       ${paintSwatch(color)}${color}</label>`).join("");
-  restore.hidden = !paintOverride(listing);
+  restore.hidden = locked || !paintOverride(listing);
   error.textContent = "";
 
   async function apply(color) {
     if (save.disabled) return;
     save.disabled = restore.disabled = true;
+    form.inert = true;
+    save.textContent = "Saving…";
     error.textContent = "";
     try {
       await savePaint(carId, listing.id, color);
@@ -856,11 +862,18 @@ function openPaintDialog(listing, title, source) {
     } catch (err) {
       error.textContent = err.message;
     } finally {
+      form.inert = false;
       save.disabled = restore.disabled = false;
+      save.textContent = "Save color";
     }
   }
 
-  form.onsubmit = (event) => { event.preventDefault(); apply(form.elements.paint.value); };
+  dialog.oncancel = (event) => { if (form.inert) event.preventDefault(); };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (locked) { dialog.close(); openSettings(); return; }
+    apply(form.elements.paint.value);
+  };
   restore.onclick = () => apply(null);
   dialog.showModal();
   form.querySelector("input:checked")?.focus();
@@ -884,7 +897,7 @@ function mountListingFilters() {
         <fieldset><legend>${label}</legend><div class="chips filter-options" data-choices="${field}"></div>
           ${["country", "source"].includes(field) ? `<button type="button" class="filter-select-all" data-select-all="${field}">Select all</button>` : ""}
         </fieldset>`).join("")}</div>
-      <p class="muted small filter-note">Missing details stay visible. Select Unknown to include listings without an exterior color when filtering by color.</p>
+      <p class="muted small filter-note">Missing details stay visible. For missing colors, select Unknown.</p>
     </form>`;
   const toggle = $("#filter-toggle", root), panel = $("#filter-panel", root);
   toggle.onclick = () => {
@@ -1519,7 +1532,7 @@ $("#delete-car").onclick = async () => {
 };
 
 document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
-document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));
+document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d && !d.querySelector("form[inert]")) d.close(); }));
 
 /* ------------------------------------------------------------------ polling */
 /** Show a toast for an error only once until it changes (polling must not spam). */
@@ -1548,11 +1561,10 @@ async function refreshState() {
       const dialogOpen = document.querySelector("dialog[open]");
       if (!dialogOpen) renderMain();
       await loadCarData();
-    } else if (!document.querySelector("dialog[open]") && car()) {
-      renderSourceStatus(car());
-      if (S.tab === "listings" && JSON.stringify(prev.color_overrides?.[S.carId]) !== JSON.stringify(S.state.color_overrides?.[S.carId])) {
-        renderTab();
-      }
+    } else if (car()) {
+      if (!document.querySelector("dialog[open]")) renderSourceStatus(car());
+      const colorsChanged = JSON.stringify(prev.color_overrides?.[S.carId]) !== JSON.stringify(S.state.color_overrides?.[S.carId]);
+      if (S.tab === "listings" && colorsChanged) renderTab();
     }
   } catch (e) {
     console.error(e);
