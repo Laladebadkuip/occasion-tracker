@@ -17,20 +17,21 @@ jobs:
           cat > /tmp/p.py <<'P'
           import os, re, sys
           sys.path.insert(0, os.getcwd())
-          from sources import _site, clublotus, viabovag
+          import time
+          from sources import _site, viabovag
           squash = lambda s: re.sub(r"\s+", " ", str(s))
+          for s in ("elise-111s-2004-midnight-blue-track-day-prepared", "elise-111s-2003-magnetic-blue-with-touring-pack"):
+              try:
+                  doc = _site.soup(_site.fetch(f"https://www.clublotus.co.uk/classifieds/{s}/", "Club Lotus"))
+                  main = doc.select_one("main, #content, article") or doc
+                  print("PROBE club", s, len(str(main)), [squash(i)[:220] for i in main.select("img")][:10])
+                  print("BG", re.findall(r"url\([^)]*\)", str(main))[:6], "NOTE", [squash(x.get_text())[:160] for x in main.select("[class*=login], [class*=member], [class*=gallery], [class*=noimg]")][:6])
+              except Exception as e: print("PROBE club", repr(e))
+              time.sleep(2)
           try:
-              page = _site.fetch(clublotus.LINK, "Club Lotus"); doc = _site.soup(page)
-              cards = doc.select("a.clc-card"); print("PROBE club", len(cards))
-              for c in cards[:3]: print(squash(c)[:1800]); print("----")
-              for s in re.findall(r"<style[^>]*>.*?</style>", page, re.S):
-                  if "clc-card-thumb" in s: print("STYLE", [squash(x)[:300] for x in re.findall(r"[^{}]*clc-card-thumb[^{}]*\{[^}]*\}", s)])
-          except Exception as e: print("PROBE club", repr(e))
-          try:
-              page = viabovag.http_get(viabovag.LIST_URL if hasattr(viabovag, "LIST_URL") else viabovag.URL, source="viaBOVAG")
-              print("PROBE bovag", len(page))
-              for m in list(re.finditer(r"<img[^>]*>|imageUrl|\"image", page))[:12]: print("  ", squash(page[m.start():m.start()+260]))
-              for r in viabovag.parse(page): print(r["title"], r["url"], r["image"])
+              doc = _site.soup(viabovag.http_get("https://www.viabovag.nl/auto/merk-lotus/model-elise/occasion", source="viaBOVAG"))
+              for a in [x for x in doc.select("a[href]") if viabovag.DETAIL.search(x["href"].split("?")[0])][:2]:
+                  print("PROBE bovag", squash(a.parent)[:3000])
           except Exception as e: print("PROBE bovag", repr(e))
           P
           python /tmp/p.py
