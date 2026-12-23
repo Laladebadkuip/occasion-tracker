@@ -86,7 +86,7 @@ def search(car, countries, max_pages):
         return SearchResult()
     key = token()  # raises before any request when there is no API key
     query = urllib.parse.urlencode({"category_ids": CARS, "q": f"{car['make']} {car.get('model') or ''}".strip(),
-                                    "limit": PAGE, "filter": "buyingOptions:{FIXED_PRICE|AUCTION}"})
+                                    "limit": PAGE, "filter": "buyingOptions:{FIXED_PRICE|AUCTION|CLASSIFIED_AD}"})
     headers = {"Authorization": f"Bearer {key}", "X-EBAY-C-MARKETPLACE-ID": "EBAY_GB", "Accept": "application/json"}
     rows, seen, total, complete = [], 0, None, False
     for number in range(min(max_pages, MAX_REQUESTS)):

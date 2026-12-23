@@ -273,6 +273,12 @@ class EbayUkTest(unittest.TestCase):
         self.assertIn("q=Lotus+Elise", url)
         self.assertEqual(request.call_args[1]["headers"]["X-EBAY-C-MARKETPLACE-ID"], "EBAY_GB")
 
+    def test_classified_adverts_are_asked_for_and_kept(self):
+        found, request = self.search([eb_item(6, "Lotus Elise S2 2005", buyingOptions=["CLASSIFIED_AD"])])
+        self.assertIn("CLASSIFIED_AD", request.call_args[0][0])
+        self.assertEqual([(r["id"], r["price"]) for r in found.listings], [("ebayuk:6", 18995)])
+        self.assertFalse(found.listings[0].get("auction"))
+
     def test_unrecognised_reply(self):
         with patch.object(ebayuk, "token", return_value="tok"), patch.object(ebayuk, "fetch", return_value='{"errors": []}'):
             with self.assertRaises(LayoutError):
