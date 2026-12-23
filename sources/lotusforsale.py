@@ -17,6 +17,7 @@ LIST_URL = "https://www.lotusforsale.com/ad-category/cars/elise/"
 # Scans that posed as Chrome were always refused (HTTP 401). A request that says what it is can get through,
 # though the site still refuses some of GitHub's servers.
 USER_AGENT = "OccasionTracker/1.0 (personal used-car search)"
+_BACKGROUND = re.compile(r"background-image:\s*url\(\s*['\"]?(https://[^'\")\s]+)", re.I)
 
 
 class _Page(HTMLParser):
@@ -39,8 +40,10 @@ class _Page(HTMLParser):
             href = urljoin(LIST_URL, attrs["href"])
             if href.startswith("https://www.lotusforsale.com/ads/") and urlparse(href).path.rstrip("/") != "/ads":
                 self.current = [href, []]
-        if tag == "img" and self.current and attrs.get("src"):
-            self.current.append(attrs["src"])
+        if self.current and len(self.current) == 2:
+            photo = attrs.get("src") if tag == "img" else _BACKGROUND.search(attrs.get("style") or "")
+            if photo:  # the theme shows the photo as the background of a div inside the link
+                self.current.append(photo if tag == "img" else photo[1])
 
     def handle_data(self, data):
         if self.card is not None:

@@ -753,6 +753,7 @@ option { background: var(--surface); color: var(--text); }
 .when { flex: none; margin-left: auto; max-width: 100%; }
 .source { color: var(--text-2); font-weight: 500; }
 .source > :is(.src-logo, .more-ads) { flex: none; }
+.source > a:hover { text-decoration: underline; }
 .source .more-ads { line-height: 14px; }
 .src-logo { border-radius: 4px; }
 .when { font-variant-numeric: tabular-nums; }

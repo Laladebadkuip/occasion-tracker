@@ -32,9 +32,15 @@ ROWS = [
          drive="RHD", gear="Automatic", fuel="Diesel", bhp=217),
     dict(COMMON, id="one:3", title="Lotus Elise C", first_seen=1400, country="NL", mileage=None, bhp=None),
 ]
-STATE = dict(cars=[dict(CAR, active=3, source_status=[])], generated=1500, last_refresh=1450,
+# Working sites: one with a known Elise search, one with only a domain.
+SITES = [dict(key="lotusforsale", name="LotusForSale", state="ok", count=2, last_run=1450),
+         dict(key="house", name="Auction House", state="ok", count=1, last_run=1450)]
+STATE = dict(cars=[dict(CAR, active=3, source_status=SITES)], generated=1500, last_refresh=1450,
              listings={"1": ROWS}, countries={"NL": "Netherlands", "GB": "United Kingdom"},
-             sources=[{"key": "one", "name": "One"}, {"key": "two", "name": "Two"}])
+             sources=[{"key": "one", "name": "One"}, {"key": "two", "name": "Two"},
+                      {"key": "house", "name": "Auction House", "domain": "house.example"}])
+SITE_LINKS = {"LotusForSale": "https://www.lotusforsale.com/ad-category/cars/elise/",
+              "Auction House": "https://house.example/"}
 
 
 DAY = 86400
@@ -51,8 +57,7 @@ AUCTIONS = [
          sale_state="sold", sale_at=1500 - 60 * DAY, price=None, price_eur=None, price_type="", country="GB", year=2003),
 ]
 AUCTION_STATE = dict(STATE, listings={"1": ROWS + AUCTIONS},
-                     countries=dict(STATE["countries"], IE="Ireland", PL="Poland"),
-                     sources=STATE["sources"] + [{"key": "house", "name": "Auction House", "domain": "house.example"}])
+                     countries=dict(STATE["countries"], IE="Ireland", PL="Poland"))
 
 
 def serve(route, path, headers=None):
@@ -384,6 +389,10 @@ def check(browser, width, state=STATE):
             return
         expect(cards).to_have_count(3)
         baseline = requests.copy()
+        for card in cards.all():
+            expect(card.locator(".source a")).to_have_attribute("href", card.locator(".visit").get_attribute("href"))
+        for name, href in SITE_LINKS.items():
+            expect(page.locator("#src-wrap .pop-row .nm a", has_text=name)).to_have_attribute("href", href)
         if width == 1280:
             check_motion(page)
         if width == 375:

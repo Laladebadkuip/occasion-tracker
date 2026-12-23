@@ -20,17 +20,23 @@ class ListingLinks(HTMLParser):
     def __init__(self):
         super().__init__()
         self.url = None
+        self.image = None
         self.card = []
         self.cards = []
         self.page_text = []
 
     def handle_starttag(self, tag, attrs):
+        if tag == "img" and self.url and not self.image:
+            src = dict(attrs).get("src") or ""
+            if src.startswith("https://"):
+                self.image = re.sub(r"-1920w(?=\.\w+$)", "-640w", src)
         if tag != "a":
             return
         href = dict(attrs).get("href") or ""
         url = urlsplit(urljoin(ORIGIN, href))
         if url.scheme == "https" and url.netloc == "www.viabovag.nl" and DETAIL.fullmatch(url.path):
             self.url = ORIGIN + url.path.rstrip("/")
+            self.image = None
             self.card = []
 
     def handle_data(self, data):
@@ -41,7 +47,7 @@ class ListingLinks(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == "a" and self.url:
-            self.cards.append((self.url, " ".join(self.card)))
+            self.cards.append((self.url, " ".join(self.card), self.image))
             self.url = None
 
 
@@ -52,7 +58,7 @@ def parse_page(html):
     match = re.search(r"\bToon\s+([0-9.]+)\s+auto\b", page, re.I)
     total = digits(match.group(1)) if match else None
     cars = {}
-    for url, card in parser.cards:
+    for url, card, image in parser.cards:
         specs = SPECS.search(card)
         price = re.search(r"(?<![\d.])([0-9.]+)\s*,\s*-", card)
         if not specs and not price:
@@ -72,7 +78,7 @@ def parse_page(html):
             year=int(specs.group(2)) if specs else None,
             fuel=fuel.group(1) if fuel else "",
             gear=gear.group(1) if gear else "",
-            power=power.group(0) if power else "", country="NL",
+            power=power.group(0) if power else "", country="NL", image=image,
         )
 
     if not cars and total != 0:

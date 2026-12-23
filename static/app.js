@@ -676,7 +676,8 @@ function isElise(c) {
 
 function sourceName(c, r) {
   const site = S.state.sources?.find((s) => s.key === r.key);
-  const url = isElise(c) && ["blocked", "broken"].includes(r.st) && (ELISE_SEARCH[r.key] || site?.link);
+  const domain = SRC_DOMAIN[r.key] || site?.domain;
+  const url = (isElise(c) && (ELISE_SEARCH[r.key] || site?.link)) || (domain && `https://${domain}/`);
   return url && typeof url === "string" && url.startsWith("https://")
     ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(r.name)} ↗</a>`
     : esc(r.name);
@@ -1065,7 +1066,7 @@ function clearViewFilters() {
   updateResults();
 }
 
-const SRC_DOMAIN = { youcar: "youcar.be", paruvendu: "paruvendu.fr", luxauto: "luxauto.lu", uksportscars: "uksportscars.com", autoscout24: "autoscout24.com", marktplaats: "marktplaats.nl", twodehands: "2dehands.be", mobilede: "mobile.de", gaspedaal: "gaspedaal.nl", autotrack: "autotrack.nl", kleinanzeigen: "kleinanzeigen.de", autouncle: "autouncle.nl", classictrader: "classic-trader.com", carandclassic: "carandclassic.com", classicdriver: "classicdriver.com", pistonheads: "pistonheads.com", collectingcars: "collectingcars.com", seloc: "seloc.org" };
+const SRC_DOMAIN = { youcar: "youcar.be", paruvendu: "paruvendu.fr", luxauto: "luxauto.lu", uksportscars: "uksportscars.com", autoscout24: "autoscout24.com", marktplaats: "marktplaats.nl", twodehands: "2dehands.be", mobilede: "mobile.de", gaspedaal: "gaspedaal.nl", autotrack: "autotrack.nl", kleinanzeigen: "kleinanzeigen.de", autouncle: "autouncle.nl", classictrader: "classic-trader.com", carandclassic: "carandclassic.com", classicdriver: "classicdriver.com", pistonheads: "pistonheads.com", collectingcars: "collectingcars.com", seloc: "seloc.org", lotusforsale: "lotusforsale.com", viabovag: "viabovag.nl", allonwhite: "allonwhite.co.uk", hiltonmoss: "hiltonandmoss.com", hofmanns: "hofmanns.co.uk" };
 
 /** Builds one selector button; `html` must already be escaped. */
 function qfBtn(html, on, onclick, title = "") {
@@ -1496,7 +1497,7 @@ function listingCard(l, P, now, firstScan = 0) {
         aria-label="Edit listing for ${esc(title)}">${ICON.edit}</button>
     </div>
     <div class="byline">
-      <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<span class="clamp1">${esc(src)}</span>
+      <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<a class="clamp1" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing on ${esc(src)}">${esc(src)}</a>
         ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
       ${l.first_seen ? `<span class="when" title="${l.auction ? "Auction date" : "First seen by the tracker"}">${ICON.clock}<span class="clamp1">${esc(whenText(l))}</span></span>` : ""}
     </div>
