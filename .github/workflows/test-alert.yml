@@ -1,0 +1,59 @@
+# Temporary: sends one test alert to the paired phone. Removed again right after use.
+name: Send one test alert
+
+on:
+  push:
+    branches: ["claude/project-thread-ga1e5s"]
+    paths: [".github/workflows/test-alert.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-push
+  cancel-in-progress: false
+
+jobs:
+  test-alert:
+    # A re-run must not send a second alert.
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch sender
+        run: |
+          git init --object-format=sha256
+          git fetch --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --prefix notifications --ignore-scripts --no-audit --no-fund
+      - name: Send test alert
+        working-directory: notifications
+        env:
+          WEB_PUSH: ${{ secrets.WEB_PUSH }}
+        run: |
+          node --input-type=module - <<'EOF'
+          import { sendNotification } from "web-push";
+          import { readPairing } from "./send.mjs";
+          // Log only the status code, never the error, endpoint or keys.
+          try {
+            const { publicKey, privateKey, subscription } = readPairing(process.env.WEB_PUSH);
+            const message = {
+              title: "Test alert from Occasion Tracker",
+              body: "Your listing alerts work. Tap to open the tracker.",
+              tag: "occasion-test", url: "./",
+            };
+            const result = await sendNotification(subscription, JSON.stringify(message), {
+              vapidDetails: { subject: "https://github.com/" + process.env.GITHUB_REPOSITORY, publicKey, privateKey },
+              TTL: 86400, timeout: 15000, topic: message.tag,
+            });
+            console.log(`Push service accepted the test alert (HTTP ${result.statusCode}).`);
+          } catch (error) {
+            const code = Number.isInteger(error?.statusCode) ? ` (HTTP ${error.statusCode})` : "";
+            console.error(`Test alert failed${code}.`);
+            process.exitCode = 1;
+          }
+          EOF
