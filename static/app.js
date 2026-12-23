@@ -385,12 +385,42 @@ const S = {
 };
 const car = () => S.state?.cars.find((c) => c.id === S.carId);
 
+/* Keep typing, polling and resizes instant. Only explicit actions call these helpers. */
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+function revealResults() {
+  if (reduceMotion.matches) return;
+  // A search can have hundreds of cards. Only fade the leading rows, without
+  // moving their hit targets or creating a layer for the entire results grid.
+  const items = $("#results .grid") || $("#results") || $("#tab-body");
+  if (!items?.animate) return;
+  for (let i = 0; i < Math.min(items.children.length, 8); i++) {
+    const item = items.children[i];
+    if (item.classList.contains("editing")) continue;
+    if (item.classList.contains("chart-card")) item.classList.add("arriving");
+    for (const effect of item.getAnimations()) if (effect.id === "reveal") effect.cancel();
+    item.animate([{ opacity: .48, offset: 0 }], {
+      id: "reveal",
+      duration: 180, delay: Math.min(i, 4) * 14, fill: "backwards", easing: "ease-out",
+    });
+  }
+}
+
+function updateResults() {
+  renderTab();
+  revealResults();
+}
+
 /* ------------------------------------------------------------------ top bar */
-$("#theme").onclick = () => {
+function toggleTheme() {
   const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = t;
   localStorage.setItem("theme", t);
   if (S.tab === "history" && car()) renderTab();
+}
+$("#theme").onclick = () => {
+  if (reduceMotion.matches || !document.startViewTransition) return toggleTheme();
+  document.startViewTransition(toggleTheme);
 };
 $("#interval").onchange = async (e) => {
   if (needToken()) return renderTop();
@@ -474,10 +504,10 @@ async function selectCar(id) {
   S.openPop = null;
   renderSidebar();
   renderMain();
-  await loadCarData();
+  await loadCarData(true);
 }
 
-async function loadCarData() {
+async function loadCarData(entering = false) {
   const c = car();
   if (!c) return;
   S.loading = true;
@@ -499,7 +529,12 @@ async function loadCarData() {
     console.error(err);
     if (S.carId === c.id) toastOnce(err.message);
   } finally {
-    if (S.carId === c.id) { S.loading = false; renderMarket(c); renderTab(); }
+    if (S.carId === c.id) {
+      S.loading = false;
+      renderMarket(c);
+      if (entering) updateResults();
+      else renderTab();
+    }
   }
 }
 
@@ -576,9 +611,14 @@ function renderMain() {
   else mountListingFilters();
   renderSourceStatus(c);
   main.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
+    if (S.tab === t.dataset.tab) return;
     S.tab = t.dataset.tab;
     history.replaceState(null, "", S.tab === "history" ? "#history" : location.pathname + location.search);
     renderMain();
+    const active = $(".tab.active");
+    active.focus({ preventScroll: true });
+    active.classList.add("arriving");
+    revealResults();
   }));
   renderTab();
   if (S.tab === "listings") filterFocus?.focus({ preventScroll: true });
@@ -940,7 +980,8 @@ function mountListingFilters() {
       </button>
       <button type="button" id="filter-reset" class="btn btn-ghost sm" hidden>Clear filters</button>
     </div>
-    <form id="filter-panel" class="filter-panel" ${q.open ? "" : "hidden"}>
+    <div class="filter-drawer"><div>
+    <form id="filter-panel" class="filter-panel" ${q.open ? "" : "inert"}>
       <div class="filter-ranges">${Object.entries(FILTER_RANGES).map(([field, label]) => `
         <fieldset><legend>${label}</legend><div class="filter-range">
           ${["min", "max"].map((end) => `<input type="number" inputmode="numeric" min="0" step="1" name="${field}-${end}" data-range="${field}" data-end="${end}" aria-label="${end === "min" ? "Minimum" : "Maximum"} ${label.toLowerCase()}" placeholder="${end === "min" ? "Min" : "Max"}" autocomplete="off" value="${q.ranges[field]?.[end] ?? ""}">`).join("")}
@@ -950,12 +991,12 @@ function mountListingFilters() {
           ${["country", "source"].includes(field) ? `<button type="button" class="filter-select-all" data-select-all="${field}">Select all</button>` : ""}
         </fieldset>`).join("")}</div>
       <p class="muted small filter-note">Missing details stay visible. For missing colors, select Unknown.</p>
-    </form>`;
+    </form></div></div>`;
   const toggle = $("#filter-toggle", root), panel = $("#filter-panel", root);
   toggle.onclick = () => {
     q.open = !q.open;
     toggle.setAttribute("aria-expanded", String(q.open));
-    panel.hidden = !q.open;
+    panel.inert = !q.open;
     if (q.open) renderFilterOptions(panel, q);
   };
   $("#filter-reset", root).onclick = clearViewFilters;
@@ -967,7 +1008,7 @@ function mountListingFilters() {
     const options = [...button.closest("fieldset").querySelectorAll("input")];
     if (options.every((input) => input.checked)) delete q.choices[field];
     else q.choices[field] = new Set(options.map((input) => input.value));
-    renderTab();
+    updateResults();
   };
   panel.onchange = (event) => {
     const input = event.target;
@@ -976,7 +1017,7 @@ function mountListingFilters() {
     if (input.checked) selected.add(input.value);
     else selected.delete(input.value);
     if (!selected.size) delete q.choices[input.name];
-    renderTab();
+    updateResults();
   };
   panel.oninput = (event) => {
     const input = event.target;
@@ -1021,7 +1062,7 @@ function clearViewFilters() {
   const panel = $("#filter-panel");
   for (const input of panel.querySelectorAll("[data-range]")) input.value = "";
   $("#filter-toggle").focus({ preventScroll: true });
-  renderTab();
+  updateResults();
 }
 
 const SRC_DOMAIN = { youcar: "youcar.be", paruvendu: "paruvendu.fr", luxauto: "luxauto.lu", uksportscars: "uksportscars.com", autoscout24: "autoscout24.com", marktplaats: "marktplaats.nl", twodehands: "2dehands.be", mobilede: "mobile.de", gaspedaal: "gaspedaal.nl", autotrack: "autotrack.nl", kleinanzeigen: "kleinanzeigen.de", autouncle: "autouncle.nl", classictrader: "classic-trader.com", carandclassic: "carandclassic.com", classicdriver: "classicdriver.com", pistonheads: "pistonheads.com", collectingcars: "collectingcars.com", seloc: "seloc.org" };
@@ -1042,9 +1083,8 @@ function renderTab() {
   const body = $("#tab-body");
   const c = car();
   if (!body || !c) return;
-  $("#exclude").replaceChildren();
   $("#listing-filters").hidden = S.tab !== "listings";
-  if (S.tab === "history") { $("#tabs-end").innerHTML = ""; return renderHistory(body); }
+  if (S.tab === "history") return renderHistory(body);
 
   const P = presetFor(c.make, c.model);
   const excl = P?.exclude_match?.length ? P.exclude_match : null;
@@ -1084,7 +1124,8 @@ function renderTab() {
   body.innerHTML = `
     <div class="toolbar"><div class="qf-rows"><div class="qf" id="qf"></div><div class="qf" id="qf2"></div></div></div>
     <div id="results"></div>`;
-  $("#tabs-end").innerHTML = `
+  // Keep the switches and layout buttons mounted so their transitions and focus survive a filter change.
+  if (!$("#show-sold")) $("#tabs-end").innerHTML = `
     <label class="switch"><input type="checkbox" id="show-sold" ${S.showSold ? "checked" : ""}><span class="track"></span><span class="cname">Show sold</span><span class="ccode">Sold</span></label>
     <select class="select select-quiet" id="sort" aria-label="Sort">
       <option value="newest">Newest first</option>
@@ -1098,16 +1139,18 @@ function renderTab() {
     </div>`;
   const views = $("#tabs-end").querySelectorAll("[data-view]");
   for (const b of views) b.onclick = () => {
+    if (S.view === b.dataset.view) return;
     S.view = b.dataset.view;
     localStorage.setItem("listing-view", S.view);
     for (const btn of views) btn.setAttribute("aria-pressed", String(btn === b));
     $("#results").dataset.layout = S.view;
     const edited = activeEditor?.form.closest(".card");
     if (edited) coverCard(edited, true);
+    revealResults();
   };
   $("#results").dataset.layout = S.view;
   const qf = $("#qf"), qf2 = $("#qf2");
-  const pick = (series, group = "") => () => { q.series = series; q.group = group; renderTab(); };
+  const pick = (series, group = "") => () => { q.series = series; q.group = group; updateResults(); };
   if (SL.length) {
     const seg = document.createElement("div");
     seg.className = "seg";
@@ -1127,15 +1170,16 @@ function renderTab() {
     qf.appendChild(seg);
     seg.scrollLeft = seriesScroll;
   }
-  if (excl) {
+  if (excl && !$("#exclude input")) {
     const model = P.key.split("|")[1];
     const t = document.createElement("label");
     t.className = "switch";
     t.title = `Hides parts, other ${P.key.split("|")[0]} models and similar results`;
-    t.innerHTML = `<input type="checkbox" ${q.hide ? "checked" : ""}><span class="track"></span>Hide non-${esc(model)}${otherCount ? ` <span class="muted num">(${otherCount})</span>` : ""}`;
-    t.querySelector("input").onchange = (e) => { q.hide = e.target.checked; renderTab(); };
+    t.innerHTML = `<input type="checkbox" ${q.hide ? "checked" : ""}><span class="track"></span>Hide non-${esc(model)} <span class="muted num"></span>`;
+    t.querySelector("input").onchange = (e) => { q.hide = e.target.checked; updateResults(); };
     $("#exclude").appendChild(t);
   }
+  if (excl) $("#exclude .num").textContent = otherCount ? `(${otherCount})` : "";
   if (groups.length) {
     const cluster = (label, gs) => {
       if (label) qf2.insertAdjacentHTML("beforeend", `${qf2.children.length ? '<span class="divider"></span>' : ""}<span class="qf-label">${esc(label)}</span>`);
@@ -1156,8 +1200,9 @@ function renderTab() {
   });
   qf.parentElement.parentElement.hidden = !qf.children.length && !qf2.children.length;
   $("#sort").value = S.sort;
-  $("#sort").onchange = (e) => { S.sort = e.target.value; localStorage.setItem("sort", S.sort); renderTab(); };
-  $("#show-sold").onchange = (e) => { S.showSold = e.target.checked; renderTab(); $("#show-sold").focus(); };
+  $("#sort").onchange = (e) => { S.sort = e.target.value; localStorage.setItem("sort", S.sort); updateResults(); };
+  $("#show-sold").checked = S.showSold;
+  $("#show-sold").onchange = (e) => { S.showSold = e.target.checked; updateResults(); };
 
   const out = $("#results");
   if (!S.listings.length && S.loading) {
@@ -1167,7 +1212,7 @@ function renderTab() {
   // Past results are not for sale, so they sit behind "Show sold". Say so when someone filters on auctions.
   const past = !S.showSold && q.choices.sale?.has("auction") ? S.listings.filter(isResult).length : 0;
   const pastButton = (cls = "") => past ? `<button class="${cls}" id="past-results">Show ${nf.format(past)} past auction result${past === 1 ? "" : "s"}</button>` : "";
-  const showPast = () => { if (past) $("#past-results").onclick = () => { S.showSold = true; renderTab(); }; };
+  const showPast = () => { if (past) $("#past-results").onclick = () => { S.showSold = true; updateResults(); }; };
   if (!rows.length) {
     const busy = S.state.refreshing || c.waiting || (c.source_status || []).some((s) => !s.pending && s.covered && srcState(s) == null);
     out.innerHTML = listings.length
@@ -1193,7 +1238,7 @@ function renderTab() {
     if (toggle) toggle.onclick = () => {
       S.groupMatches = !S.groupMatches;
       localStorage.setItem("group-matches", String(S.groupMatches));
-      renderTab();
+      updateResults();
     };
   }
   const grid = document.createElement("div");
@@ -1733,7 +1778,7 @@ async function refreshState() {
     if (!prev || prev.generated !== S.state.generated || sig(prev) !== sig(S.state) || wasRefreshing !== S.state.refreshing) {
       const dialogOpen = document.querySelector("dialog[open]");
       if (!dialogOpen) renderMain();
-      await loadCarData();
+      await loadCarData(!prev);
     } else if (car()) {
       if (!document.querySelector("dialog[open]")) renderSourceStatus(car());
       const corrections = (st) => JSON.stringify([st.color_overrides?.[S.carId], st.listing_overrides?.[S.carId]]);
