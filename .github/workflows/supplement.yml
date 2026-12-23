@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   scan:
-    runs-on: macos-latest
+    # macOS runners are often unavailable, which cancels the job and emails a failure.
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Check out scanner and current watches
