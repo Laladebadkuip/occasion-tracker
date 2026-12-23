@@ -14,7 +14,8 @@ DEFAULT_ON = False
 NOTES = "UK Lotus classifieds; only listings with a displayed price are included."
 
 LIST_URL = "https://www.lotusforsale.com/ad-category/cars/elise/"
-# The site refused every scan that posed as Chrome. Its robots.txt allows readers, so say what this is.
+# Scans that posed as Chrome were always refused (HTTP 401). A request that says what it is can get through,
+# though the site still refuses some of GitHub's servers.
 USER_AGENT = "OccasionTracker/1.0 (personal used-car search)"
 
 
