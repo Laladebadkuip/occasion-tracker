@@ -10,17 +10,27 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: |
-          cat > p.py <<'P'
-          import re, urllib.request, urllib.error
-          req = urllib.request.Request("https://www.lotusforsale.com/ad-category/cars/elise/", headers={"User-Agent": "OccasionTracker/1.0 (personal used-car search)"})
+          git init -q --object-format=sha256
+          git fetch -q --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          pip install -q -r requirements.txt
+          cat > /tmp/p.py <<'P'
+          import os, re, sys
+          sys.path.insert(0, os.getcwd())
+          from sources import _site, clublotus, viabovag
+          squash = lambda s: re.sub(r"\s+", " ", str(s))
           try:
-              page = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", "replace")
-          except urllib.error.HTTPError as e:
-              print("PROBE", e.code); raise SystemExit
-          cards = [m.start() for m in re.finditer(r"<article", page)]
-          print("PROBE cards", len(cards))
-          for a, b in list(zip(cards, cards[1:] + [len(page)]))[:2]:
-              print(re.sub(r"\s+", " ", page[a:b])[:3800]); print("=====")
-          for t in re.findall(r"<img[^>]*>", page): print("IMG", re.sub(r'srcset="[^"]*"', "srcset", t)[:330])
+              page = _site.fetch(clublotus.LINK, "Club Lotus"); doc = _site.soup(page)
+              cards = doc.select("a.clc-card"); print("PROBE club", len(cards))
+              for c in cards[:3]: print(squash(c)[:1800]); print("----")
+              for s in re.findall(r"<style[^>]*>.*?</style>", page, re.S):
+                  if "clc-card-thumb" in s: print("STYLE", [squash(x)[:300] for x in re.findall(r"[^{}]*clc-card-thumb[^{}]*\{[^}]*\}", s)])
+          except Exception as e: print("PROBE club", repr(e))
+          try:
+              page = viabovag.http_get(viabovag.LIST_URL if hasattr(viabovag, "LIST_URL") else viabovag.URL, source="viaBOVAG")
+              print("PROBE bovag", len(page))
+              for m in list(re.finditer(r"<img[^>]*>|imageUrl|\"image", page))[:12]: print("  ", squash(page[m.start():m.start()+260]))
+              for r in viabovag.parse(page): print(r["title"], r["url"], r["image"])
+          except Exception as e: print("PROBE bovag", repr(e))
           P
-          python3 p.py
+          python /tmp/p.py
