@@ -1038,39 +1038,6 @@ function qfBtn(html, on, onclick, title = "") {
   return b;
 }
 
-// Group only after applying filters. Keep every source, price history and series tag intact.
-function groupListings(rows) {
-  const groups = new Map(), cards = [];
-  for (const row of rows) {
-    if (!row.active || row.auction || !row.country || !row.year || !row.price || !row.currency || !(row.mileage > 0)) {
-      cards.push(row);
-      continue;
-    }
-    const key = [row.country, row.year, row.mileage, row.currency, row.price].join("|");
-    const matches = groups.get(key);
-    if (!matches) {
-      groups.set(key, [row]);
-      cards.push(row);
-      continue;
-    }
-    if (matches.some(m => m.source === row.source || (m.series && row.series && m.series !== row.series))) {
-      cards.push(row);
-      continue;
-    }
-    matches.push(row);
-  }
-  // Prefer an ad with a price change, then one with a photo and fuller specifications.
-  const quality = ad => (ad.previous_price != null && ad.previous_price !== ad.price ? 8 : 0)
-    + (ad.image && ad.source !== "autowereld" ? 4 : 0) + (ad.power ? 2 : 0) + (ad.series ? 1 : 0);
-  const primary = new Map();
-  for (const ads of groups.values()) {
-    if (ads.length < 2) continue;
-    const best = ads.reduce((a, b) => quality(b) > quality(a) ? b : a);
-    primary.set(ads[0].id, { ...best, matches: ads.filter(ad => ad !== best) });
-  }
-  return cards.map(row => primary.get(row.id) || row);
-}
-
 function renderTab() {
   const body = $("#tab-body");
   const c = car();
@@ -1213,13 +1180,13 @@ function renderTab() {
     showPast();
     return;
   }
-  const grouped = groupListings(rows).sort(SORTERS[S.sort] || SORTERS.newest);
+  const grouped = groupListings(rows, paintOverride).sort(SORTERS[S.sort] || SORTERS.newest);
   const visible = S.groupMatches ? grouped : rows;
   if (anyQf || grouped.length < rows.length) {
     out.insertAdjacentHTML("beforeend", `<div class="result-note">
       <span>${nf.format(rows.length)}${anyQf ? " of " + nf.format(base.length) : ""} ads${visible.length < rows.length ? " · " + nf.format(visible.length) + " cards" : ""}</span>
       ${pastButton()}
-      ${grouped.length < rows.length ? `<button id="group-matches" title="Match ads by country, year, exact mileage, price and currency">${S.groupMatches ? "Show all ads" : "Group likely duplicates"}</button>` : ""}
+      ${grouped.length < rows.length ? `<button id="group-matches" title="Match ads from different sites in the same country by mileage, year and price, allowing small differences">${S.groupMatches ? "Show all ads" : "Group likely duplicates"}</button>` : ""}
     </div>`);
     showPast();
     const toggle = $("#group-matches");
@@ -1659,8 +1626,8 @@ async function openListingHistory(l) {
     <p class="hist-meta">${flag(l.country)} ${esc(l.source_name)} · listed since ${esc(fmtDate(l.first_seen, false))} · ${prices.length} price${prices.length === 1 ? "" : "s"} recorded
     ${change ? ` · <span style="color:var(${change < 0 ? "--good" : "--bad"})">${change < 0 ? "↓" : "↑"} ${esc(money(Math.abs(change), l.currency))}</span>` : ""}</p>
     ${l.matches ? `<div class="other-ads"><strong>Possible matches</strong>
-      <p class="muted small">Same country, year, kilometres and asking price. Each ad keeps its own history.</p>
-      ${l.matches.map(m => `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.source_name)} ${ICON.arrow}</a>`).join("")}</div>` : ""}
+      <p class="muted small">Same country, with matching or very close year, kilometres and asking price. Each ad keeps its own history.</p>
+      ${l.matches.map(m => `<a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.source_name)}${m.price !== l.price ? ` · ${esc(money(m.price, m.currency))}` : ""} ${ICON.arrow}</a>`).join("")}</div>` : ""}
     <div id="listing-chart"></div>
     ${l.auction ? `<p class="muted small">Auction · ${esc(saleText(l))}${l.estimate ? ` · Estimate ${esc(l.estimate)}` : ""}. Bids and estimates are not part of the market price.</p>` : ""}
     ${prices.length < 2 ? `<p class="muted small">${prices.length ? "No price changes yet. Every change is recorded from now on." : "No price published yet."}</p>` : ""}

@@ -1,10 +1,11 @@
-"""Offline tests for the Italian, Spanish, French and eBay UK sources. Fixtures are trimmed copies of real markup."""
+"""Offline tests for the Italian, Spanish, French and eBay sources. Fixtures are trimmed copies of real markup."""
 import json
 import unittest
 import urllib.error
+import urllib.parse
 from unittest.mock import MagicMock, patch
 
-from sources import automobileit, cochesnet, ebayuk, largus, wallapop
+from sources import automobileit, cochesnet, ebay, largus, wallapop
 from sources._site import BlockedError, FetchError, LayoutError
 
 ELISE = {"make": "Lotus", "model": "Elise", "filters": {}}
@@ -231,7 +232,7 @@ class LargusTest(unittest.TestCase):
         never_asked(self, largus)
 
 
-# ---- eBay UK ---------------------------------------------------------------------------------------------------------
+# ---- eBay ---------------------------------------------------------------------------------------------------------
 def eb_item(number, title, **extra):
     row = {"itemId": f"v1|{number}|0", "title": title, "price": {"value": "18995.0", "currency": "GBP"},
            "buyingOptions": ["FIXED_PRICE"], "itemWebUrl": f"https://www.ebay.co.uk/itm/{number}?hash=item1&amdata=x",
@@ -241,17 +242,17 @@ def eb_item(number, title, **extra):
     return row
 
 
-class EbayUkTest(unittest.TestCase):
+class EbayTest(unittest.TestCase):
     def setUp(self):
-        ebayuk._cache.update(token=None, until=0)
+        ebay._cache.update(token=None, until=0)
         patcher = patch.dict("os.environ", {"EBAY_CLIENT_ID": "id", "EBAY_CLIENT_SECRET": "secret"})
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def search(self, items, total=None):
         reply = json.dumps({"total": len(items) if total is None else total, "itemSummaries": items})
-        with patch.object(ebayuk, "token", return_value="tok"), patch.object(ebayuk, "fetch", return_value=reply) as request:
-            return ebayuk.search(ELISE, ["GB"], 3), request
+        with patch.object(ebay, "token", return_value="tok"), patch.object(ebay, "fetch", return_value=reply) as request:
+            return ebay.search(ELISE, ["GB"], 1), request
 
     def test_fixed_price_auction_and_dropped_ones(self):
         auction = eb_item(2, "Lotus Elise S2 111S 2003", buyingOptions=["AUCTION"], currentBidPrice={"value": "7100.0", "currency": "GBP"},
@@ -259,8 +260,8 @@ class EbayUkTest(unittest.TestCase):
         found, request = self.search([eb_item(1, "Lotus Elise S1 1999 46,000 miles"), auction, eb_item(3, "Lotus Elise front bumper"),
                                       eb_item(4, "Lotus Elise 1:18 diecast model"), eb_item(5, "Lotus Exige S 2007")])
         rows = {r["id"]: r for r in found.listings}
-        self.assertEqual(set(rows), {"ebayuk:1", "ebayuk:2"})
-        fixed, bid = rows["ebayuk:1"], rows["ebayuk:2"]
+        self.assertEqual(set(rows), {"ebay:1", "ebay:2"})
+        fixed, bid = rows["ebay:1"], rows["ebay:2"]
         self.assertEqual((fixed["price"], fixed["currency"], fixed["year"], fixed["country"], fixed["seller"]),
                          (18995, "GBP", 1999, "GB", ""))
         self.assertEqual(fixed["url"], "https://www.ebay.co.uk/itm/1")
@@ -272,41 +273,159 @@ class EbayUkTest(unittest.TestCase):
         self.assertIn("category_ids=9801", url)
         self.assertIn("q=Lotus+Elise", url)
         self.assertEqual(request.call_args[1]["headers"]["X-EBAY-C-MARKETPLACE-ID"], "EBAY_GB")
+        self.assertEqual(fixed["mileage"], 74030)  # 46,000 miles, from the title
+
+    def test_classified_adverts_are_asked_for_and_kept(self):
+        found, request = self.search([eb_item(6, "Lotus Elise S2 2005", buyingOptions=["CLASSIFIED_AD"])])
+        self.assertIn("CLASSIFIED_AD", request.call_args[0][0])
+        self.assertEqual([(r["id"], r["price"]) for r in found.listings], [("ebay:6", 18995)])
+        self.assertFalse(found.listings[0].get("auction"))
 
     def test_unrecognised_reply(self):
-        with patch.object(ebayuk, "token", return_value="tok"), patch.object(ebayuk, "fetch", return_value='{"errors": []}'):
+        with patch.object(ebay, "token", return_value="tok"), patch.object(ebay, "fetch", return_value='{"errors": []}'):
             with self.assertRaises(LayoutError):
-                ebayuk.search(ELISE, ["GB"], 1)
+                ebay.search(ELISE, ["GB"], 1)
         self.assertEqual(self.search([], 0)[0].listings, [])
+
+    def run_search(self, ads, countries, max_pages=1, item=None, fail=None):
+        """ads: {country: [search rows]}; item(id) gives a getItem reply; fail: {country: exception}."""
+        self.requests = []
+
+        def fetch(url, name, *, headers):
+            country = headers["X-EBAY-C-MARKETPLACE-ID"][5:]
+            self.requests.append((url, headers))
+            if url.startswith(ebay.ITEM):
+                return json.dumps(item(urllib.parse.unquote(url[len(ebay.ITEM):])))
+            if country in (fail or {}):
+                raise fail[country]
+            rows = ads.get(country, [])
+            return json.dumps({"total": len(rows), "itemSummaries": rows})
+
+        with patch.object(ebay, "token", return_value="tok"), patch.object(ebay, "fetch", side_effect=fetch), \
+                patch.object(ebay, "polite_sleep"), patch("builtins.print"):
+            return ebay.search(ELISE, countries, max_pages)
+
+    def detail_requests(self):
+        return [r for r in self.requests if r[0].startswith(ebay.ITEM)]
+
+    def test_each_country_asks_its_own_site(self):
+        ads = {"GB": [eb_item(1, "Lotus Elise 2001")], "DE": [eb_item(2, "Lotus Elise 2002", itemLocation={"country": "DE"})],
+               "BE": [eb_item(2, "Lotus Elise 2002")]}
+        found = self.run_search(ads, ["GB", "DE", "BE"])
+        self.assertEqual({r["id"]: r["country"] for r in found.listings}, {"ebay:1": "GB", "ebay:2": "DE"})  # no doubles
+        self.assertEqual((found.total, found.complete, found.unavailable_countries), (3, True, ()))
+        sent = {h["X-EBAY-C-MARKETPLACE-ID"]: (urllib.parse.parse_qs(urllib.parse.urlsplit(u).query), h["Accept-Language"])
+                for u, h in self.requests}
+        self.assertEqual({k: v[1] for k, v in sent.items()}, {"EBAY_GB": "en-GB", "EBAY_DE": "de-DE", "EBAY_BE": "nl-BE"})
+        query = sent["EBAY_DE"][0]
+        self.assertEqual(query["filter"], ["buyingOptions:{FIXED_PRICE|AUCTION|CLASSIFIED_AD},itemLocationCountry:DE"])
+        self.assertEqual((query["category_ids"], query["fieldgroups"]), (["9801"], ["EXTENDED"]))
+        self.assertEqual(set(ebay.LANGUAGES), set(ebay.COUNTRIES))
+
+    def test_one_failed_country_keeps_the_others(self):
+        found = self.run_search({"GB": [eb_item(1, "Lotus Elise 2001")]}, ["GB", "DE"], fail={"DE": FetchError("down")})
+        self.assertEqual([r["id"] for r in found.listings], ["ebay:1"])
+        self.assertEqual((found.total, found.complete, found.unavailable_countries), (None, False, ("DE",)))
+
+    def test_all_countries_failing_raises_the_first_error(self):
+        with self.assertRaisesRegex(BlockedError, "first"):
+            self.run_search({}, ["GB", "DE"], fail={"GB": BlockedError("first"), "DE": FetchError("second")})
+
+    def test_a_capped_country_is_not_complete(self):
+        reply = json.dumps({"total": 500, "itemSummaries": [eb_item(1, "Lotus Elise 2001")]})
+        with patch.object(ebay, "token", return_value="tok"), patch.object(ebay, "fetch", return_value=reply):
+            found = ebay.search(ELISE, ["GB"], 1)
+        self.assertEqual((found.total, found.complete), (500, False))
+
+    def test_details_give_mileage_in_km_and_localized_fields(self):
+        cases = {  # country: (aspects, expected mileage)
+            "GB": ([("Mileage", "46,000")], 74030),
+            "IE": ([("Mileage", "46,000")], 46000),
+            "DE": ([("Kilometerstand", "85.000 km")], 85000),
+            "FR": ([("Kilométrage", "85 000")], 85000),
+            "IT": ([("CHILOMETRI", "27k miles")], 43452),
+            "ES": ([("Kilometraje", "10000 - 20000"), ("Color", "Rojo")], None),
+            "NL": ([("Kilometerstand", "0")], None),
+            "PL": ([("Przebieg (km)", "1500000"), ("Unheard of", "5")], None),
+        }
+        ads = {c: [eb_item(n, "Lotus Elise", itemLocation={"country": c})] for n, c in enumerate(cases)}
+        countries = list(cases)
+
+        def item(item_id):
+            aspects = cases[countries[int(item_id.split("|")[1])]][0]
+            return {"localizedAspects": [{"name": n, "value": v} for n, v in aspects]}
+
+        found = self.run_search(ads, countries, max_pages=2, item=item)
+        self.assertEqual({r["country"]: r["mileage"] for r in found.listings}, {c: v[1] for c, v in cases.items()})
+        self.assertEqual(len(self.detail_requests()), len(cases))
+        self.assertIn(ebay.ITEM + "v1%7C0%7C0", [u for u, _ in self.detail_requests()])
+        self.assertEqual({h["X-EBAY-C-MARKETPLACE-ID"] for _, h in self.detail_requests()}, {f"EBAY_{c}" for c in cases})
+        german = ebay.details({"localizedAspects": [{"name": n, "value": v} for n, v in (
+            ("Erstzulassung", "05/2004"), ("Farbe", "Gelb"), ("Kraftstoffart", "Benzin"), ("Getriebe", "Schaltgetriebe"))]}, "DE")
+        self.assertEqual(german, {"year": 2004, "color": "Gelb", "fuel": "Benzin", "gear": "Schaltgetriebe"})
+
+    def test_quick_scan_reads_no_details(self):
+        found = self.run_search({"GB": [eb_item(1, "Lotus Elise 2001")]}, ["GB"])
+        self.assertEqual((self.detail_requests(), found.listings[0]["mileage"]), ([], None))
+
+    def test_detail_cap_failure_and_call_limit(self):
+        ads = {"GB": [eb_item(n, "Lotus Elise 2001") for n in range(50)],
+               "DE": [eb_item(n, "Lotus Elise 2001", itemLocation={"country": "DE"}) for n in range(50, 100)]}
+        found = self.run_search(ads, ["GB", "DE"], max_pages=2, item=lambda i: {})
+        self.assertEqual((len(found.listings), len(self.detail_requests())), (100, ebay.MAX_DETAILS))
+        for message, calls in (("eBay returned HTTP 404", 3), ("Blocked by eBay (HTTP 429)", 1)):
+            def item(item_id):
+                raise (BlockedError if "429" in message else FetchError)(message)
+
+            found = self.run_search({"GB": ads["GB"][:3]}, ["GB"], max_pages=2, item=item)
+            self.assertEqual((len(found.listings), len(self.detail_requests())), (3, calls))
+
+    def test_title_mileage(self):
+        for title, km in (("Lotus Elise 46,000 miles", 74030), ("Elise 27k miles", 43452), ("Elise 2004 85.000 km", 85000),
+                          ("Elise 85 000 km", 85000), ("Elise 250 km/h", None), ("Elise S2 2004", None),
+                          ("Elise new engine 500 miles ago", None)):
+            self.assertEqual(ebay.title_mileage(title), km, title)
+
+    def test_parts_and_wanted_ads_in_other_languages(self):
+        dropped = ("Lotus Elise Felgen", "Lotus Elise Ersatzteile", "Lotus Elise jantes", "Lotus Elise paraurti",
+                   "Lotus Elise llantas", "Lotus Elise onderdelen", "Lotus Elise części", "Lotus Elise Prospekt 2004",
+                   "Lotus Elise Modellauto", "Suche Lotus Elise", "Recherche Lotus Elise 2003", "Cerco Lotus Elise",
+                   "Busco Lotus Elise", "Gezocht: Lotus Elise", "Kupię Lotus Elise")
+        kept = ("2004 Lotus Elise, neue Felgen", "Lotus Elise S2 neuer Besitzer gesucht", "Lotus Elise boîte manuelle",
+                "Lotus Elise capote noire", "Suche neues Zuhause: Lotus Elise")
+        rows = [eb_item(n, title) for n, title in enumerate(dropped + kept)]
+        self.assertEqual([r["title"] for r in self.run_search({"GB": rows}, ["GB"]).listings], list(kept))
 
     def test_no_key_means_no_request(self):
         with patch.dict("os.environ", {"EBAY_CLIENT_ID": "", "EBAY_CLIENT_SECRET": ""}):
-            with patch("urllib.request.urlopen") as opened, patch.object(ebayuk, "fetch") as request:
+            with patch("urllib.request.urlopen") as opened, patch.object(ebay, "fetch") as request:
                 with self.assertRaisesRegex(FetchError, "free API key"):
-                    ebayuk.search(ELISE, ["GB"], 1)
+                    ebay.search(ELISE, ["GB"], 1)
                 opened.assert_not_called()
                 request.assert_not_called()
 
     def test_other_countries_make_no_request(self):
         with patch("urllib.request.urlopen") as opened:
-            never_asked(self, ebayuk)
+            with patch.object(ebay, "fetch") as request:
+                self.assertEqual(ebay.search(ELISE, ["DK", "PT"], 5).listings, [])
+            request.assert_not_called()
             opened.assert_not_called()
 
     def test_token_request_and_refusal(self):
         response = MagicMock()
         response.__enter__.return_value.read.return_value = b'{"access_token": "abc", "expires_in": 7200}'
         with patch("urllib.request.urlopen", return_value=response) as opened:
-            self.assertEqual(ebayuk.token(), "abc")
-            self.assertEqual(ebayuk.token(), "abc")  # cached
+            self.assertEqual(ebay.token(), "abc")
+            self.assertEqual(ebay.token(), "abc")  # cached
         opened.assert_called_once()
         sent = opened.call_args[0][0]
         self.assertEqual(sent.full_url, "https://api.ebay.com/identity/v1/oauth2/token")
         self.assertIn(b"grant_type=client_credentials", sent.data)
-        ebayuk._cache.update(token=None, until=0)
-        error = urllib.error.HTTPError(ebayuk.TOKEN_URL, 401, "no", {}, None)
+        ebay._cache.update(token=None, until=0)
+        error = urllib.error.HTTPError(ebay.TOKEN_URL, 401, "no", {}, None)
         with patch("urllib.request.urlopen", side_effect=error):
             with self.assertRaises(BlockedError) as caught:
-                ebayuk.token()
+                ebay.token()
         self.assertNotIn("secret", str(caught.exception))
 
 

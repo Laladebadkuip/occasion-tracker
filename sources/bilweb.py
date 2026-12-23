@@ -38,7 +38,8 @@ def parse(card, car):
         return None
     spans = [text(s) for s in card.select("span")]
     mil = next((digits(s) for s in spans if re.fullmatch(r"[\d ]+ mil", s)), None)
-    where = card.select_one("p:has(> span + span)")
+    pair = card.select_one("p > span + span")
+    where = pair.parent if pair is not None else None
     place = [text(s) for s in where.select("span")] if where else []
     dealer = card.select_one("[data-dealer-name]")
     dealer = dealer["data-dealer-name"] if dealer else ""

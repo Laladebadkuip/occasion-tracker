@@ -29,6 +29,7 @@ Keep the window open while you want listings to refresh. Close it to stop. Your 
 - The collector reads advertised power and converts units to bhp. When the model and version give enough evidence, it can estimate factory power for a Lotus Elise. An ≈ marks estimated power. The collector revisits Elise detail pages weekly, including cars with a known color. Seller paint fields take priority over estimates from headlines, photos or matching ads on other sites. Cross-site matching requires the same country, year, mileage, currency and price.
 - Photo checks use Pillow on the collector, with up to 96 images and a 38-second budget per car per full scan. An unclear photo leaves the color unknown. The collector saves the result, not the image.
 - Cars from an auction site carry an **Auction** tag. Filters > Listing type shows only auctions or only regular sales. A lot shows its current bid, estimate or sale price with the closing or sale date. Results of the last 12 months sit behind **Show sold**. Bids, estimates and results never count in the median price.
+- One car advertised on several sites appears as one card with a **+1** button. Ads match by country, year, mileage and price, allowing a price difference of up to 7% or a mileage difference of up to 0.3%, not both. The series, and for these looser matches also the color and steering side, must not contradict each other. Auctions are never grouped. **Show all ads** turns grouping off.
 - Price history and market statistics cover the complete search. The card button opens an individual ad’s price history.
 
 ## Sites
@@ -36,13 +37,13 @@ Keep the window open while you want listings to refresh. Close it to stop. Your 
 AutoScout24, Marktplaats, 2dehands, Mobile.de, Gaspedaal, AutoTrack, Kleinanzeigen, AutoUncle, Classic Trader, Car & Classic, Classic Driver, PistonHeads, Collecting Cars (live auctions), SELOC classifieds, viaBOVAG, AutoWereld, LotusForSale, Allon White, Hilton & Moss, Hofmann’s, Youcar, ParuVendu, Luxauto and UK Sports Cars.
 
 Added in December 2026:
-- Marketplaces: L’argus and LesAnciennes (FR), Automobile.it (IT), Coches.net and Wallapop (ES), Standvirtual (PT), Otomoto (PL), Autovit (RO), Mobile.bg (BG), Használtautó (HU), Autobazar.EU (SK), Avto.net (SI), Auto24 (EE), Autoplius (LT), Bilweb (SE), Bilbasen and DBA (DK), DoneDeal (IE), eBay UK.
+- Marketplaces: L’argus and LesAnciennes (FR), Automobile.it (IT), Coches.net and Wallapop (ES), Standvirtual (PT), Otomoto (PL), Autovit (RO), Mobile.bg (BG), Használtautó (HU), Autobazar.EU (SK), Avto.net (SI), Auto24 (EE), Autoplius (LT), Bilweb (SE), Bilbasen and DBA (DK), DoneDeal (IE), eBay (UK and Europe).
 - Auction houses: Iconic Auctioneers, H&H Classics, Historics, Mathewsons, Manor Park Classics, Anglia Car Auctions, Brightwells (UK) and Route 66 Auctions (BE).
 - Clubs and forums: Club Lotus (UK), Club Lotus France, Lotus-Forum.de and LotusElan.net (Elan only).
 
 The new sources make ordinary requests and follow each site's robots.txt. A site that refuses shows as Blocked, with a link to open the search yourself.
 
-**eBay UK** needs a free key from eBay, because its terms do not allow reading the web pages automatically. Create a production keyset at https://developer.ebay.com, then add it under repo Settings > Secrets and variables > Actions as `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`.
+**eBay** is searched in GB, DE, FR, IT, ES, NL, BE, AT, CH, IE and PL. It needs a key from eBay, because its terms do not allow reading the web pages automatically. One free key covers all these countries. Create a production keyset at https://developer.ebay.com, then add it under repo Settings > Secrets and variables > Actions as `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`. Full scans read mileage and details for up to 80 adverts. This source is not yet tested against the live API.
 
 See `docs/lotus-sources.md` for which sites matter most for a Lotus Elise and why.
 
