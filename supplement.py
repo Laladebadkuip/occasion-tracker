@@ -223,7 +223,7 @@ def main(argv=None):
         config = remote("config.json")
         previous = remote(FILE) if subprocess.check_output(
             ["git", "ls-tree", "--name-only", "origin/data", FILE]).strip() else {}
-    if args.github and os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+    if args.github and os.environ.get("FORCE") != "true":
         interval = config.get("interval", "hour")
         if interval == "manual" or (interval == "day" and time.gmtime().tm_hour != 7):
             print("No supplemental scan due")

@@ -100,3 +100,25 @@ jobs:
             fi
           done
           exit 1
+
+  next:
+    needs: collect
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Runs started by the built-in token do not set off workflow_run, so start notify.yml here.
+      - name: Check for new listing alerts
+        if: needs.collect.result == 'success' && github.triggering_actor == 'github-actions[bot]'
+        run: gh workflow run notify.yml --ref main
+
+      - name: Book the next hourly scan
+        if: always()
+        run: |
+          open=$(gh run list --workflow clock.yml --limit 20 --json status --jq '[.[] | select(.status != "completed")] | length')
+          if [[ "$open" == 0 ]]; then gh workflow run clock.yml --ref main; fi
