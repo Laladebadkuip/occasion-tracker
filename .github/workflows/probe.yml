@@ -1,0 +1,37 @@
+name: Temporary ad check
+on:
+  push:
+    branches: [claude/project-thread-vh1fup]
+    paths: [.github/workflows/probe.yml]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - continue-on-error: true
+        run: |
+          pip install -q beautifulsoup4
+          cat > p.py <<'P'
+          import re, time, urllib.request
+          from bs4 import BeautifulSoup
+          def get(u):
+              return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "OccasionTracker/1.0 (personal used-car search)"}), timeout=25).read().decode("utf-8", "replace")
+          sq = lambda s: re.sub(r"\s+", " ", str(s))
+          L = "https://www.lotusforsale.com/ads/"
+          first = True
+          for s in ("1998-lotus-elise-s1", "2002-elise-111s-21k-miles-vgc-track-parts", "2007-lotus-elise-111r-touring-2", "2018-lotus-elise-sport-220", "elise-r-touring-hard-top-aircon-huge-history-file", "lotus-elise-s2-2"):
+              try: doc = BeautifulSoup(get(L + s + "/"), "html.parser")
+              except Exception as e: print("PROBE", s, repr(e)); break
+              for x in doc.select("script, style, form, nav, aside, footer"): x.decompose()
+              art = doc.select_one("article") or doc.select_one("main") or doc
+              if first: print("HTML", sq(art)[:9000]); first = False
+              print("PROBE", s, "::", sq(art.get_text(" | ", strip=True))[:3500])
+              time.sleep(1.5)
+          try:
+              f = get("https://www.lotusforsale.com/ad-category/cars/elise/feed/")
+              for it in re.findall(r"<item>.*?</item>", f, re.S): print("FEED", re.search("<title>(.*?)<", it)[1], [sq(x)[:200] for x in re.findall(r"[^<>]{0,60}\bmil(?:es|eage)\b[^<>]{0,60}", it, re.I)])
+          except Exception as e: print("PROBE feed", repr(e))
+          P
+          python p.py
