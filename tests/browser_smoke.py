@@ -12,6 +12,11 @@ from playwright.sync_api import sync_playwright, expect
 SHOTS = os.environ.get("SMOKE_SHOTS")  # optional folder for screenshots
 ASSETS = Path(__file__).resolve().parents[1] / "static"
 PAGE = "https://demo.github.io/occasion-tracker/"
+# The app does not ship Inter, so bundle it: text measurements must not depend on the machine's fonts.
+FONT = base64.b64encode((Path(__file__).parent / "fonts" / "inter-latin-wght-normal.woff2").read_bytes()).decode()
+STYLE = (ASSETS / "style.css").read_text(encoding="utf-8") + (
+    '\n@font-face { font-family: "Inter"; font-weight: 100 900; font-display: block; '
+    f'src: url(data:font/woff2;base64,{FONT}) format("woff2"); }}\n')
 CAR = dict(id=1, make="Lotus", model="Elise", label="Elise", countries=["NL"], sources=["one"])
 COMMON = dict(active=1, source="one", source_name="One", first_seen=1000, last_seen=1300,
               currency="EUR", url="https://example.org/", price=35000)
@@ -47,6 +52,23 @@ AUCTIONS = [
 AUCTION_STATE = dict(STATE, listings={"1": ROWS + AUCTIONS},
                      countries=dict(STATE["countries"], IE="Ireland", PL="Poland"),
                      sources=STATE["sources"] + [{"key": "house", "name": "Auction House", "domain": "house.example"}])
+
+
+def serve(route, path):
+    """Answer a request for a page asset, adding the bundled font to the stylesheet."""
+    name = "index.html" if path.endswith("/") else Path(path).name
+    if name == "style.css":
+        return route.fulfill(body=STYLE, content_type="text/css; charset=utf-8")
+    return route.fulfill(path=ASSETS / name)
+
+
+def load_font(page):
+    """Wait for the bundled face after every page load, and fail rather than measure a fallback."""
+    assert page.evaluate("""async () => {
+      await document.fonts.load('14px Inter').catch(() => {});  // the status check below reports it
+      await document.fonts.ready;
+      return [...document.fonts].some(f => f.family.replace(/"/g, '') === 'Inter' && f.status === 'loaded');
+    }"""), "the bundled Inter font did not load"
 
 
 def check_auctions(page, cards, width):
@@ -299,8 +321,7 @@ def check(browser, width, state=STATE):
             errors.append("unexpected write " + url.path)
             return request.abort()
         if url.hostname == "demo.github.io":
-            asset = ASSETS / (Path(url.path).name if not url.path.endswith("/") else "index.html")
-            return request.fulfill(path=asset)
+            return serve(request, url.path)
         if url.hostname == "raw.githubusercontent.com":
             requests.append(url.path)
             payload = {"config.json": {"cars": [CAR], "interval": "hour"}, "state.json": state,
@@ -311,6 +332,7 @@ def check(browser, width, state=STATE):
     page.route("**/*", route)
     try:
         page.goto(PAGE)
+        load_font(page)
         cards = page.locator("article.card")
         if state is AUCTION_STATE:
             check_auctions(page, cards, width)
@@ -379,6 +401,7 @@ def check(browser, width, state=STATE):
         expect(cards).to_have_count(1)
         assert baseline == requests, "a filter triggered a network read"
         page.reload()
+        load_font(page)
         expect(cards).to_have_count(3)
         if width == 320:
             card = cards.first
@@ -467,6 +490,7 @@ def check_listing_edits(page, cards, width, writes):
     assert writes[-1]["color_overrides"] == {"1": {listing["id"]: changes["color"]}}
 
     page.reload()
+    load_font(page)
     corrected.locator(".edit-listing").click()
     editor = corrected.locator(".listing-editor")
     for field, value in changes.items():
@@ -524,7 +548,7 @@ def check_github_edits(browser, width, *, listing_edits=False):
         url = urlsplit(req.url)
         name = Path(url.path).name
         if url.hostname == "demo.github.io" and req.method == "GET":
-            return r.fulfill(path=ASSETS / ("index.html" if url.path.endswith("/") else name))
+            return serve(r, url.path)
         if url.hostname != "api.github.com":
             return r.abort()
         headers = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, PUT",
@@ -561,6 +585,7 @@ def check_github_edits(browser, width, *, listing_edits=False):
     page.route("**/*", route)
     try:
         page.goto(PAGE)
+        load_font(page)
         cards = page.locator("article.card")
         expect(cards).to_have_count(3)
         if listing_edits:
@@ -596,6 +621,7 @@ def check_github_edits(browser, width, *, listing_edits=False):
         page.locator("#filter-reset").click()
         rows[2].update(color="Silver", color_estimated=True)
         page.reload()
+        load_font(page)
         expect(button).to_have_attribute("data-label", "Red (manual)")
         page.locator("#find").fill("Red")
         expect(cards).to_have_count(1)
