@@ -110,6 +110,20 @@ Not built, because the site's own rules do not allow it:
 - **Racecarsdirect.com**: its robots.txt closes the search page, and the open pages cannot be filtered by make.
 - **AutoTrader UK** and **leboncoin.fr**: see the ranked table above.
 
+### Refused sites, checked 23 December 2026
+
+| Site | Finding |
+| --- | --- |
+| LotusForSale | Reads 6 priced Elises when the tracker identifies itself. Some GitHub servers are still refused. |
+| Classic Driver | Offers a [public API](https://www.classicdriver.com/llms.txt), but its Cloudflare check stops most scans from GitHub. An honest User-Agent does not help. |
+| Car & Classic | Its [terms](https://uploads.carandclassic.com/documents/2025-01-21/terms-and-conditions.pdf) (3.1.7) forbid automated access. Written authorisation is possible (10.4.2). |
+| Bilbasen | Its [terms](https://www.bilbasen.dk/brugeraftale) forbid automated access without written approval. |
+| Wallapop | Its [terms](https://about.wallapop.com/en/legal-terms-and-conditions/) (3.1.2) forbid bots and extraction without consent. |
+| DoneDeal | Its [API](https://hello.donedeal.ie/hc/en-us/articles/42060430206737-DoneDeal-API-Usage-Policy) is only for a dealer's own website. |
+| mobile.de | Refused directly. Some of its ads arrive through AutoUncle when AutoUncle Germany answers. |
+| Auto24, Autoplius, Avto.net, Használtautó | No official feed or API found. |
+| H&H Classics, Historics, Manor Park Classics, Mathewsons | No official feed or API found. |
+
 ### Auction lots
 
 Auction modules build rows with `make_lot()` from `sources/_site.py`. `sale_state` is `upcoming`, `live`, `available`

@@ -3,7 +3,8 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 import re
 
-from .base import LayoutError, SearchResult, http_get, make_listing, digits, year_of
+from ._site import fetch
+from .base import LayoutError, SearchResult, make_listing, digits, year_of
 
 KEY = "lotusforsale"
 NAME = "LotusForSale"
@@ -13,6 +14,9 @@ DEFAULT_ON = False
 NOTES = "UK Lotus classifieds; only listings with a displayed price are included."
 
 LIST_URL = "https://www.lotusforsale.com/ad-category/cars/elise/"
+# Scans that posed as Chrome were always refused (HTTP 401). A request that says what it is can get through,
+# though the site still refuses some of GitHub's servers.
+USER_AGENT = "OccasionTracker/1.0 (personal used-car search)"
 
 
 class _Page(HTMLParser):
@@ -83,6 +87,6 @@ def parse(html):
 def search(car, countries, max_pages):
     if "GB" not in countries or (car["make"].lower(), car["model"].lower()) != ("lotus", "elise"):
         return SearchResult([], 0, True)
-    html = http_get(LIST_URL, source=NAME)
+    html = fetch(LIST_URL, NAME, headers={"User-Agent": USER_AGENT})
     listings = parse(html)
     return SearchResult(listings, len(listings), False)

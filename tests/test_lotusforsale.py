@@ -1,6 +1,8 @@
 import unittest
-from sources.lotusforsale import parse
-from sources.base import LayoutError
+import urllib.error
+from unittest.mock import patch
+from sources.lotusforsale import LIST_URL, USER_AGENT, parse, search
+from sources.base import BlockedError, LayoutError
 
 
 class LotusForSaleTests(unittest.TestCase):
@@ -23,6 +25,15 @@ class LotusForSaleTests(unittest.TestCase):
     def test_unknown_or_unpriced_layout_fails(self):
         with self.assertRaises(LayoutError):
             parse('<h1>All Ads in Elise (8)</h1><p>changed page</p>')
+
+    @patch("sources._site.urllib.request.urlopen")
+    def test_identifies_itself_and_stops_when_refused(self, urlopen):
+        urlopen.side_effect = urllib.error.HTTPError(LIST_URL, 401, "Unauthorized", {}, None)
+        with self.assertRaises(BlockedError):
+            search({"make": "Lotus", "model": "Elise"}, ["GB"], 1)
+        self.assertEqual(urlopen.call_count, 1)
+        request = urlopen.call_args.args[0]
+        self.assertEqual((request.full_url, request.get_header("User-agent")), (LIST_URL, USER_AGENT))
 
 
 if __name__ == "__main__":
