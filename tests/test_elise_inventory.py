@@ -33,7 +33,8 @@ class InventoryTest(unittest.TestCase):
             <p>1997 - 105 500 km - Manuelle - Essence</p><p>Troyes (10000)</p></a></article></section>""")
         r = rows[0]
         self.assertEqual((r["year"], r["mileage"], r["city"], r["price"]), (1997, 105500, "Troyes", 24000))
-        self.assertIsNone(classify.classify("Lotus", "Elise", r)["series"])
+        result = classify.classify("Lotus", "Elise", r)
+        self.assertEqual((result["series"], result["series_estimated"]), ("S1", True))
 
     def test_luxauto(self):
         rows = self.read(luxauto, """<div class="group/card"><h2><a href="/fr/voiture/lotus-elise-1999-123">Lotus Elise</a> -</h2>

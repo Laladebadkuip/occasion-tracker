@@ -1,8 +1,9 @@
 """Recognise which generation / engine / version a listing is, before it reaches the page.
 
-Lotus Elise requires explicit listing text for S1. Year alone never confirms S1.
+A Lotus Elise without other evidence and built 1996-1999 is estimated as S1: S2 did not exist yet.
 Other cars fall back to the generation year ranges in static/presets.json.
-Each listing gets: series, engine, group, group_label (all may be None when unknown).
+Each listing gets: series, engine, group, group_label (all may be None when unknown)
+and series_estimated (True when the series comes from the build year alone).
 """
 import json
 import os
@@ -97,6 +98,7 @@ def classify_elise(title, version, year, power, detail=""):
     tags = series_tags(t)
     variant = _s2_variant(t, hp)
     series = None
+    estimated = False
     if "S3" in tags:
         series = "S3"
     elif "S2" in tags:
@@ -115,7 +117,10 @@ def classify_elise(title, version, year, power, detail=""):
     elif "S1" in tags and (not year or year <= 2001):
         series = "S1"
     elif year and year >= 2001:
-        series = "S2" if year <= 2010 else "S3"
+        series, estimated = "S2" if year <= 2010 else "S3", True
+    # Also covers an S1 tag that conflicts with a variant: no later series existed yet.
+    if series is None and year and 1996 <= year <= 1999:
+        series, estimated = "S1", True
 
     engine = group = None
     if series == "S1":
@@ -179,7 +184,8 @@ def classify_elise(title, version, year, power, detail=""):
             group = "s3-16"
         else:
             group = "s3-other"
-    return {"series": series, "engine": engine, "group": group, "group_label": GROUP_LABEL.get(group)}
+    return {"series": series, "series_estimated": estimated, "engine": engine, "group": group,
+            "group_label": GROUP_LABEL.get(group)}
 
 
 def _preset(make, model):
@@ -195,21 +201,21 @@ def is_elise(make, model):
 
 
 def classify(make, model, listing):
-    """Return {series, engine, group, group_label} for a listing row (dict)."""
+    """Return {series, series_estimated, engine, group, group_label} for a listing row (dict)."""
     title, version, year = listing.get("title"), listing.get("version"), listing.get("year")
     if is_elise(make, model):
         # PistonHeads builds the title from its category, not the seller's headline.
         if listing.get("source") == "pistonheads" and series_tags(title or "") == {"S1"}:
             title = "Lotus Elise"
         return classify_elise(title, version, year, listing.get("power"), listing.get("series_hint"))
-    out = {"series": None, "engine": None, "group": None, "group_label": None}
+    out = {"series": None, "series_estimated": False, "engine": None, "group": None, "group_label": None}
     p = _preset(make, model)
     if p and year:
         # first matching generation wins, so overlapping years go to the older one only if no newer start fits
         gens = sorted(p.get("generations", []), key=lambda g: g["years"][0], reverse=True)
         for g in gens:
             if g["years"][0] <= year <= g["years"][1]:
-                out["series"] = g["key"]
+                out.update(series=g["key"], series_estimated=True)
                 break
     return out
 

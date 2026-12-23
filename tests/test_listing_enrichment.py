@@ -242,6 +242,12 @@ class EnrichmentTests(unittest.TestCase):
         server.complete_matches([ad, other])
         self.assertEqual((other["color"], other["bhp"]), ("Green", 120))
         self.assertTrue(other["color_estimated"] and other["bhp_estimated"])
+        # An estimated series is no evidence, a stated one is.
+        for estimated in (False, True):
+            first = dict(ad, series="S3")
+            second = dict(ad, source="two", color=None, series="S2", series_estimated=estimated)
+            server.complete_matches([first, second])
+            self.assertEqual(second["color"], "Green" if estimated else None)
 
     def test_autoscout_paint_position_and_precedence(self):
         from sources import autoscout24

@@ -95,8 +95,10 @@ def _elise_power(listing, name, description):
     if _modified(name + " " + description):
         return None
     tags = series_tags(name)
-    if listing.get("series"):
-        tags.add(listing["series"].upper())
+    series = str(listing.get("series") or "").upper()
+    # An S1 known only from its year can still be a 111S or Sport, so it narrows nothing here.
+    if series and not (series == "S1" and listing.get("series_estimated")):
+        tags.add(series)
     if len(tags) > 1:
         return None
     series = next(iter(tags), "")
