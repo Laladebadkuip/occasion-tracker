@@ -1,0 +1,9 @@
+{
+  "name": "occasion-tracker-alerts",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "test": "node --test ../tests/push-*.test.cjs" },
+  "dependencies": {
+    "web-push": "4.0.0"
+  }
+}

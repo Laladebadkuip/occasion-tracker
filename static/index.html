@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Occasions">
-<link rel="stylesheet" href="style.css?v=0b9534f1">
+<link rel="stylesheet" href="style.css?v=d7ac50fc">
 <script>document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";</script>
 </head>
 <body>
@@ -38,6 +38,9 @@
     </label>
     <button id="refresh" class="icon-btn" title="Refresh now" aria-label="Refresh now">
       <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+    </button>
+    <button id="alerts" class="icon-btn" type="button" title="Listing alerts" aria-label="Listing alerts" aria-haspopup="dialog" aria-controls="alerts-dialog" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg>
     </button>
     <button id="settings" class="icon-btn" title="Settings" aria-label="Settings" hidden>
       <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
@@ -118,6 +121,72 @@
   </form>
 </dialog>
 
+<dialog id="alerts-dialog" class="dialog" aria-labelledby="alerts-heading">
+  <div class="alerts-panel">
+    <div class="dialog-head">
+      <h3 id="alerts-heading">Listing alerts</h3>
+      <button type="button" class="icon-btn" data-close aria-label="Close listing alerts" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div data-alerts-state="install" hidden>
+      <p>Add Occasion Tracker to your Home Screen to receive alerts.</p>
+      <ol class="steps">
+        <li>Open this tracker in Safari and tap <b>Share</b>.</li>
+        <li>Tap <b>Add to Home Screen</b>. Turn on <b>Open as Web App</b> if shown, then tap <b>Add</b>.</li>
+        <li>Open <b>Occasions</b> from your Home Screen and tap the bell again.</li>
+      </ol>
+    </div>
+    <div data-alerts-state="unsupported" hidden>
+      <p>This browser can’t receive listing alerts.</p>
+    </div>
+    <div data-alerts-state="denied" hidden>
+      <p>Notifications are blocked on this device. Allow notifications for Occasions in your device settings, then check again.</p>
+      <button type="button" class="btn btn-secondary" data-alerts-action="check">Check status</button>
+    </div>
+    <div data-alerts-state="off" hidden>
+      <p>Get a notification when a scan finds a new car in your saved searches. Your scan schedule stays the same.</p>
+      <p class="muted small">Tap <b>Allow</b> when prompted. Then save a private setup value in GitHub to connect this device.</p>
+      <button type="button" class="btn btn-primary" data-alerts-action="enable">Turn on alerts</button>
+      <p id="alerts-cleanup" class="muted small" hidden>If you saved the <code>WEB_PUSH</code> secret for this device, <a data-alerts-url="manageUrl" target="_blank" rel="noopener noreferrer">remove it in GitHub</a>.</p>
+    </div>
+    <div data-alerts-state="pending" hidden>
+      <p>Finish setup in your repository’s GitHub Actions settings.</p>
+      <ol class="steps alerts-steps">
+        <li>
+          Copy your private setup value.
+          <div class="alerts-actions"><button type="button" class="btn btn-primary" data-alerts-action="copy">Copy setup value</button></div>
+        </li>
+        <li>
+          Create a secret named <code>WEB_PUSH</code> and paste the value. If the secret already exists, update it. It supports one device at a time.
+          <div class="alerts-actions">
+            <a class="btn btn-secondary" data-alerts-url="secretUrl" target="_blank" rel="noopener noreferrer">New secret</a>
+            <a class="btn btn-secondary" data-alerts-url="manageUrl" target="_blank" rel="noopener noreferrer">Manage secrets</a>
+          </div>
+        </li>
+      </ol>
+      <p class="muted small">The tracker sends a welcome notification on its next check once the secret is saved.</p>
+      <div class="dialog-actions alerts-actions">
+        <button type="button" class="btn btn-secondary" data-alerts-action="check">Check status</button>
+        <button type="button" class="btn btn-ghost" data-alerts-action="disable">Cancel setup</button>
+      </div>
+    </div>
+    <div data-alerts-state="on" hidden>
+      <p>Alerts are on for this device. They follow the tracker’s existing scan schedule.</p>
+      <button type="button" class="btn btn-secondary" data-alerts-action="disable">Turn off alerts</button>
+    </div>
+    <div data-alerts-state="unlinked" hidden>
+      <p>If you just saved the GitHub secret, check the status after the next tracker run. If setup is still incomplete, reset alerts and turn them on again to get a new setup value.</p>
+      <div class="alerts-actions">
+        <button type="button" class="btn btn-secondary" data-alerts-action="check">Check status</button>
+        <button type="button" class="btn btn-ghost" data-alerts-action="disable">Reset alerts</button>
+      </div>
+    </div>
+    <div data-alerts-state="error" hidden>
+      <button type="button" class="btn btn-secondary" data-alerts-action="check">Check status</button>
+    </div>
+    <p id="alerts-message" class="small" role="status"></p>
+  </div>
+</dialog>
+
 <dialog id="paint-dialog" class="dialog" aria-labelledby="paint-heading">
   <form id="paint-form">
     <div class="dialog-head">
@@ -148,5 +217,7 @@
 <script src="flags.js"></script>
 <script src="grouping.js?v=9da5459f"></script>
 <script src="app.js?v=15b58111"></script>
+<script src="push-client.js"></script>
+<script src="alerts.js"></script>
 </body>
 </html>
