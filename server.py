@@ -126,6 +126,16 @@ def init_db():
         con.execute("""UPDATE listings SET specs_checked=NULL WHERE active=1 AND
                        (color_estimated=1 OR COALESCE(color,'')='' OR color_rank<=?)""", (exterior.TITLE,))
         set_setting(con, "localized_paint_checked", 1)
+    if not get_setting(con, "stored_text_paint_checked"):
+        # Read the title and version already stored for ads without a color, with the same rules as a scan.
+        for cid, lid, title, version in con.execute(
+                "SELECT car_id, id, title, version FROM listings WHERE COALESCE(color,'')='' AND color_rank=0").fetchall():
+            color = exterior.color_from_text({"title": title or "", "version": version or ""})
+            if color:
+                con.execute("""UPDATE listings SET color=?, color_estimated=1, color_rank=?
+                               WHERE car_id=? AND id=? AND COALESCE(color,'')='' AND color_rank=0""",
+                            (color, exterior.TITLE, cid, lid))
+        set_setting(con, "stored_text_paint_checked", 1)
     con.commit()
     con.close()
 

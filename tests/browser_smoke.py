@@ -314,6 +314,48 @@ def check_editor_layer(page, cards, width):
     assert boxes() == closed["grid"], width
 
 
+def check_motion(page):
+    """Check transitions at the point of interaction, without sleeps or frame timing assumptions."""
+    for preference in ("no-preference", "reduce"):
+        page.emulate_media(reduced_motion=preference)
+        moving = preference == "no-preference"
+        result = page.evaluate("""() => {
+          const toggle = document.querySelector('#filter-toggle');
+          const panel = document.querySelector('#filter-panel');
+          const drawer = panel.parentElement.parentElement;
+          const closed = drawer.offsetHeight;
+          toggle.click();
+          const opening = drawer.getAnimations().some(a => a.transitionProperty === 'grid-template-rows');
+          toggle.click();
+          toggle.click();
+          const expanded = !panel.inert && toggle.getAttribute('aria-expanded') === 'true';
+          toggle.click();
+          const sold = document.querySelector('#show-sold');
+          sold.focus();
+          sold.click();
+          const focused = document.activeElement === sold && sold.checked;
+          const fading = () => document.querySelector('.card').getAnimations().some(a => a.id === 'reveal');
+          const changing = fading();
+          sold.click();
+          const search = document.querySelector('#find');
+          search.value = 'Lotus';
+          search.dispatchEvent(new Event('input'));
+          const typing = fading();
+          search.value = '';
+          search.dispatchEvent(new Event('input'));
+          return {closed, opening, expanded, collapsed: panel.inert, focused, changing, typing};
+        }""")
+        assert result == dict(closed=0, opening=moving, expanded=True, collapsed=True,
+                              focused=True, changing=moving, typing=False), (preference, result)
+        expect(page.locator("#filter-panel")).to_be_hidden()
+        page.locator('[data-tab="history"]').click()
+        expect(page.locator('[data-tab="history"]')).to_be_focused()
+        page.locator('[data-tab="listings"]').click()
+        expect(page.locator("#show-sold")).not_to_be_checked()
+        expect(page.locator("article.card")).to_have_count(3)
+    page.emulate_media(reduced_motion="no-preference")
+
+
 def check(browser, width, state=STATE):
     page = browser.new_page(viewport={"width": width, "height": 850}, timezone_id="UTC")
     page.set_default_timeout(6000)
@@ -350,6 +392,8 @@ def check(browser, width, state=STATE):
             expect(card.locator(".source a")).to_have_attribute("href", card.locator(".visit").get_attribute("href"))
         for name, href in SITE_LINKS.items():
             expect(page.locator("#src-wrap .pop-row .nm a", has_text=name)).to_have_attribute("href", href)
+        if width == 1280:
+            check_motion(page)
         if width == 375:
             cards.first.locator(".photo-paint").click()
             expect(page.locator("#paint-options input:checked")).to_be_disabled()
