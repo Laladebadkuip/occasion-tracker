@@ -119,8 +119,8 @@ def search(car, countries, max_pages):
     if "GB" not in countries or (car["make"].lower(), car["model"].lower()) != ("lotus", "elise"):
         return SearchResult([], 0, True)
     html = fetch(LIST_URL, NAME, headers={"User-Agent": USER_AGENT})
-    listings = []
-    for i, row in enumerate(parse(html)):
+    listings, cards = [], parse(html)
+    for i, row in enumerate(cards):
         if i < MAX_DETAILS:
             polite_sleep()
             try:
@@ -131,4 +131,6 @@ def search(car, countries, max_pages):
                 pass
         if row:
             listings.append(row)
-    return SearchResult(listings, len(listings), False)
+    # With one page of cards and every advert read, a car missing here is sold.
+    complete = len(cards) <= MAX_DETAILS and not re.search(r"page-numbers|rel=[\"']next", html)
+    return SearchResult(listings, len(listings), complete)

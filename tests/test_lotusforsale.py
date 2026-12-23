@@ -52,7 +52,8 @@ class LotusForSaleTests(unittest.TestCase):
     def run_search(self, *answers):
         with patch("sources.lotusforsale.fetch", side_effect=[CARDS, *answers]) as fetch, \
                 patch("sources.lotusforsale.polite_sleep"):
-            return search(ELISE, ["GB"], 1).listings, fetch
+            self.result = search(ELISE, ["GB"], 1)
+            return self.result.listings, fetch
 
     def test_advert_page_completes_the_card(self):
         rows, fetch = self.run_search(ADVERT.format(sold="", mileage="42416"))
@@ -65,6 +66,10 @@ class LotusForSaleTests(unittest.TestCase):
 
     def test_sold_car_is_dropped(self):
         self.assertEqual(self.run_search(ADVERT.format(sold="<p>This item has been sold.</p>", mileage="12100"))[0], [])
+        self.assertTrue(self.result.complete)  # so the tracker stops showing it now
+        with patch(__name__ + ".CARDS", CARDS + '<a class="page-numbers" href="/page/2/">2</a>'):
+            self.run_search(ADVERT.format(sold="", mileage=""))
+        self.assertFalse(self.result.complete)
 
     def test_unreadable_advert_keeps_the_card_but_a_refusal_stops(self):
         self.assertEqual([(r["price"], r["mileage"]) for r in self.run_search(FetchError("LotusForSale returned HTTP 500"))[0]],
