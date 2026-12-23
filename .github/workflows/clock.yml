@@ -3,6 +3,8 @@ name: Hourly clock
 on:
   # No schedule here on purpose: GitHub's 60-day inactivity rule would then disable the clock.
   workflow_dispatch:
+  push: # temporary, for testing on this branch
+    branches: [claude/project-thread-grohjb]
 
 permissions:
   actions: write
@@ -52,3 +54,13 @@ jobs:
             sleep 20
           done
           exit 1
+
+  temporary-dispatch-check:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh workflow run collect.yml --ref main -f force=false
+        continue-on-error: true
