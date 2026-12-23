@@ -12,6 +12,21 @@ One-time setup:
 
 In hourly mode, GitHub Actions checks at minutes 07, 22, 37 and 52 and after the supplemental job finishes. The first eligible run in each hour performs a full scan. Later runs skip collection if the hour is covered. GitHub can delay or drop scheduled jobs. Check the last successful refresh on the dashboard and individual website statuses for coverage.
 
+## New listing alerts on iPhone
+
+The GitHub Pages version supports Web Push on iOS 16.4 or newer. The collector keeps its existing schedule. You can close the app and turn off your computer after setup.
+
+1. In Safari, open your dashboard and choose **Share → Add to Home Screen**. Enable **Open as Web App** if shown, then tap **Add**.
+2. Launch **Occasions** from the Home Screen, tap the bell, choose **Turn on alerts** and allow notifications.
+3. Tap **Copy setup value**, then **New secret**. Sign in to GitHub as a repository administrator. Name the repository Actions secret `WEB_PUSH`, paste the value and choose **Add secret**. To replace a phone, use **Manage secrets** and update the existing secret. No GitHub token is needed in the dashboard.
+4. The next successful collector check triggers a welcome notification. To test sooner, go to **Actions → New listing alerts → Run workflow** on `main`. This checks the latest export without starting another scan. Return to the bell and tap **Check status**.
+
+The setup value is private. It contains the subscription and its signing key. Keep it out of repository files, issues, chat and Actions variables. The dashboard keeps the copyable value in memory until confirmation or reload. If you lose it before saving, reset alerts and repeat setup. One phone is supported at a time. To stop, turn off alerts using the bell and delete the corresponding GitHub Actions secret.
+
+Alerts cover active, newly seen cars across saved searches. They use default model exclusions and group likely cross-posts. Temporary dashboard filters do not affect alerts. Existing stock, price edits and sold results are skipped. Up to three new cars get separate alerts with links. Larger batches get one summary. The public `data/push-status.json` checkpoint holds a random pairing identifier, scan time and, if needed, retry tags or an expiry flag. No subscription or private key is published.
+
+To run the offline push tests with Node 24, use `npm ci --prefix notifications --ignore-scripts` followed by `npm test --prefix notifications`.
+
 ## Run it on your own computer instead
 
 **Windows:** install Python from https://www.python.org/downloads/ (tick "Add python.exe to PATH"), then double-click `start.bat`.

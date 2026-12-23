@@ -387,6 +387,33 @@ button.pop-row:disabled { opacity: .5; cursor: default; }
 .steps a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
 #history-body .hist-meta { margin: -6px 0 14px; font-size: 12.5px; color: var(--muted); }
 
+#alerts { position: relative; }
+#alerts[data-state="on"], #alerts[data-state="pending"] { color: var(--accent-text); }
+#alerts[data-state="on"]::after, #alerts[data-state="pending"]::after {
+  content: ""; position: absolute; inset: 5px 5px auto auto; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--good);
+}
+#alerts[data-state="pending"]::after { background: var(--warn); }
+#alerts-dialog { max-width: 470px; max-height: calc(100dvh - 32px); }
+.alerts-panel { padding: 18px clamp(16px, 5vw, 22px) 20px; }
+.alerts-panel .dialog-head { margin-bottom: 8px; }
+.alerts-panel p { margin: 0 0 12px; }
+.alerts-steps > li + li { margin-top: 12px; }
+.alerts-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.alerts-steps .alerts-actions { margin-top: 6px; }
+.alerts-steps .btn { color: var(--text); text-decoration: none; }
+.alerts-panel .btn { min-height: 40px; }
+.alerts-panel [aria-disabled="true"] { opacity: .6; cursor: progress; }
+#alerts-cleanup { margin: 12px 0 0; }
+#alerts-cleanup a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+#alerts-message { margin: 12px 0 0; color: var(--muted); }
+#alerts-message:empty { margin: 0; }
+#alerts-message.error { color: var(--bad); }
+@media (pointer: coarse) {
+  .alerts-panel .btn, .alerts-panel .dialog-head .icon-btn { min-height: 44px; }
+  .alerts-panel .dialog-head .icon-btn { min-width: 44px; }
+}
+
 #paint-dialog { max-width: 420px; }
 #paint-listing { overflow-wrap: anywhere; }
 #paint-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 7px; }
@@ -901,6 +928,16 @@ option { background: var(--surface); color: var(--text); }
   .flag-stack { gap: 1px; }
   .flag-stack .flag-svg { width: 15px; }
   .find > svg { display: none; }
+  :root:has(#alerts:not([hidden])) { --bar: 96px; }
+  .topbar:has(#alerts:not([hidden])) {
+    display: grid; grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "brand search" "actions actions"; gap: 5px 8px; align-content: center;
+  }
+  .topbar:has(#alerts:not([hidden])) .brand { grid-area: brand; }
+  .topbar:has(#alerts:not([hidden])) .top-actions { grid-area: actions; }
+  .topbar:has(#alerts:not([hidden])) .find { grid-area: search; width: 100%; }
+  .topbar:has(#alerts:not([hidden])) .find > svg { display: block; }
+  .topbar:has(#alerts:not([hidden])) :is(.icon-btn, .interval-wrap) { width: 44px; height: 44px; }
 }
 
 .other-ads a, .more-ads {
