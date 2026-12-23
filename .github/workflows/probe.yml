@@ -1,0 +1,30 @@
+name: Temporary feed check
+on:
+  push:
+    branches: [claude/project-thread-vh1fup]
+    paths: [.github/workflows/probe.yml]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          cat > p.py <<'P'
+          import time, urllib.request, urllib.error
+          UA = "OccasionTracker/1.0 (personal used-car search)"
+          for url, accept in (
+              ("https://www.classicdriver.com/en/api/options/makes?type=car", "application/json"),
+              ("https://www.lotusforsale.com/ad-category/cars/elise/feed/", "application/rss+xml")):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept}), timeout=25) as r:
+                      status, head, body = r.status, r.headers, r.read()
+              except urllib.error.HTTPError as e:
+                  status, head, body = e.code, e.headers, e.read()
+              except Exception as e:
+                  print("PROBE", url, repr(e)); continue
+              print("PROBE", status, url, dict((k, v) for k, v in head.items() if k.lower() in ("server", "content-type", "www-authenticate", "cf-mitigated", "retry-after")))
+              print(body[:3500].decode("utf-8", "replace"))
+              time.sleep(2)
+          P
+          python3 p.py
