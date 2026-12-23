@@ -140,6 +140,26 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class StoreTest(unittest.TestCase):
+    def test_scan_without_details_keeps_them(self):
+        server.init_db()
+        con = server.db()
+        self.addCleanup(con.close)
+
+        def store(now, title="Lotus Elise", url="https://example.test/a", **fields):
+            server._store(con, 999, "fake", [dict(make_listing("fake", "a", url, title, 100), **fields)], now)
+            return tuple(con.execute("SELECT mileage, year, fuel, gear FROM listings WHERE car_id=999").fetchone())
+
+        found = (74030, 2004, "Petrol", "Manual")
+        self.assertEqual(store(1, mileage=74030, year=2004, fuel="Petrol", gear="Manual"), found)
+        con.execute("UPDATE listings SET series_hint='S2' WHERE car_id=999")
+        self.assertEqual(store(2), found)
+        self.assertEqual(store(3, mileage=74000, mileage_from_title=True), found)  # a rounded title figure
+        self.assertEqual(con.execute("SELECT series_hint FROM listings WHERE car_id=999").fetchone()[0], "S2")  # unchanged
+        self.assertEqual(store(4, mileage=75000)[0], 75000)
+        self.assertEqual(store(5, title="Lotus Elise S2"), (None, None, "", ""))
+
+
 class StatusTest(unittest.TestCase):
     def test_source_state(self):
         ss = server.source_state

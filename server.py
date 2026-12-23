@@ -236,6 +236,11 @@ def _store(con, cid, src, items, now, watch=None):
                     and row["country"] in watch["countries"] and sources.apply_filters(watch, [row])):
                 con.execute("UPDATE listings SET active=1 WHERE car_id=? AND id=?", (cid, it["id"]))
             continue
+        if row is not None and row["url"] == it["url"] and row["title"] == it["title"]:
+            # Quick scans read no advert details: keep what an earlier full scan stored.
+            for k in ("mileage", "year", "fuel", "gear"):
+                if row[k] not in (None, "") and (it[k] in (None, "") or k == "mileage" and it.get("mileage_from_title")):
+                    it[k] = row[k]
         changed = row is None or any(row[k] != it[k] for k in ("url", "title", "version", "year", "power"))
         if row is None:
             con.execute("""INSERT INTO listings(car_id,id,url,title,version,price,first_price,mileage,year,fuel,gear,
