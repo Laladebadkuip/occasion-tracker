@@ -3,15 +3,17 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 import re
 
-from ._site import fetch
-from .base import LayoutError, SearchResult, make_listing, digits, year_of
+from ._site import fetch, soup, text
+from .base import BlockedError, FetchError, LayoutError, SearchResult, make_listing, digits, polite_sleep, year_of
 
 KEY = "lotusforsale"
 NAME = "LotusForSale"
 COUNTRIES = ["GB"]
 KIND = "classic"
 DEFAULT_ON = False
-NOTES = "UK Lotus classifieds; only listings with a displayed price are included."
+NOTES = "UK Lotus classifieds; only unsold listings with a displayed price are included. Mileage converted from miles."
+DETAILS = False  # search() reads the advert pages itself
+MAX_DETAILS = 12
 
 LIST_URL = "https://www.lotusforsale.com/ad-category/cars/elise/"
 # Scans that posed as Chrome were always refused (HTTP 401). A request that says what it is can get through,
@@ -63,6 +65,34 @@ class _Page(HTMLParser):
             self.current = None
 
 
+def build(url, title, price, image, description, **details):
+    return make_listing(KEY, urlparse(url).path.strip("/").split("/")[-1], url, title, price, currency="GBP",
+                        country="GB", image=image, year=year_of(title), description=description, **details)
+
+
+def km(value):
+    """The site is British: a bare number is in miles."""
+    number = digits(value)
+    if not number:
+        return None
+    return number if re.search(r"\bkm|kilomet", value, re.I) else round(number * 1.609344)
+
+
+def read_advert(row, html):
+    """Complete a card with its advert page, or return None when the car is sold."""
+    page = soup(html)
+    article = page.select_one("article.ad_listing")
+    if not article:
+        raise LayoutError("LotusForSale advert layout changed")
+    if article.find(string=re.compile(r"This item has been sold", re.I)):
+        return None
+    owner = article.find(string=re.compile(r"^\s*Listing Owner\s*$"))
+    field = lambda name: text(article, f"#cp_{name} .listing-custom-field-value")
+    return build(row["url"], row["title"], row["price"], row["image"], text(article, ".widget_cp_widget_listing_content"),
+                 mileage=km(field("mileage")), city=field("city"),
+                 seller=str(owner.find_previous(string=re.compile(r"\S"))).strip() if owner else "")
+
+
 def parse(html):
     p = _Page()
     p.feed(html)
@@ -79,9 +109,7 @@ def parse(html):
             continue
         seen.add(url)
         clean_title = re.sub(r"\s*(?:£\s*|GBP\s*)[\d,]+.*$", "", title, flags=re.I).strip(" -|:") or title
-        results.append(make_listing(KEY, urlparse(url).path.strip("/").split("/")[-1], url,
-                                    clean_title, price, currency="GBP", country="GB", image=image,
-                                    year=year_of(title), description=" ".join(card) if card else ""))
+        results.append(build(url, clean_title, price, image, " ".join(card) if card else ""))
     if not results and not re.search(r"All Ads in Elise\s*\(0\)|no ads found", html, re.I):
         raise LayoutError("LotusForSale listing layout changed or no priced listings were found")
     return results
@@ -91,5 +119,18 @@ def search(car, countries, max_pages):
     if "GB" not in countries or (car["make"].lower(), car["model"].lower()) != ("lotus", "elise"):
         return SearchResult([], 0, True)
     html = fetch(LIST_URL, NAME, headers={"User-Agent": USER_AGENT})
-    listings = parse(html)
-    return SearchResult(listings, len(listings), False)
+    listings, cards = [], parse(html)
+    for i, row in enumerate(cards):
+        if i < MAX_DETAILS:
+            polite_sleep()
+            try:
+                row = read_advert(row, fetch(row["url"], NAME, headers={"User-Agent": USER_AGENT}))
+            except BlockedError:
+                raise  # the tracker then keeps what it knew
+            except FetchError:
+                pass
+        if row:
+            listings.append(row)
+    # With one page of cards and every advert read, a car missing here is sold.
+    complete = len(cards) <= MAX_DETAILS and not re.search(r"page-numbers|rel=[\"']next", html)
+    return SearchResult(listings, len(listings), complete)

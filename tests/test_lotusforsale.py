@@ -2,7 +2,19 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 from sources.lotusforsale import LIST_URL, USER_AGENT, parse, search
-from sources.base import BlockedError, LayoutError
+from sources.base import BlockedError, FetchError, LayoutError
+
+ELISE = {"make": "Lotus", "model": "Elise"}
+CARDS = """<article class="listing-item"><span class="post-price">£25,750.00</span>
+  <h2><a href="https://www.lotusforsale.com/ads/2007-lotus-elise-111r-touring-2/">2007 Lotus Elise 111R Touring</a></h2></article>"""
+ADVERT = """<article class="content-main post-1 ad_listing" id="post-1"><h1 class="entry-title">2007 Lotus Elise 111R Touring</h1>{sold}
+  <section class="widget widget_cp_widget_listing_custom_fields"><table class="listing-custom-fields"><tbody>
+  <tr id="cp_mileage"><td class="listing-custom-field-title">Mileage</td><td class="listing-custom-field-value">{mileage}</td></tr>
+  <tr id="cp_city"><td class="listing-custom-field-title">Town/City</td><td class="listing-custom-field-value">Bedford</td></tr>
+  </tbody></table></section>
+  <section class="widget widget_cp_widget_listing_content"><p>Finished in Metallic Starlight Black with a black leather interior.</p>
+  <p>This is the 189 BHP version with the 6 speed gearbox.</p></section>
+  <div><a href="#">allonwhite</a> <span> Listing Owner </span></div></article>"""
 
 
 class LotusForSaleTests(unittest.TestCase):
@@ -36,6 +48,34 @@ class LotusForSaleTests(unittest.TestCase):
     def test_unknown_or_unpriced_layout_fails(self):
         with self.assertRaises(LayoutError):
             parse('<h1>All Ads in Elise (8)</h1><p>changed page</p>')
+
+    def run_search(self, *answers):
+        with patch("sources.lotusforsale.fetch", side_effect=[CARDS, *answers]) as fetch, \
+                patch("sources.lotusforsale.polite_sleep"):
+            self.result = search(ELISE, ["GB"], 1)
+            return self.result.listings, fetch
+
+    def test_advert_page_completes_the_card(self):
+        rows, fetch = self.run_search(ADVERT.format(sold="", mileage="42416"))
+        row = rows[0]
+        self.assertEqual((row["mileage"], row["city"], row["seller"], row["color"], row["detail_bhp"], row["year"], row["price"]),
+                         (68262, "Bedford", "allonwhite", "Black", 189, 2007, 25750))
+        self.assertEqual(fetch.call_args.args[0], row["url"])
+        self.assertEqual(self.run_search(ADVERT.format(sold="", mileage="42,000 km"))[0][0]["mileage"], 42000)
+        self.assertIsNone(self.run_search(ADVERT.format(sold="", mileage=""))[0][0]["mileage"])
+
+    def test_sold_car_is_dropped(self):
+        self.assertEqual(self.run_search(ADVERT.format(sold="<p>This item has been sold.</p>", mileage="12100"))[0], [])
+        self.assertTrue(self.result.complete)  # so the tracker stops showing it now
+        with patch(__name__ + ".CARDS", CARDS + '<a class="page-numbers" href="/page/2/">2</a>'):
+            self.run_search(ADVERT.format(sold="", mileage=""))
+        self.assertFalse(self.result.complete)
+
+    def test_unreadable_advert_keeps_the_card_but_a_refusal_stops(self):
+        self.assertEqual([(r["price"], r["mileage"]) for r in self.run_search(FetchError("LotusForSale returned HTTP 500"))[0]],
+                         [(25750, None)])
+        with self.assertRaises(BlockedError):
+            self.run_search(BlockedError("Blocked"))
 
     @patch("sources._site.urllib.request.urlopen")
     def test_identifies_itself_and_stops_when_refused(self, urlopen):

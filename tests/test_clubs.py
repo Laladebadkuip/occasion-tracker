@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from sources import clublotus, clublotusfr, lotuselan, lotusforumde
-from sources.base import LayoutError
+from sources.base import BlockedError, FetchError, LayoutError
 
 NOW = time.mktime((2026, 12, 19, 12, 0, 0, 0, 0, -1))
 ELISE = {"make": "Lotus", "model": "Elise", "filters": {}}
@@ -19,10 +19,42 @@ def club_card(title, price, model, cat="Complete Cars", thumb=""):
       <div class="clc-card-meta"><span class="clc-chip">{cat}</span><span class="clc-chip clc-chip-model">{model}</span></div></div></a>"""
 
 
+AD_UK = """<h1 class="clc-title">Elise 111S 2004 — Midnight Blue, track-day prepared </h1> <div class="clc-single-grid">
+  <div class="clc-single-main"> <div class="clc-body"><p>110,500 miles but goes really well. ... Reconditioned wheels in
+  Subaru Gold on Midnight Blue paintwork. ...</p> </div> </div> <aside class="clc-single-side">
+  <div class="clc-side-price">£14,500 ono <span class="clc-fx">…</span></div> <ul class="clc-facts">
+  <li><span>Section</span>For Sale</li><li><span>Category</span>Complete Cars</li><li><span>Model</span>Elise</li>
+  <li><span>Year</span>2004</li><li><span>Mileage</span>110,500</li> </ul></aside></div>"""
+
+
 class ClubLotusTest(unittest.TestCase):
-    def run_search(self, html, car=ELISE, countries=("GB",)):
-        with patch("sources.clublotus.site.fetch", return_value=html) as fetch, patch("sources.clublotus.polite_sleep"):
+    CARD = club_card("Elise 111S 2004 — Midnight Blue, track-day prepared", "£14,500 ono", "Elise")
+
+    def run_search(self, html, car=ELISE, countries=("GB",), ad=AD_UK):
+        def fake(url, name, **kw):
+            if "?" in url:
+                return html
+            if isinstance(ad, Exception):
+                raise ad
+            return ad
+        with patch("sources.clublotus.site.fetch", side_effect=fake) as fetch, patch("sources.clublotus.polite_sleep"):
             return clublotus.search(car, list(countries), 3), fetch
+
+    def test_ad_page_gives_mileage_in_km(self):
+        result, fetch = self.run_search(self.CARD)
+        r = result.listings[0]
+        self.assertEqual((r["mileage"], r["year"]), (177833, 2004))
+        self.assertEqual(r["url"], fetch.call_args[0][0])
+        self.assertTrue(r["url"].startswith("https://www.clublotus.co.uk/classifieds/elise-"))
+
+    def test_unreadable_ad_page_keeps_the_card(self):
+        result, _ = self.run_search(self.CARD, ad=FetchError("Could not reach Club Lotus"))
+        r = result.listings[0]
+        self.assertEqual((r["price"], r["year"], r["mileage"]), (14500, 2004, None))
+
+    def test_blocked_ad_page_fails_the_search(self):
+        with self.assertRaises(BlockedError):
+            self.run_search(self.CARD, ad=BlockedError("Blocked by Club Lotus (HTTP 403)"))
 
     def test_card_fields_and_filters(self):
         html = ('<div class="clc-grid">'
@@ -38,7 +70,8 @@ class ClubLotusTest(unittest.TestCase):
         r = rows[0]
         self.assertEqual((r["currency"], r["country"], r["year"], r["source"]), ("GBP", "GB", 2004, "clublotus"))
         self.assertEqual(r["image"], "https://www.clublotus.co.uk/wp-content/uploads/2026/11/elise-01.jpg")
-        self.assertIn("clc_model=elise", fetch.call_args[0][0])
+        self.assertIn("clc_model=elise", fetch.call_args_list[0][0][0])
+        self.assertEqual(fetch.call_count, 3)
         self.assertTrue(result.complete)
 
     def test_empty_section_is_not_a_layout_error_but_unknown_page_is(self):
