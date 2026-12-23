@@ -4,13 +4,14 @@ A dashboard for used car listings across European sites. Run it on GitHub Pages 
 
 ## Online version (GitHub, works on your phone)
 
-GitHub Actions checks the sites every 15 minutes (or hourly/daily, as set on the page) and saves the results to the `data` branch. GitHub Pages serves the dashboard at `https://<username>.github.io/occasion-tracker/`. Your PC can stay off.
+GitHub Actions checks the sites as often as set on the page (hourly by default) and saves the results to the `data` branch. GitHub Pages serves the dashboard at `https://<username>.github.io/occasion-tracker/`. Your PC can stay off.
 
 One-time setup:
 1. Repo Settings > Pages > Source: **GitHub Actions**.
 2. Open the dashboard, tap the gear icon, and paste a fine-grained token (github.com/settings/personal-access-tokens/new): only this repository, permissions **Contents: Read and write** and **Actions: Read and write**. The token stays on that device. Do this once on each device you want to edit from; viewing works without it.
+3. Repo Settings > Environments > **New environment**, name it `hourly-clock`, tick **Wait timer**, enter 55 minutes and save. Without this timer the hourly clock does not run.
 
-In hourly mode, GitHub Actions checks at minutes 07, 22, 37 and 52 and after the supplemental job finishes. The first eligible run in each hour performs a full scan. Later runs skip collection if the hour is covered. GitHub can delay or drop scheduled jobs. Check the last successful refresh on the dashboard and individual website statuses for coverage.
+In hourly mode, a self-renewing clock does the timing: the **Hourly clock** workflow waits 55 minutes, starts the supplemental refresh and, around five past the hour, the main scan. When the scan ends, it books the next clock. GitHub drops most scheduled starts, so the checks at minutes 07, 22, 37 and 52 are only a backup that also restarts a broken clock. This also means the 15-minute setting often runs less often than that. The first eligible run in each hour performs a full scan and later runs skip collection. Check the last successful refresh on the dashboard and individual website statuses for coverage.
 
 ## New listing alerts on iPhone
 

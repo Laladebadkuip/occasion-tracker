@@ -92,6 +92,21 @@ class SupplementTest(unittest.TestCase):
             supplement.main(["--github"])
             self.assertEqual(supplement.read(path, self.car, time.time())["mobilede"], observation)
 
+    def test_github_respects_interval_unless_forced(self):
+        import contextlib
+        path = self.root / "data"
+        path.mkdir()
+        noon = time.gmtime(12 * 3600)
+        for interval, force, runs in (("manual", "false", False), ("manual", "", False), ("day", "false", False),
+                                      ("hour", "false", True), ("manual", "true", True), ("day", "true", True)):
+            (path / "config.json").write_text(json.dumps({"interval": interval, "cars": []}))
+            with (self.subTest(interval=interval, force=force), contextlib.chdir(self.root),
+                  patch.dict(supplement.os.environ, FORCE=force),
+                  patch.object(supplement.time, "gmtime", return_value=noon),
+                  patch.object(supplement, "build", return_value={}) as build):
+                supplement.main(["--github"])
+                self.assertEqual(build.called, runs)
+
     def test_cloud_refresh_after_country_change(self):
         self.car["sources"] = ["carandclassic"]
         cached = make_listing("carandclassic", "C11", "https://www.carandclassic.com/car/C11",

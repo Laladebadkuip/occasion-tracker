@@ -1,0 +1,54 @@
+name: Hourly clock
+
+on:
+  # No schedule here on purpose: GitHub's 60-day inactivity rule would then disable the clock.
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The hourly-clock environment has a 55-minute wait timer (Settings > Environments).
+    environment:
+      name: hourly-clock
+      deployment: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Without the timer, clock and collector would start each other in an endless fast loop.
+      - name: Check that the wait timer ran
+        id: timer
+        run: |
+          booked=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          if (( $(date +%s) - $(date -d "$booked" +%s) < 50 * 60 )); then
+            echo "::warning::No wait timer. Set 55 minutes under Settings > Environments > hourly-clock."
+            echo "ran=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ran=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Start the supplemental refresh
+        if: steps.timer.outputs.ran == 'true'
+        continue-on-error: true
+        run: gh workflow run supplement.yml --ref main -f force=false
+
+      # Stops the hourly start from drifting and lets the supplemental refresh finish first.
+      - name: Wait for five past the hour
+        if: steps.timer.outputs.ran == 'true'
+        run: |
+          wait=$(( (3900 - $(date +%s) % 3600) % 3600 ))
+          if (( wait <= 12 * 60 )); then sleep "$wait"; fi
+
+      # collect.yml books the next clock when it ends.
+      - name: Start the main scan
+        if: steps.timer.outputs.ran == 'true'
+        run: |
+          for i in 1 2 3; do
+            gh workflow run collect.yml --ref main -f force=false && exit 0
+            sleep 20
+          done
+          exit 1
