@@ -132,7 +132,8 @@ A lot can have no price. Past results of the last 365 days stay in the data and 
 
 ## Supplemental Elise scans
 
-GitHub Actions runs **Refresh supplemental listings** at 07:23 and 17:23 UTC.
+GitHub Actions runs **Refresh supplemental listings** hourly at 41 minutes past
+the hour on a Linux runner.
 You can also start it from the Actions tab. It reads the current watches from
 the data branch, runs `python supplement.py --github` and publishes only
 `supplement.json`. **Collect listings** imports the feed on its next normal
