@@ -840,10 +840,30 @@ function paintSwatch(color, label) {
   return `<span class="paint-swatch" style="--paint: ${COLOR_SWATCHES[color]}" ${name}></span>`;
 }
 
-// Corrections belong to one listing in one saved search. Keep the scanner's value intact.
+// Ads of the same car, from the raw scan. Cached until the listings are reloaded.
+const SAME_CAR = new WeakMap();
+function sameCar(id) {
+  let map = SAME_CAR.get(S.listings);
+  if (!map) SAME_CAR.set(S.listings, (map = sameCarAds(S.listings.filter((l) => l.active))));
+  return map.get(id);
+}
+/** Every ad a label on this card is for, the ad itself first. */
+const carAdIds = (listing) => [...new Set([listing.id, ...[...(sameCar(listing.id) || []), ...(listing.matches || [])].map((ad) => ad.id)])];
+/** "AutoUncle and Gaspedaal": the sites of the other ads, or "" when the ad stands alone. */
+function otherSites(ids) {
+  const others = new Set(ids.slice(1));
+  const names = [...new Set(S.listings.filter((l) => others.has(l.id)).map((l) => l.source_name || l.source))];
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] || "";
+}
+
+// Corrections belong to one car in one saved search. Keep the scanner's value intact.
 function paintOverride(row) {
-  const color = S.state?.color_overrides?.[S.carId]?.[row.id];
-  return Object.hasOwn(FILTER_OPTIONS.color, color) ? color : null;
+  const colors = S.state?.color_overrides?.[S.carId];
+  if (!colors) return null;
+  const valid = (id) => Object.hasOwn(FILTER_OPTIONS.color, colors[id]);
+  // An ad without its own color takes the one set on another ad of the same car.
+  const id = valid(row.id) ? row.id : sameCar(row.id)?.find((ad) => valid(ad.id))?.id;
+  return id ? colors[id] : null;
 }
 
 function localCorrections() {
@@ -855,15 +875,30 @@ function localCorrections() {
   } catch { return {}; }
 }
 
+// The ad's own values, completed by those of the same car's other ads. A name stays with its one ad.
 function manualFields(row) {
-  return S.state?.listing_overrides?.[S.carId]?.[row.id] || {};
+  const byAd = S.state?.listing_overrides?.[S.carId];
+  if (!byAd) return {};
+  const fields = { ...byAd[row.id] };
+  for (const ad of sameCar(row.id) || []) {
+    for (const [key, value] of Object.entries(byAd[ad.id] || {})) {
+      if (key !== "title" && !Object.hasOwn(fields, key)) fields[key] = value;
+    }
+  }
+  return fields;
+}
+
+/** The scan plus what the same car's other ads state, without any manual value. */
+function scannedListing(row) {
+  const facts = sharedFacts(row, sameCar(row.id));
+  return Object.keys(facts).length ? { ...row, ...facts } : row;
 }
 
 // Apply only display fields. The scan, original ad ID, price and history stay untouched.
 function correctedListing(row) {
-  const fields = manualFields(row);
-  if (!Object.keys(fields).length) return row;
-  const listing = { ...row };
+  const scanned = scannedListing(row), fields = manualFields(row);
+  if (!Object.keys(fields).length) return scanned;
+  const listing = { ...scanned };
   if (fields.title) {
     listing.bhp = powerBhp(row); // A display name should not change power inferred from the original ad.
     listing.title = fields.title;
@@ -877,28 +912,48 @@ function correctedListing(row) {
   for (const key of ["mileage", "country", "year"]) {
     if (fields[key] != null) listing[key] = fields[key];
   }
+  const list = car()?.series_list || [];
+  const series = list.find((x) => x.key === fields.series);
+  if (series) {
+    listing.series = series.key;
+    listing.series_estimated = false;
+  }
+  if (series || fields.group) {
+    // A version belongs to one series. The scanned one only survives in the scanned series.
+    const group = list.find((x) => x.key === listing.series)?.groups?.find((g) => g.key === fields.group);
+    if (group) Object.assign(listing, { group: group.key, group_label: group.label });
+    else if (listing.series !== scanned.series) Object.assign(listing, { group: null, group_label: null });
+  }
+  if (Object.hasOwn(FILTER_OPTIONS.drive, fields.drive)) listing.drive = fields.drive;
+  // The readable label also reads back as its key in listingChoice.
+  for (const key of ["gear", "fuel"]) {
+    if (Object.hasOwn(FILTER_OPTIONS[key], fields[key])) listing[key] = FILTER_OPTIONS[key][fields[key]];
+  }
   return listing;
 }
 
 // One read-modify-write for the whole form. A null value restores that field to the latest scan.
-async function saveCorrections(carId, listingId, changes) {
+// ids are all ads of the car, the edited one first. Only that one takes the name.
+async function saveCorrections(carId, ids, changes) {
   if (changes.color != null && !Object.hasOwn(FILTER_OPTIONS.color, changes.color)) throw new Error("Choose an exterior color.");
   function update(cfg) {
     const { color, ...details } = changes;
-    if (color !== undefined) {
-      const colors = (cfg.color_overrides ||= {});
-      if (color === null) {
-        delete colors[carId]?.[listingId];
-        if (!Object.keys(colors[carId] || {}).length) delete colors[carId];
-      } else {
-        (colors[carId] ||= {})[listingId] = color;
+    for (const listingId of ids) {
+      if (color !== undefined) {
+        const colors = (cfg.color_overrides ||= {});
+        if (color === null) {
+          delete colors[carId]?.[listingId];
+          if (!Object.keys(colors[carId] || {}).length) delete colors[carId];
+        } else {
+          (colors[carId] ||= {})[listingId] = color;
+        }
       }
-    }
-    if (Object.keys(details).length) {
+      const entries = Object.entries(details).filter(([key]) => key !== "title" || listingId === ids[0]);
+      if (!entries.length) continue;
       const byCar = (cfg.listing_overrides ||= {});
       const ads = (byCar[carId] ||= {});
       const values = (ads[listingId] ||= {});
-      for (const [key, value] of Object.entries(details)) {
+      for (const [key, value] of entries) {
         if (value === null) delete values[key];
         else values[key] = value;
       }
@@ -928,10 +983,11 @@ function openPaintDialog(listing, title, source) {
   const carId = S.carId, current = listingChoice(listing, "color");
   const dialog = $("#paint-dialog"), form = $("#paint-form"), error = $("#paint-error");
   const save = $("#paint-save"), restore = $("#paint-restore");
+  const ids = carAdIds(listing), sites = otherSites(ids);
   $("#paint-listing").textContent = [title, source].filter(Boolean).join(" · ");
   $("#paint-note").textContent = locked ? "Add a GitHub token in Settings to edit this color."
-    : GH.on ? "Changes apply only to this ad and are public on GitHub."
-    : "Changes apply only to this ad in this browser.";
+    : GH.on ? (sites ? `Also changes this car on ${sites}. Changes are public on GitHub.` : "Changes apply only to this ad and are public on GitHub.")
+    : sites ? `Also changes this car on ${sites}, in this browser only.` : "Changes apply only to this ad in this browser.";
   save.textContent = locked ? "Open settings" : "Save color";
   $("#paint-options").innerHTML = Object.keys(FILTER_OPTIONS.color).map((color) => `
     <label><input type="radio" name="paint" value="${color}" required ${locked ? "disabled" : ""} ${color === current ? "checked" : ""}>
@@ -946,7 +1002,7 @@ function openPaintDialog(listing, title, source) {
     save.textContent = "Saving…";
     error.textContent = "";
     try {
-      await saveCorrections(carId, listing.id, { color });
+      await saveCorrections(carId, ids, { color });
       dialog.close();
       renderTab();
       const button = document.querySelector(`[data-listing="${CSS.escape(listing.id)}"]`);
@@ -1316,8 +1372,8 @@ function listingTitle(l) {
 // The form covers its card in the grid. Keep it alive through sorting, filtering, background updates and the other views.
 let activeEditor = null;
 const EDIT_FIELDS = {
-  title: "Car name", year: "Build year", mileage: "Mileage (km)",
-  bhp: "Bhp", color: "Color", country: "Country",
+  title: "Car name", series: "Series", group: "Version", year: "Build year", mileage: "Mileage (km)",
+  bhp: "Bhp", color: "Color", drive: "Steering", gear: "Transmission", fuel: "Fuel", country: "Country",
 };
 
 // The opaque form covers the card, so its content only has to be out of reach. Never hide it with a CSS :has() rule:
@@ -1346,40 +1402,69 @@ function openListingEditor(card, listing) {
 
   const carId = S.carId, id = listing.id, locked = readOnly();
   const original = S.listings.find((row) => row.id === id);
+  const scanned = scannedListing(original);
   const automatic = {
-    title: listingTitle(original), year: original.year, mileage: original.mileage,
-    bhp: powerBhp(original), color: listingChoice(original, "color", true), country: original.country,
+    title: listingTitle(original), series: scanned.series || "", group: scanned.group || "", year: original.year,
+    mileage: original.mileage, bhp: powerBhp(original), color: listingChoice(original, "color", true),
+    drive: listingChoice(scanned, "drive"), gear: listingChoice(scanned, "gear"), fuel: listingChoice(scanned, "fuel"),
+    country: scanned.country,
   };
   const saved = { ...manualFields(listing), color: paintOverride(listing) };
+  const ids = carAdIds(listing), sites = otherSites(ids);
+  const list = car()?.series_list || [];
+  const groupsOf = (key) => list.find((x) => x.key === key)?.groups || [];
+  const series = list.some((x) => x.key === saved.series) ? saved.series : automatic.series;
+  const savedGroup = (key) => groupsOf(key).some((g) => g.key === saved.group) ? saved.group : null;
+  const automaticGroup = (key) => (key === automatic.series && groupsOf(key).some((g) => g.key === automatic.group) ? automatic.group : "");
+  // "Unknown" is only a choice where the scan does not know the answer either.
+  const open = (known, options) => (known ? options : [["", "Unknown"], ...options]);
+  const versions = (key) => open(automaticGroup(key), groupsOf(key).map((g) => [g.key, g.label]));
   const countries = new Map(filterOptions("country"));
   if (original.country && !countries.has(original.country)) countries.set(original.country, original.country);
   const choices = {
-    country: [["", "Unknown"], ...countries],
+    series: open(list.some((x) => x.key === automatic.series), list.map((x) =>
+      [x.key, x.key === automatic.series && scanned.series_estimated ? `${x.label} (estimated)` : x.label])),
+    group: versions(series),
     color: Object.entries(FILTER_OPTIONS.color),
+    drive: open(automatic.drive, Object.entries(FILTER_OPTIONS.drive)),
+    gear: open(automatic.gear, Object.entries(FILTER_OPTIONS.gear)),
+    fuel: open(automatic.fuel, Object.entries(FILTER_OPTIONS.fuel)),
+    country: [["", "Unknown"], ...countries],
   };
+  const values = {
+    ...automatic, ...Object.fromEntries(Object.entries(saved).filter(([, value]) => value != null)),
+    series, group: savedGroup(series) ?? automaticGroup(series),
+  };
+  for (const key of ["drive", "gear", "fuel"]) if (!Object.hasOwn(FILTER_OPTIONS[key], values[key])) values[key] = automatic[key];
+  const absent = { series: !list.length, group: !list.some((x) => x.groups?.length) };
+  // "Series 1 (estimated)" does not fit beside the version.
+  const wide = { series: absent.group || scanned.series_estimated, group: scanned.series_estimated };
+  const optionsHtml = (options, value) => options.map(([code, name]) =>
+    `<option value="${esc(code)}" ${code === value ? "selected" : ""}>${esc(name)}</option>`).join("");
+  const shownAutomatic = (key) => choices[key]?.find(([code]) => code === automatic[key])?.[1] ?? automatic[key] ?? "Unknown";
   const form = document.createElement("form");
   form.className = "listing-editor";
   form.tabIndex = -1; // Escape keeps working after a click beside the fields.
   form.setAttribute("aria-label", "Edit listing");
   form.innerHTML = `
-    <div class="edit-fields">${Object.entries(EDIT_FIELDS).map(([key, label]) => {
-      const value = saved[key] ?? automatic[key] ?? "";
+    <div class="edit-fields">${Object.entries(EDIT_FIELDS).filter(([key]) => !absent[key]).map(([key, label]) => {
+      const value = values[key] ?? "";
       const attrs = key === "title" ? 'type="text"' : 'type="number" inputmode="numeric" step="1" ' +
         (key === "year" ? 'min="1000" max="9999"' : key === "bhp" ? 'min="1"' : 'min="0"');
       const control = choices[key]
-        ? `<select class="select" id="edit-${key}" name="${key}">${choices[key].map(([code, name]) =>
-            `<option value="${esc(code)}" ${code === value ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>`
+        ? `<select class="select" id="edit-${key}" name="${key}">${optionsHtml(choices[key], value)}</select>`
         : `<input id="edit-${key}" name="${key}" ${attrs} value="${esc(value)}" placeholder="–" autocomplete="off">`;
-      return `<div class="edit-field">
+      return `<div class="edit-field${wide[key] ? " wide" : ""}" data-field="${key}">
         <div><label for="edit-${key}">${label}</label>
           ${!locked && saved[key] != null ? `<button type="button" data-restore="${key}" aria-label="Restore automatic ${label.toLowerCase()}"
-            title="Use ${esc(automatic[key] ?? "Unknown")} from the latest scan">${ICON.restore}</button>` : ""}
+            title="Use ${esc(shownAutomatic(key) || "Unknown")} from the latest scan">${ICON.restore}</button>` : ""}
         </div>${control}
       </div>`;
     }).join("")}
       <p class="form-error" role="alert"></p>
       <p class="muted small">${locked ? "Add a GitHub token in Settings to edit this listing." :
-        GH.on ? "Only this ad will change. Edits are public on GitHub." : "Edits apply to this ad in this browser."}</p>
+        GH.on ? `${sites ? `Also changes this car on ${esc(sites)}, except the name.` : "Only this ad will change."} Edits are public on GitHub.` :
+        sites ? `Also changes this car on ${esc(sites)} in this browser, except the name.` : "Edits apply to this ad in this browser."}</p>
     </div>
     <div class="edit-actions">
       <button type="button" class="btn btn-ghost edit-cancel">Cancel</button>
@@ -1389,7 +1474,18 @@ function openListingEditor(card, listing) {
 
   const controls = [...form.querySelectorAll("input, select")], error = $(".form-error", form);
   const initial = new Map(controls.map((input) => [input.name, input.value.trim()]));
-  const restore = new Set();
+  const restore = new Set(), touched = new Set();
+  const pickedSeries = form.elements.namedItem("series"), version = form.elements.namedItem("group");
+  // The versions on offer are those of the series now picked in the form.
+  const showVersions = () => {
+    if (!version) return;
+    const key = pickedSeries.value;
+    version.innerHTML = optionsHtml(versions(key), savedGroup(key) ?? automaticGroup(key));
+    version.disabled = locked || !key;
+    restore.delete("group");
+    touched.delete("group");
+  };
+  if (version) version.disabled = !series;
   const cancel = () => {
     const button = $(".edit-listing", form.closest(".card"));
     closeListingEditor();
@@ -1399,13 +1495,20 @@ function openListingEditor(card, listing) {
     button.onclick = () => {
       const key = button.dataset.restore;
       const input = form.elements.namedItem(key);
-      input.value = automatic[key] ?? "";
+      if (key === "series") {
+        input.value = automatic.series;
+        showVersions();
+      } else input.value = key === "group" ? automaticGroup(pickedSeries.value) : automatic[key] ?? "";
       restore.add(key);
       button.hidden = true;
       input.focus();
     };
   }
-  form.oninput = (event) => restore.delete(event.target.name);
+  form.oninput = (event) => {
+    restore.delete(event.target.name);
+    touched.add(event.target.name);
+    if (event.target === pickedSeries) showVersions();
+  };
   form.onkeydown = (event) => { if (event.key === "Escape") cancel(); };
   $(".edit-cancel", form).onclick = cancel;
   if (locked) {
@@ -1419,7 +1522,11 @@ function openListingEditor(card, listing) {
     for (const input of controls) {
       const key = input.name, value = input.value.trim();
       if (restore.has(key)) changes[key] = null;
-      else if (value !== initial.get(key)) {
+      else if (key === "group") {
+        // Only a picked version is stored. A saved one of another series is dropped.
+        if (touched.has(key) && value !== initial.get(key)) changes[key] = value || null;
+        else if (saved.group && !savedGroup(pickedSeries.value)) changes[key] = null;
+      } else if (value !== initial.get(key)) {
         if (key === "country") changes[key] = value;
         else if (!value) changes[key] = null;
         else changes[key] = input.type === "number" ? input.valueAsNumber : value;
@@ -1431,7 +1538,7 @@ function openListingEditor(card, listing) {
     form.inert = true;
     submit.textContent = "Saving…";
     try {
-      await saveCorrections(carId, id, changes);
+      await saveCorrections(carId, ids, changes);
       if (activeEditor?.form === form) closeListingEditor();
       if (S.carId === carId && S.tab === "listings") {
         renderTab();
@@ -1450,7 +1557,8 @@ function openListingEditor(card, listing) {
   };
   activeEditor = { carId, id, form };
   attachEditor(card);
-  const first = locked ? $(".edit-settings", form) : form.elements.namedItem("title");
+  // A car without a series most likely needs one, and a select does not open a phone's keyboard.
+  const first = locked ? $(".edit-settings", form) : pickedSeries && !series ? pickedSeries : form.elements.namedItem("title");
   // A card that is taller than the window can leave the first control out of view.
   for (const node of [card, first]) node.scrollIntoView({ block: "nearest" });
   first.focus({ preventScroll: true });

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { groupListings } = require("../static/grouping.js");
+const { groupListings, sameCarAds, sharedFacts } = require("../static/grouping.js");
 
 let n = 0;
 const ad = (source, year, mileage, price, more) => ({ id: `${source}:${++n}`, source, year, mileage, price,
@@ -103,6 +103,7 @@ test("the card keeps the best ad and its first row's place", () => {
 });
 
 test("AutoUncle can repeat one car, other sites cannot", () => {
+  assert(joins(ad("autouncle", 2016, 55260, 42395), ad("autouncle", 2016, 55260, 42395, blue)), "exact copy");
   assert(joins(ad("autouncle", 2016, 55260, 42395, blue), ad("autouncle", 2016, 55260, 41900, blue)));
   assert(!joins(ad("autouncle", 2016, 55260, 42395), ad("autouncle", 2016, 55260, 41900)), "no paint stated");
   assert(!joins(ad("autouncle", 2016, 55000, 42395, blue), ad("autouncle", 2016, 55000, 41900, blue)), "round mileage");
@@ -117,4 +118,114 @@ test("a manual color outranks the advertised one", () => {
   const rows = [ad("a", 2004, 85429, 13450, blue), ad("b", 2004, 85429, 14450, red)];
   assert.equal(groupListings(rows).length, 2);
   assert.equal(groupListings(rows, (r) => r.source === "b" ? "Blue" : null).length, 1);
+});
+
+const estimated = { series: "S2", series_estimated: true };
+
+test("a series estimated from the year never conflicts", () => {
+  const s3 = { series: "S3" };
+  assert(joins(ad("autouncle", 2010, 50186, 39990, estimated), ad("largus", 2010, 50186, 39990, s3)));
+  assert(!joins(ad("autouncle", 2010, 50186, 39990, { series: "S2" }), ad("largus", 2010, 50186, 39990, s3)));
+});
+
+test("across countries only an exact copy is the same car", () => {
+  const fr = { country: "FR" }, nl = { country: "NL" };
+  const pair = (x, y, source = "autouncle") =>
+    joins(ad(source, 2004, 85429, 14450, { ...fr, ...x }), ad("b", 2004, 85429, 14450, { ...nl, ...y }));
+  assert(pair());
+  assert(pair(blue, {}));
+  assert(!pair(blue, red));
+  assert(!pair({ drive: "LHD" }, { drive: "RHD" }));
+  assert(!pair({ series: "S2" }, { series: "S3" }));
+  assert(!pair({ country: "" }, {}));
+  assert(!joins(ad("a", 2004, 85429, 14450, fr), ad("b", 2004, 85429, 14449, nl)));
+  assert(!joins(ad("a", 2004, 85429, 14450, fr), ad("b", 2004, 85430, 14450, nl)));
+  assert(!joins(ad("a", null, 85429, 14450, fr), ad("b", null, 85429, 14450, nl)));
+  assert(!joins(ad("a", null, 85429, 14450, fr), ad("b", 2004, 85429, 14450, nl)));
+  assert(!joins(ad("a", 2004, 499, 14450, fr), ad("b", 2004, 499, 14450, nl)));
+  assert(!joins(ad("a", 2004, 89000, 14450, fr), ad("b", 2004, 89000, 14450, { ...nl, ...blue })));
+  assert(joins(ad("a", 2004, 89000, 14450, { ...fr, ...blue }), ad("b", 2004, 89000, 14450, { ...nl, ...blue })));
+  // Two AutoUncle sites repeating one ad.
+  assert(joins(ad("autouncle", 2004, 85429, 14450, fr), ad("autouncle", 2004, 85429, 14450, nl)));
+  assert(!joins(ad("autouncle", 2004, 85429, 14450, fr), ad("autouncle", 2004, 85429, 14000, nl)));
+});
+
+test("a match across countries never takes the place of one at home", () => {
+  const home = ad("a", 2004, 85429, 14450, red), other = ad("b", 2004, 85429, 14000, red);
+  const abroad = ad("c", 2004, 85429, 14450, { country: "DE" });
+  assert.deepStrictEqual(grouped([abroad, home, other]), [[home.id, other.id].sort()]);
+});
+
+test("one ad posted twice on a site is one car", () => {
+  const full = { title: "Lotus Elise S1 MMC", version: "1.8 120cv", seller: "Carsup" };
+  const twice = (x = {}, y = {}, km = 71600) =>
+    joins(ad("a", 1997, km, 34000, { ...full, ...x }), ad("a", 1997, km, 34000, { ...full, ...y }));
+  assert(twice());
+  assert(twice({ seller: "" }, {}));
+  assert(twice({ series: "S1" }, estimated));
+  for (const title of ["Lotus Elise", "1997 Lotus Elise", "Lotus Elise -"]) {
+    assert(!twice({ title, version: "" }, { title, version: "" }), title);
+  }
+  assert(!twice({}, { title: "Lotus Elise S1" }));
+  assert(!twice({}, { version: "1.8" }));
+  assert(!twice({}, { seller: "Other" }));
+  assert(!twice(blue, red));
+  assert(!twice({ drive: "LHD" }, { drive: "RHD" }));
+  assert(!twice({ series: "S1" }, { series: "S2" }));
+  assert(!twice({}, {}, 400));
+  assert(!joins(ad("a", null, 71600, 34000, full), ad("a", null, 71600, 34000, full)));
+  assert(!joins(ad("a", 1997, 71600, 34000, full), ad("a", 1997, 71600, 33999, full)));
+  assert(!joins(ad("a", 1997, 71600, 34000, full), ad("a", 1997, 71601, 34000, full)));
+  // Across countries the seller may differ.
+  assert(twice({ country: "FR" }, { country: "BE", seller: "Other" }));
+  assert(!twice({ country: "FR" }, { country: "BE" }, 89000), "round mileage without paint");
+  // Both copies join the other sites' ads of the car.
+  const rows = [ad("a", 1997, 71600, 34000, full), ad("a", 1997, 71600, 34000, full), ad("b", 1997, 71600, 34000)];
+  assert.deepStrictEqual(grouped(rows), [rows.map((r) => r.id).sort()]);
+});
+
+test("without a year on one ad a small mileage difference is allowed at the same price", () => {
+  assert(joins(ad("a", null, 66080, 18750), ad("b", 2002, 66047, 18750)));
+  assert(!joins(ad("a", null, 66080, 18750), ad("b", 2002, 66047, 18751)));
+  assert(!joins(ad("a", null, 66080, 18750), ad("b", null, 66047, 18750)));
+  assert(!joins(ad("a", null, 66410, 18995), ad("b", 2002, 66305, 18995)));
+  assert(!joins(ad("a", null, 66000, 18750), ad("b", 2002, 66047, 18750)));
+  assert(!joins(ad("a", null, 400, 18750), ad("b", 2002, 401, 18750)));
+  assert(!joins(ad("a", null, 66080, 18750, blue), ad("b", 2002, 66047, 18750, red)));
+});
+
+test("sameCarAds lists every ad of a car with several", () => {
+  const a = ad("a", 2004, 85429, 14450), b = ad("b", 2004, 85429, 14450), alone = ad("a", 2001, 5000, 1);
+  const map = sameCarAds([b, alone, a]);
+  assert.deepStrictEqual([...map.keys()].sort(), [a.id, b.id].sort());
+  assert.deepStrictEqual(map.get(a.id), [a, b].sort((x, y) => x.id < y.id ? -1 : 1));
+  assert.strictEqual(map.get(a.id), map.get(b.id));
+});
+
+test("an ad borrows a stated series and a real country", () => {
+  const s3 = { series: "S3", series_estimated: false, engine: "toyota", group: "s3-s", group_label: "S" };
+  const guess = ad("autouncle", 2010, 50186, 39990, { ...estimated, group: "s2-other", country: "NL", city: "X" });
+  const bare = ad("largus", 2010, 50186, 39990, { ...s3, group: null, group_label: null, country: "FR" });
+  const full = ad("seller", 2010, 50186, 39990, { ...s3, country: "FR" });
+  assert.deepStrictEqual(sharedFacts(guess, [guess, bare, full]), { ...s3, country: "FR", city: "" });
+  assert.deepStrictEqual(sharedFacts(guess, undefined), {});
+  assert.deepStrictEqual(sharedFacts(full, [guess, full]), {});
+  // The same series only loses the estimate and keeps its own group.
+  const s2 = ad("b", 2010, 50186, 39990, { series: "S2", group: "s2-toy-r" });
+  assert.deepStrictEqual(sharedFacts({ ...guess, source: "a" }, [guess, s2]), { series_estimated: false });
+  // Disagreement, or only estimates, shares nothing.
+  assert.deepStrictEqual(sharedFacts({ ...guess, source: "a" }, [guess, s2, full]), {});
+  assert.deepStrictEqual(sharedFacts({ ...guess, source: "a" }, [guess, { ...s2, series_estimated: true }]), {});
+  // Sellers in two countries, or a country already right, leave the country alone.
+  const de = ad("b", 2010, 50186, 39990, { country: "DE" });
+  assert.deepStrictEqual(sharedFacts({ ...guess, series: "S3", series_estimated: false }, [guess, full, de]), {});
+  assert.deepStrictEqual(sharedFacts({ ...guess, series: "S3", series_estimated: false, country: "FR" }, [full]), {});
+});
+
+test("the shared country keeps a car on one card", () => {
+  const rows = [ad("autouncle", 1998, 157528, 22900, { country: "FR" }), ad("autouncle", 1998, 157528, 22900, { country: "DE", ...blue }),
+    ad("classictrader", 1998, 157528, 22900, { country: "DE", ...blue })];
+  const cars = sameCarAds(rows), shown = rows.map((r) => ({ ...r, ...sharedFacts(r, cars.get(r.id)) }));
+  assert.deepStrictEqual(shown.map((r) => r.country), ["DE", "DE", "DE"]);
+  assert.equal(groupListings(shown).length, 1);
 });

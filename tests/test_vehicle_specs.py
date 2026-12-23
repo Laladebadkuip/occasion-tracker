@@ -43,6 +43,19 @@ class VehicleSpecsTest(unittest.TestCase):
                 self.assertEqual(got["bhp"], bhp)
                 self.assertEqual(got["bhp_estimated"], bhp is not None)
 
+    def test_estimated_s1_does_not_narrow_power(self):
+        for extra in (dict(year=1999), dict(year=1998, version="111S"), dict(year=1998, title="Elise Sport 135"),
+                      dict(year=1997), dict(year=1999, version="1.8"), dict(year=1998, version="111R")):
+            ad = {"make": "Lotus", "model": "Elise", "title": "Lotus Elise", **extra}
+            with self.subTest(**extra):
+                self.assertEqual(specs(dict(ad, series="S1", series_estimated=True)), specs(ad))
+        ad = {"make": "Lotus", "model": "Elise", "title": "Lotus Elise", "year": 1999}
+        self.assertIsNone(specs(dict(ad, series="S1", series_estimated=True))["bhp"])
+        self.assertEqual(specs(dict(ad, series="S1", series_estimated=False))["bhp"], 118)
+        # A year-only S2 or S3 still counts.
+        ad = {"make": "Lotus", "model": "Elise", "title": "Elise 220", "year": 2017}
+        self.assertEqual(specs(dict(ad, series="S3", series_estimated=True))["bhp"], 217)
+
     def test_no_estimate(self):
         for title in ("Lotus Elise", "Elise 111S", "Elise S1 Honda K20", "Elise S1 Sport 160",
                       "Elise S2", "Elise S3", "Elise S1 S2", "Audi S1", "Porsche 1.6"):

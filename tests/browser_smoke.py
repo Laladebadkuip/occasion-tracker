@@ -248,11 +248,13 @@ def check_editor_layer(page, cards, width):
       const fields = form.querySelector('.edit-fields');
       return {
         gap: [own.left - card.left, own.top - card.top, card.right - own.right, card.bottom - own.bottom],
+        // The fields scroll up and down inside the form; only the buttons must be in view at once.
         outside: [...form.querySelectorAll('label, input, select, button, p')].filter(node => {
           const box = node.getBoundingClientRect();
-          return box.width && (box.left < own.left || box.right > own.right || box.top < own.top || box.bottom > own.bottom);
+          return box.width && (box.left < own.left || box.right > own.right ||
+            !fields.contains(node) && (box.top < own.top || box.bottom > own.bottom));
         }).map(node => node.outerHTML),
-        scrolls: fields.scrollHeight > fields.clientHeight || fields.scrollWidth > fields.clientWidth,
+        sideways: fields.scrollWidth > fields.clientWidth,
         background: getComputedStyle(form).backgroundColor,
         reachable: [...form.parentElement.children].filter(node => node !== form && !node.inert).map(node => node.className),
         // Safari can leave content hidden after the editor closes, so the covered content must never be hidden.
@@ -263,7 +265,7 @@ def check_editor_layer(page, cards, width):
       };
     }""")
     assert all(0 <= gap <= 1.01 for gap in layer["gap"]), (width, layer["gap"], "the editor should cover the card")
-    assert not layer["outside"] and not layer["scrolls"], (width, layer)
+    assert not layer["outside"] and not layer["sideways"], (width, layer)
     assert layer["background"].startswith("rgb("), (width, layer["background"], "the editor should be opaque")
     assert not layer["reachable"] and not layer["hidden"] and not layer["through"], (width, layer)
     page.keyboard.press("Escape")
@@ -797,7 +799,7 @@ def check_listing_edits(page, cards, width, writes):
     expect(editor.locator("[data-restore]")).to_have_count(6)
     crowded = editor.locator(".edit-field").evaluate_all("""fields => fields.filter(field => {
       const label = field.querySelector('label'), restore = field.querySelector('[data-restore]');
-      return label.scrollWidth > label.clientWidth || label.getBoundingClientRect().right > restore.getBoundingClientRect().left;
+      return label.scrollWidth > label.clientWidth || restore && label.getBoundingClientRect().right > restore.getBoundingClientRect().left;
     }).map(field => field.textContent)""")
     assert not crowded, (width, crowded, "a label runs into its reset arrow")
     editor.locator(".edit-cancel").click()
@@ -939,6 +941,219 @@ def check_github_edits(browser, width, *, listing_edits=False):
         page.close()
 
 
+SERIES = [dict(key=key, label=f"Series {key[1]}", groups=[dict(key=g, label=name) for g, name in groups]) for key, groups in (
+    ("S1", [("s1-std", "Standard 1.8"), ("s1-111s", "111S / VVC")]),
+    ("S2", [("s2-rover", "Rover 1.8"), ("s2-toy-r", "Toyota 111R / R")]),
+    ("S3", [("s3-final", "Sport 240 / Final Edition")]))]
+# one:10 and two:11 are one car without a series; the others state theirs, or have it estimated from the year.
+TWIN = dict(COMMON, title="Lotus Elise Twin", year=2005, mileage=31234, country="NL", bhp=None)
+KNOWN = dict(COMMON, country="NL", drive="LHD", gear="Automatic", fuel="Petrol", bhp=None)
+LABEL_ROWS = [
+    dict(TWIN, id="one:10"),
+    dict(TWIN, id="two:11", source="two", source_name="Two"),
+    dict(KNOWN, id="one:12", title="Lotus Elise Rover", year=2002, mileage=52000, series="S2", group="s2-rover",
+         group_label="Rover 1.8", first_seen=900),
+    dict(KNOWN, id="one:13", title="Lotus Elise Early", year=1998, mileage=61000, series="S1", series_estimated=True,
+         group="s1-std", group_label="Standard 1.8", first_seen=800),
+]
+
+
+def check_labels(browser, width):
+    """Label a car by hand: tabs, filters, every ad of the same car, ads found later, and the form's layout."""
+    touch = width < 500
+    page = browser.new_page(viewport={"width": width, "height": 800}, has_touch=touch, is_mobile=touch)
+    page.set_default_timeout(6000)
+    page.add_init_script("localStorage.setItem('ot_token', 'fake-token')")
+    config = {"cars": [CAR], "interval": "hour"}
+    rows = [dict(row) for row in LABEL_ROWS]
+    car = dict(CAR, active=4, source_status=SITES, series_list=SERIES)
+    writes, errors = [], []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+
+    def route(r):
+        req = r.request
+        url = urlsplit(req.url)
+        name = Path(url.path).name
+        if url.hostname == "demo.github.io" and req.method == "GET":
+            return serve(r, url.path)
+        if url.hostname != "api.github.com":
+            return r.abort()
+        headers = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, PUT",
+                   "Access-Control-Allow-Headers": "authorization, content-type, x-github-api-version"}
+        if req.method == "OPTIONS":
+            return r.fulfill(status=204, headers=headers)
+        if req.method == "GET" and name == "runs":
+            return r.fulfill(json={"total_count": 0}, headers=headers)
+        if req.method == "GET" and name == "config.json" and req.headers["accept"] == "application/vnd.github+json":
+            content = base64.b64encode(json.dumps(config).encode()).decode()
+            return r.fulfill(json={"sha": str(len(writes)), "content": content}, headers=headers)
+        if req.method == "PUT" and name == "config.json":
+            writes.append(json.loads(base64.b64decode(req.post_data_json["content"])))
+            config.clear()
+            config.update(writes[-1])
+            return r.fulfill(json={}, headers=headers)
+        if req.method == "GET" and name in ("config.json", "state.json", "1.json"):
+            data = {"config.json": config, "state.json": dict(STATE, cars=[car], listings={"1": rows}),
+                    "1.json": {"prices": {}, "snapshots": []}}
+            return r.fulfill(json=data[name], headers=headers)
+        errors.append(f"Unexpected {req.method} {url.path}")
+        return r.abort()
+
+    page.route("**/*", route)
+    cards = page.locator("article.card")
+    twin = cards.filter(has=page.locator(".facts", has_text="31,234"))
+    editor = twin.locator(".listing-editor")
+
+    def field(name):
+        return editor.locator(f'[name="{name}"]')
+
+    def options(name):
+        return field(name).locator("option").all_text_contents()
+
+    def tabs(**counts):
+        names = dict(all="All", s1="Series 1", s2="Series 2", s3="Series 3", unknown="Unknown")
+        for key, count in counts.items():
+            button = page.locator(f'.seg-btn[aria-label="{names[key]} {count}"]')
+            expect(button).to_have_count(1 if count or key != "unknown" else 0)
+
+    def save():
+        count = len(writes)
+        editor.locator('[type="submit"]').click()
+        expect(editor).to_have_count(0)
+        assert len(writes) == count + 1, "one save should be one write"
+        return writes[-1].get("listing_overrides", {}).get("1", {})
+
+    def fits():
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (width, "horizontal overflow")
+        bad = editor.evaluate("""form => {
+          const fields = form.querySelector('.edit-fields'), own = form.getBoundingClientRect();
+          return [fields.scrollWidth > fields.clientWidth ? 'sideways scroll' : '',
+            ...[...fields.querySelectorAll('.edit-field')].filter(node => {
+              const box = node.getBoundingClientRect(), label = node.querySelector('label');
+              const restore = node.querySelector('[data-restore]');
+              return box.left < own.left || box.right > own.right || label.scrollWidth > label.clientWidth ||
+                restore && label.getBoundingClientRect().right > restore.getBoundingClientRect().left;
+            }).map(node => node.dataset.field)].filter(Boolean);
+        }""")
+        assert not bad, (width, bad)
+        order = editor.locator(".edit-field").evaluate_all("""nodes => {
+          const rows = {};
+          for (const node of nodes) (rows[node.offsetTop] ||= []).push(node.dataset.field);
+          return Object.values(rows);
+        }""")
+        assert order == [["title"], ["series", "group"], ["year", "mileage", "bhp"], ["color", "drive"],
+                         ["gear", "fuel"], ["country"]], (width, order)
+
+    try:
+        page.goto(PAGE)
+        load_font(page)
+        expect(cards).to_have_count(3)
+        tabs(all=4, s1=1, s2=1, unknown=2)
+
+        # An estimated series says so, and saving without a change writes nothing.
+        early = cards.filter(has_text="Lotus Elise Early")
+        early.locator(".edit-listing").click()
+        chosen = early.locator('[name="series"] option:checked')
+        expect(chosen).to_have_text("Series 1 (estimated)")
+        assert early.locator('[name="series"] option').count() == 3
+        expect(early.locator(".edit-fields p.small")).to_have_text("Only this ad will change. Edits are public on GitHub.")
+        early.locator('[type="submit"]').click()
+        expect(early.locator(".listing-editor")).to_have_count(0)
+        assert not writes
+
+        twin.locator(".edit-listing").click()
+        expect(field("series")).to_be_focused()
+        assert options("series") == ["Unknown", "Series 1", "Series 2", "Series 3"]
+        assert options("group") == ["Unknown"]
+        expect(field("group")).to_be_disabled()
+        expect(editor.locator(".edit-fields p.small")).to_have_text(
+            "Also changes this car on Two, except the name. Edits are public on GitHub.")
+        fits()
+        field("series").select_option("S1")
+        assert options("group") == ["Unknown", "Standard 1.8", "111S / VVC"]
+        field("title").fill("My twin")
+        for name, value in (("group", "s1-111s"), ("drive", "RHD"), ("gear", "semi"), ("fuel", "hybrid")):
+            field(name).select_option(value)
+        saved = save()
+        shared = dict(series="S1", group="s1-111s", drive="RHD", gear="semi", fuel="hybrid")
+        assert saved == {"one:10": dict(shared, title="My twin"), "two:11": shared}, saved
+        tabs(all=4, s1=3, s2=1, unknown=0)
+        expect(twin.locator(".facts span").last).to_have_attribute("title", "Hybrid · Semi-automatic · Right-hand drive")
+        page.locator('.seg-btn[aria-label="Series 1 3"]').click()
+        expect(cards).to_have_count(2)
+        page.locator("#qf2 .chip", has_text="111S / VVC").click()
+        expect(cards).to_have_count(1)
+        page.locator("#filter-reset").click()
+        page.locator("#filter-toggle").click()
+        for name, value in (("drive", "RHD"), ("gear", "semi"), ("fuel", "hybrid")):
+            page.locator(f'label:has(input[name="{name}"][value="{value}"])').click()
+            expect(twin).to_have_count(1)
+            expect(cards).to_have_count(1)
+            page.locator("#filter-reset").click()
+            expect(cards).to_have_count(3)
+
+        # The quick color dialog is for every ad of the car too.
+        twin.locator(".photo-paint button").click()
+        expect(page.locator("#paint-note")).to_have_text("Also changes this car on Two. Changes are public on GitHub.")
+        page.locator("#paint-options").get_by_text("Green", exact=True).click()
+        page.locator("#paint-save").click()
+        expect(page.locator("#paint-dialog")).to_be_hidden()
+        assert writes[-1]["color_overrides"] == {"1": {"one:10": "Green", "two:11": "Green"}}
+
+        # An ad of the same car that appears later inherits everything but the name.
+        count = len(writes)
+        rows.append(dict(TWIN, id="three:14", source="three", source_name="Three"))
+        car["active"] = 5
+        page.reload()
+        load_font(page)
+        expect(cards).to_have_count(3)
+        tabs(all=5, s1=4, s2=1)
+        expect(twin.locator(".more-ads")).to_have_text("+2")
+        page.locator("#group-matches").click()
+        expect(twin).to_have_count(3)
+        expect(twin.locator('.photo-paint[data-label="Green (manual)"]')).to_have_count(3)
+        expect(twin.locator(".title", has_text="My twin")).to_have_count(1)
+        later = twin.filter(has=page.locator(".source a", has_text="Three"))
+        expect(later.locator(".facts span").last).to_have_attribute("title", "Hybrid · Semi-automatic · Right-hand drive")
+        page.locator("#group-matches").click()
+        expect(cards).to_have_count(3)
+        assert len(writes) == count, "inheriting a label should not write"
+
+        # Another series drops the old version, on every ad of the car.
+        twin.locator(".edit-listing").click()
+        expect(field("series")).to_have_value("S1")
+        expect(field("group")).to_have_value("s1-111s")
+        expect(editor.locator(".edit-fields p.small")).to_contain_text("on Two and Three, except the name")
+        fits()
+        field("series").select_option("S2")
+        expect(field("group")).to_have_value("")
+        assert options("group") == ["Unknown", "Rover 1.8", "Toyota 111R / R"]
+        saved = save()
+        shared = dict(series="S2", drive="RHD", gear="semi", fuel="hybrid")
+        # Only the changed field is written; the later ad inherits the rest.
+        assert saved == {"one:10": dict(shared, title="My twin"), "two:11": shared, "three:14": {"series": "S2"}}, saved
+        tabs(all=5, s1=1, s2=4)
+
+        # The arrows return to the scan.
+        twin.locator(".edit-listing").click()
+        field("group").select_option("s2-toy-r")
+        editor.locator('[data-restore="series"]').click()
+        expect(field("series")).to_have_value("")
+        expect(field("group")).to_be_disabled()
+        editor.locator('[data-restore="drive"]').click()
+        expect(field("drive")).to_have_value("")
+        saved = save()
+        shared = dict(gear="semi", fuel="hybrid")
+        assert saved == {"one:10": dict(shared, title="My twin"), "two:11": shared}, saved
+        tabs(all=5, s1=1, s2=1, unknown=3)
+        assert not errors, errors
+        print(f"Verified manual labels at {width}px")
+    finally:
+        if errors:
+            print(errors)
+        page.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
@@ -949,5 +1164,7 @@ if __name__ == "__main__":
             check(browser, width, AUCTION_STATE)
         for width in (1280, 375):
             check_github_edits(browser, width)
+        for width in (1280, 390, 375, 320):
+            check_labels(browser, width)
         check_pull_refresh(browser)
         browser.close()

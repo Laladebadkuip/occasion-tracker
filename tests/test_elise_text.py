@@ -25,7 +25,8 @@ class AdTextTest(unittest.TestCase):
         self.assertEqual(hint(car.replace("88 kW", "90 kW")), "")
         for conflict in ("S2", "111R", "135R"):
             result = classify.classify_elise("Lotus Elise", conflict, 1998, "", hint(car))
-            self.assertNotEqual(result["series"], "S1")
+            # A conflicting variant leaves at most the estimate from the year, never a confirmed S1.
+            self.assertTrue(result["series"] != "S1" or result["series_estimated"], conflict)
         self.assertEqual(elise_text.page_hint("<dt>Code fabrikant</dt><dd>S1</dd>", "classictrader"), "S1")
 
     def test_power_does_not_override_identified_sport_160(self):

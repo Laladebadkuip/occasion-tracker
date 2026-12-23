@@ -11,7 +11,9 @@ def complete_matches(rows):
     for group in groups.values():
         if len(group) < 2 or len({r["source"] for r in group}) != len(group):
             continue
-        if any(len({r[k] for r in group if r.get(k)}) > 1 for k in ("series", "drive")):
+        # A series estimated from the year is no evidence.
+        series = {r["series"] for r in group if r.get("series") and not r.get("series_estimated")}
+        if len(series) > 1 or len({r["drive"] for r in group if r.get("drive")}) > 1:
             continue
         paints = {r["color"] for r in group if r.get("color") and not r.get("color_estimated")}
         ratings = {r["bhp"] for r in group if r.get("bhp") and not r.get("bhp_estimated")}
