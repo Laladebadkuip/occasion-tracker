@@ -17,6 +17,17 @@ class LotusForSaleTests(unittest.TestCase):
         self.assertEqual(got[0]["country"], "GB")
         self.assertEqual(got[0]["url"], "https://www.lotusforsale.com/ads/2005-lotus-elise/")
 
+    def test_reads_the_photo_from_the_card_background(self):
+        photo = "https://i0.wp.com/www.lotusforsale.com/wp-content/uploads/2026/07/906287.jpg?fit=745%2C559&ssl=1"
+        link = "https://www.lotusforsale.com/ads/1998-lotus-elise-s1/"
+        rows = parse(f'''<article id="post-80147" class="listing-item" role="article">
+          <a class="entry-thumbnail" href="{link}"><div style="background-image: url({photo});" class="item-cover has-image">
+          <span class="screen-reader-text">1998 Lotus Elise S1</span></div></a>
+          <div class="content-inner"><span class="post-price">£20,950.00</span>
+          <h2 class="h4 entry-title"><a href="{link}" rel="bookmark">1998 Lotus Elise S1</a></h2>
+          <img src="https://secure.gravatar.com/avatar/1"></div></article>''')
+        self.assertEqual([(r["title"], r["price"], r["image"]) for r in rows], [("1998 Lotus Elise S1", 20950, photo)])
+
     def test_separate_price_and_empty(self):
         rows = parse('<div class="post-block"><span>£ 19,900</span><a href="/ads/elise/">Elise S2</a></div>')
         self.assertEqual(rows[0]["price"], 19900)

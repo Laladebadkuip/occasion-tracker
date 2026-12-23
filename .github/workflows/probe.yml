@@ -1,4 +1,4 @@
-name: Temporary markup check
+name: Temporary photo check
 on:
   push:
     branches: [claude/project-thread-vh1fup]
@@ -15,23 +15,16 @@ jobs:
           git checkout -q --detach FETCH_HEAD
           pip install -q -r requirements.txt
           cat > /tmp/p.py <<'P'
-          import os, re, sys
+          import os, sys, urllib.request
           sys.path.insert(0, os.getcwd())
-          import time
-          from sources import _site, viabovag
-          squash = lambda s: re.sub(r"\s+", " ", str(s))
-          for s in ("elise-111s-2004-midnight-blue-track-day-prepared", "elise-111s-2003-magnetic-blue-with-touring-pack"):
-              try:
-                  doc = _site.soup(_site.fetch(f"https://www.clublotus.co.uk/classifieds/{s}/", "Club Lotus"))
-                  main = doc.select_one("main, #content, article") or doc
-                  print("PROBE club", s, len(str(main)), [squash(i)[:220] for i in main.select("img")][:10])
-                  print("BG", re.findall(r"url\([^)]*\)", str(main))[:6], "NOTE", [squash(x.get_text())[:160] for x in main.select("[class*=login], [class*=member], [class*=gallery], [class*=noimg]")][:6])
-              except Exception as e: print("PROBE club", repr(e))
-              time.sleep(2)
-          try:
-              doc = _site.soup(viabovag.http_get("https://www.viabovag.nl/auto/merk-lotus/model-elise/occasion", source="viaBOVAG"))
-              for a in [x for x in doc.select("a[href]") if viabovag.DETAIL.search(x["href"].split("?")[0])][:2]:
-                  print("PROBE bovag", squash(a.parent)[:3000])
-          except Exception as e: print("PROBE bovag", repr(e))
+          from sources import lotusforsale, viabovag
+          for m, c in ((lotusforsale, "GB"), (viabovag, "NL")):
+              try: rows = m.search({"make": "Lotus", "model": "Elise"}, [c], 1).listings
+              except Exception as e: print("PROBE", m.KEY, repr(e)); continue
+              for r in rows:
+                  try:
+                      with urllib.request.urlopen(urllib.request.Request(r["image"], headers={"User-Agent": "OccasionTracker/1.0"}), timeout=15) as i: got = i.status, i.headers["Content-Type"], len(i.read())
+                  except Exception as e: got = repr(e)
+                  print("PROBE", m.KEY, r["title"], r["image"], got)
           P
           python /tmp/p.py
