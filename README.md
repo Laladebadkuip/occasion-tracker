@@ -46,6 +46,7 @@ Keep the window open while you want listings to refresh. Close it to stop. Your 
 - Cars from an auction site carry an **Auction** tag. Filters > Listing type shows only auctions or only regular sales. A lot shows its current bid, estimate or sale price with the closing or sale date. Results of the last 12 months sit behind **Show sold**. Bids, estimates and results never count in the median price.
 - One car advertised on several sites appears as one card with a **+1** button. Ads match by country, year, mileage and price, allowing a price difference of up to 7% or a mileage difference of up to 0.3%, not both. The series, and for these looser matches also the color and steering side, must not contradict each other. Auctions are never grouped. **Show all ads** turns grouping off.
 - Price history and market statistics cover the complete search. The card button opens an individual ad’s price history.
+- In the iPhone Home Screen app, swipe down from the top of the page to load the latest results. Your filters stay as they are. It does not start a new scan; the circular arrow button does that.
 
 ## Sites
 

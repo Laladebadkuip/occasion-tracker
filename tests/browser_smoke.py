@@ -1,5 +1,6 @@
 """Exercise the GitHub Pages UI with fake data in a real browser, without GitHub credentials."""
 import base64
+import copy
 import json
 import os
 from pathlib import Path
@@ -54,12 +55,12 @@ AUCTION_STATE = dict(STATE, listings={"1": ROWS + AUCTIONS},
                      sources=STATE["sources"] + [{"key": "house", "name": "Auction House", "domain": "house.example"}])
 
 
-def serve(route, path):
+def serve(route, path, headers=None):
     """Answer a request for a page asset, adding the bundled font to the stylesheet."""
     name = "index.html" if path.endswith("/") else Path(path).name
     if name == "style.css":
-        return route.fulfill(body=STYLE, content_type="text/css; charset=utf-8")
-    return route.fulfill(path=ASSETS / name)
+        return route.fulfill(body=STYLE, content_type="text/css; charset=utf-8", headers=headers)
+    return route.fulfill(path=ASSETS / name, headers=headers)
 
 
 def load_font(page):
@@ -464,6 +465,251 @@ def check(browser, width, state=STATE):
         page.close()
 
 
+PULL_STANDALONE = "Object.defineProperty(navigator, 'standalone', {value: true});"
+# Every badge change is logged, so a brief flash of "pulling" cannot slip past a negative check.
+PULL_LOG = """window.__badge = [];
+new MutationObserver(records => records.forEach(r => {
+  if (r.target.id === 'pull-refresh') __badge.push(r.target.dataset.state || '');
+})).observe(document, {subtree: true, attributes: true, attributeFilter: ['data-state']});"""
+PULL_OLD = "Wed, 23 Dec 2026 10:00:00 GMT"
+PULL_NEW = "Wed, 23 Dec 2026 11:00:00 GMT"
+PULL_X, PULL_Y = 195, 300
+TOP = "() => { scrollTo(0, 0); }"
+
+
+def pull_route(net):
+    """Serve the dashboard from ASSETS and a mutable copy of STATE, and record every request the page makes."""
+    cors = {"Access-Control-Allow-Origin": "*"}
+
+    def route(request):
+        url = urlsplit(request.request.url)
+        method = request.request.method
+        is_page = url.path.endswith("/")
+        if url.hostname in ("fonts.googleapis.com", "fonts.gstatic.com"):  # the page's own font links, as in check()
+            return request.abort()
+        if url.hostname == "demo.github.io":
+            if method == "HEAD" and is_page:
+                net["heads"].append(url.path)
+                return request.fulfill(status=200, headers={"Last-Modified": net["modified"]})
+            if method != "GET" or not (is_page or (ASSETS / Path(url.path).name).is_file()):
+                net["errors"].append(f"unexpected {method} {url.path}")
+                return request.abort()
+            return serve(request, url.path, {"Last-Modified": net["modified"]} if is_page else None)
+        if url.hostname == "raw.githubusercontent.com" and method == "GET":
+            name = Path(url.path).name
+            if name == "state.json":
+                net["reads"] += 1
+                if net["fail"]:
+                    return request.fulfill(status=500, body="unavailable", headers=cors)
+                return request.fulfill(json=net["live"], headers=cors)
+            if name in ("config.json", "1.json"):
+                payload = {"config.json": {"cars": [CAR], "interval": "hour"}, "1.json": {"prices": {}, "snapshots": []}}
+                return request.fulfill(json=payload[name], headers=cors)
+        net["errors"].append(f"unexpected {method} {request.request.url}")
+        return request.abort()
+    return route
+
+
+def pull_page(browser, net, standalone=True):
+    page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, timezone_id="UTC")
+    page.set_default_timeout(6000)
+    if standalone:
+        page.add_init_script(PULL_STANDALONE)
+    page.add_init_script(PULL_LOG)
+    page.on("pageerror", lambda error: net["errors"].append(str(error)))
+    page.route("**/*", pull_route(net))
+    return page, page.context.new_cdp_session(page)
+
+
+def touch(cdp, kind, points=()):
+    cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y} for x, y in points]})
+
+
+def drag(cdp, x0, y0, x1, y1, steps=8):
+    """Move the finger in a straight line from (x0, y0) to (x1, y1)."""
+    for i in range(1, steps + 1):
+        touch(cdp, "touchMove", [(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)])
+
+
+def swipe(cdp, x, y, dx, dy, release=True):
+    """Put one finger down at (x, y), drag it by (dx, dy), and lift it unless release is false."""
+    touch(cdp, "touchStart", [(x, y)])
+    drag(cdp, x, y, x + dx, y + dy)
+    if release:
+        touch(cdp, "touchEnd")
+
+
+def badge_state(page, value):
+    """Wait until the badge shows this state; "" is idle."""
+    page.wait_for_function("value => (document.querySelector('#pull-refresh').dataset.state || '') === value",
+                           arg=value)
+
+
+def badge_log(page):
+    """Return every badge state since the last call, and clear the log."""
+    return page.evaluate("() => { const log = window.__badge.slice(); window.__badge.length = 0; return log; }")
+
+
+def settle(page):
+    """A pull that should start no read has no event to wait for, so give it time to start one."""
+    page.wait_for_timeout(400)
+
+
+def wait_for_heads(page, net, count):
+    for _ in range(60):
+        if len(net["heads"]) >= count:
+            return
+        page.wait_for_timeout(100)  # unlike time.sleep, this lets the mocked requests run
+    raise AssertionError(f"the page did not check for a newer dashboard: {net['heads']}")
+
+
+def check_pull_refresh(browser):
+    """Pull to refresh on the Home Screen app: real touches, the state file, the filters and the reload check."""
+    net = dict(reads=0, heads=[], errors=[], live=copy.deepcopy(STATE), fail=False, modified=PULL_OLD)
+    page, cdp = pull_page(browser, net)
+    try:
+        page.goto(PAGE)
+        load_font(page)
+        # A sideways swipe at the top is a browser back gesture on the empty first history entry.
+        # A same-document entry makes that gesture harmless, without a reload.
+        page.evaluate("history.pushState(null, '', location.href)")
+        cards = page.locator("article.card")
+        expect(cards).to_have_count(3)
+        assert "10:00:00" in page.evaluate("document.lastModified"), page.evaluate("document.lastModified")
+        page.evaluate("window.__marker = 'kept'")
+        badge = page.locator("#pull-refresh")
+        expect(badge).to_have_attribute("aria-hidden", "true")
+
+        # 1. A 60px pull shows "pulling". Releasing it is a no-op.
+        reads = net["reads"]
+        swipe(cdp, PULL_X, PULL_Y, 0, 60, release=False)
+        badge_state(page, "pulling")
+        touch(cdp, "touchEnd")
+        badge_state(page, "")
+        settle(page)
+        assert net["reads"] == reads, "a pull that stays short of ready read the state"
+
+        # 2. A 200px pull is "ready". Back up to 40px is "pulling" again. Releasing there is a no-op.
+        reads = net["reads"]
+        swipe(cdp, PULL_X, PULL_Y, 0, 200, release=False)
+        badge_state(page, "ready")
+        drag(cdp, PULL_X, PULL_Y + 200, PULL_X, PULL_Y + 40)
+        badge_state(page, "pulling")
+        touch(cdp, "touchEnd")
+        badge_state(page, "")
+        settle(page)
+        assert net["reads"] == reads, "a pull released below ready read the state"
+        # A second finger ends the pull.
+        swipe(cdp, PULL_X, PULL_Y, 0, 200, release=False)
+        badge_state(page, "ready")
+        touch(cdp, "touchStart", [(PULL_X, PULL_Y + 200), (PULL_X + 80, PULL_Y + 200)])
+        badge_state(page, "")
+        touch(cdp, "touchEnd")
+        settle(page)
+        assert net["reads"] == reads, "a pull with two fingers read the state"
+
+        # 3. With a filter and a changed state, a 200px pull reloads the data and keeps the filter and the page.
+        page.locator("#filter-toggle").click()
+        page.locator('label:has(input[name="country"][value="NL"])').click()
+        expect(cards).to_have_count(2)
+        page.evaluate(TOP)
+        net["live"]["generated"] = 1600
+        net["live"]["listings"]["1"].append(dict(COMMON, id="one:4", title="Lotus Elise H", first_seen=1600,
+                                                 country="NL", mileage=20000, bhp=150, year=2010))
+        reads, heads = net["reads"], len(net["heads"])
+        swipe(cdp, PULL_X, PULL_Y, 0, 200)
+        badge_state(page, "loading")
+        badge_state(page, "")
+        assert net["reads"] == reads + 1, (reads, net["reads"])
+        wait_for_heads(page, net, heads + 1)
+        expect(cards).to_have_count(3)
+        expect(cards.filter(has_text="Lotus Elise H")).to_have_count(1)
+        expect(page.locator('input[name="country"][value="NL"]')).to_be_checked()
+        assert page.evaluate("window.__marker") == "kept", "the pull reloaded the page"
+
+        # 4. Scrolled down, a pull does nothing.
+        page.evaluate("scrollTo(0, 300)")
+        assert page.evaluate("scrollY") == 300, "the page is too short to be scrolled down"
+        page.evaluate("window.__badge.length = 0")
+        reads = net["reads"]
+        swipe(cdp, PULL_X, PULL_Y, 0, 200)
+        settle(page)
+        assert set(badge_log(page)) <= {""}, "a pull below the top showed the badge"
+        assert net["reads"] == reads, "a pull below the top read the state"
+
+        # 5. A sideways swipe at the top does nothing.
+        page.evaluate(TOP)
+        reads = net["reads"]
+        swipe(cdp, PULL_X, PULL_Y, 200, 30)
+        settle(page)
+        assert set(badge_log(page)) <= {""}, "a sideways swipe showed the badge"
+        assert net["reads"] == reads, "a sideways swipe read the state"
+
+        # 6. With the settings dialog open, a pull does nothing.
+        page.locator("#settings").click()
+        expect(page.locator("#settings-dialog")).to_be_visible()
+        reads = net["reads"]
+        swipe(cdp, PULL_X, PULL_Y, 0, 200)
+        settle(page)
+        assert set(badge_log(page)) <= {""}, "a pull with a dialog open showed the badge"
+        assert net["reads"] == reads, "a pull with a dialog open read the state"
+        page.keyboard.press("Escape")
+        expect(page.locator("#settings-dialog")).to_be_hidden()
+
+        # 7. A failed state read shows the toast on every pull.
+        toast = page.locator("#toast")
+        net["fail"] = True
+        swipe(cdp, PULL_X, PULL_Y, 0, 200)
+        expect(toast).to_have_class(re.compile(r"\bshow\b"))
+        badge_state(page, "")
+        page.evaluate("document.querySelector('#toast').classList.remove('show')")
+        expect(toast).not_to_have_class(re.compile(r"\bshow\b"))
+        swipe(cdp, PULL_X, PULL_Y, 0, 200)
+        expect(toast).to_have_class(re.compile(r"\bshow\b"))
+        badge_state(page, "")
+        net["fail"] = False
+        assert page.evaluate("window.__marker") == "kept", "a failed read reloaded the page"
+
+        # 8. A newer Last-Modified on the page reloads it.
+        net["modified"] = PULL_NEW
+        with page.expect_navigation(timeout=10000):
+            swipe(cdp, PULL_X, PULL_Y, 0, 200)
+        load_font(page)
+        assert page.evaluate("window.__marker") is None, "the page was not reloaded"
+        expect(cards).not_to_have_count(0)
+        assert "11:00:00" in page.evaluate("document.lastModified"), page.evaluate("document.lastModified")
+
+        # 9. Nothing unexpected happened.
+        assert all(path.endswith("/occasion-tracker/") for path in net["heads"]), net["heads"]
+        assert not net["errors"], net["errors"]
+    finally:
+        if net["errors"]:
+            print(net["errors"])
+        page.close()
+
+    # Without navigator.standalone there is no badge, whatever the pull.
+    net = dict(reads=0, heads=[], errors=[], live=copy.deepcopy(STATE), fail=False, modified=PULL_OLD)
+    page, cdp = pull_page(browser, net, standalone=False)
+    try:
+        page.goto(PAGE)
+        load_font(page)
+        expect(page.locator("article.card")).to_have_count(3)
+        reads = net["reads"]
+        swipe(cdp, PULL_X, PULL_Y, 0, 200, release=False)
+        settle(page)
+        assert set(badge_log(page)) <= {""}, "the badge appeared outside the home screen app"
+        touch(cdp, "touchEnd")
+        settle(page)
+        assert set(badge_log(page)) <= {""}, "the badge appeared outside the home screen app"
+        assert net["reads"] == reads and not net["heads"], "a pull outside the home screen app made requests"
+        assert not net["errors"], net["errors"]
+    finally:
+        if net["errors"]:
+            print(net["errors"])
+        page.close()
+    print("Verified pull to refresh")
+
+
 REJECTED = "Rejected name"  # the mock API refuses to save this one
 
 
@@ -694,4 +940,5 @@ if __name__ == "__main__":
             check(browser, width, AUCTION_STATE)
         for width in (1280, 375):
             check_github_edits(browser, width)
+        check_pull_refresh(browser)
         browser.close()

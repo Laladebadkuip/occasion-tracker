@@ -463,6 +463,20 @@ button.pop-row:disabled { opacity: .5; cursor: default; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* Pull to refresh (iOS Home Screen app): --pull is the travel in px, hidden behind the top bar at 0 */
+.can-pull { overscroll-behavior-y: none; } /* the rubber band would move the page under the badge */
+.pull-refresh {
+  position: fixed; top: var(--bar); left: 50%; z-index: 18; width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center; pointer-events: none; background: var(--surface); color: var(--muted);
+  border: 1px solid var(--border); box-shadow: var(--shadow-pop); visibility: hidden;
+  transform: translate(-50%, calc(var(--pull, 0) * 1px - 100% - 4px)); transition: transform .2s, visibility .2s;
+}
+.pull-refresh svg { transform: rotate(calc(var(--pull, 0) * 4deg)); }
+.pull-refresh[data-state="pulling"], .pull-refresh[data-state="ready"] { visibility: visible; transition: none; }
+.pull-refresh[data-state="ready"], .pull-refresh[data-state="loading"] { color: var(--accent-text); }
+.pull-refresh[data-state="loading"] { visibility: visible; }
+.pull-refresh[data-state="loading"] svg { animation: spin 1s linear infinite; }
+
 /* ---------------------------------------------------------------- phone */
 @media (max-width: 860px) {
   .brand-name { display: none; }
