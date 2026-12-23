@@ -44,7 +44,7 @@ jobs:
             const message = {
               title: "Test alert from Occasion Tracker",
               body: "Your listing alerts work. Tap to open the tracker.",
-              tag: "occasion-test", url: "./",
+              tag: "occasion-testing", url: "./",
             };
             const result = await sendNotification(subscription, JSON.stringify(message), {
               vapidDetails: { subject: "https://github.com/" + process.env.GITHUB_REPOSITORY, publicKey, privateKey },
@@ -53,7 +53,9 @@ jobs:
             console.log(`Push service accepted the test alert (HTTP ${result.statusCode}).`);
           } catch (error) {
             const code = Number.isInteger(error?.statusCode) ? ` (HTTP ${error.statusCode})` : "";
-            console.error(`Test alert failed${code}.`);
+            // Apple answers with a fixed reason word such as BadWebPushTopic.
+            const reason = /"reason"\s*:\s*"([A-Za-z]{1,40})"/.exec(String(error?.body))?.[1] || "";
+            console.error(`Test alert failed${code} ${reason}`);
             process.exitCode = 1;
           }
           EOF
