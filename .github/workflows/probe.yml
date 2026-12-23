@@ -1,0 +1,26 @@
+name: Temporary markup check
+on:
+  push:
+    branches: [claude/project-thread-vh1fup]
+    paths: [.github/workflows/probe.yml]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          cat > p.py <<'P'
+          import re, urllib.request, urllib.error
+          req = urllib.request.Request("https://www.lotusforsale.com/ad-category/cars/elise/", headers={"User-Agent": "OccasionTracker/1.0 (personal used-car search)"})
+          try:
+              page = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", "replace")
+          except urllib.error.HTTPError as e:
+              print("PROBE", e.code); raise SystemExit
+          cards = [m.start() for m in re.finditer(r"<article", page)]
+          print("PROBE cards", len(cards))
+          for a, b in list(zip(cards, cards[1:] + [len(page)]))[:2]:
+              print(re.sub(r"\s+", " ", page[a:b])[:3800]); print("=====")
+          for t in re.findall(r"<img[^>]*>", page): print("IMG", re.sub(r'srcset="[^"]*"', "srcset", t)[:330])
+          P
+          python3 p.py
