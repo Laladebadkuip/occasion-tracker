@@ -112,7 +112,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 /* flags */
 .flag { display: inline-flex; flex: none; line-height: 0; vertical-align: -1px; }
 .flag-svg { width: 18px; height: 12px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14), 0 0 0 .5px rgba(0, 0, 0, .06); }
-.flag-svg { display: block; }
+.flag-svg { display: block; stroke: none; } /* no outline in the text color */
 [data-theme="dark"] .flag-svg { box-shadow: 0 0 0 1px rgba(255, 255, 255, .12); }
 
 /* ---------------------------------------------------------------- top bar */
@@ -636,51 +636,62 @@ option { background: var(--surface); color: var(--text); }
   display: grid; grid-template-rows: 1fr;
   transition: grid-template-rows .22s var(--ease-out), opacity .16s ease-out, visibility .22s;
 }
-.filter-drawer > div { min-height: 0; overflow: hidden; }
+/* "clip" cannot be scrolled, so jumping to a field while the panel opens does not shift it. */
+.filter-drawer > div { min-height: 0; overflow: hidden; overflow: clip; }
 .filter-drawer:has(.filter-panel[inert]) { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
 .filter-bar { display: flex; align-items: center; gap: 8px; }
 #filter-toggle.filtered { border-color: var(--accent); color: var(--accent-text); }
 #filter-count { background: var(--accent-soft); border-radius: 7px; min-width: 20px; padding: 0 4px; }
-.filter-panel { display: grid; gap: 12px; margin-top: 10px; padding: 12px 14px 14px; background: var(--tile); border: 1px solid var(--edge); border-radius: 16px; }
-.filter-fields, .filter-row { display: grid; gap: 10px; }
+.filter-panel { display: grid; gap: 14px; margin-top: 10px; padding: 14px 16px 16px; background: var(--tile); border: 1px solid var(--edge); border-radius: 16px; }
+.filter-fields, .filter-row { display: grid; gap: 12px; }
 .filter-row { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-.filter-field { display: block; min-width: 0; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
-.filter-field > :is(legend, label, span) { display: block; padding: 0; margin-bottom: 5px; color: var(--muted); font-size: 12px; font-weight: 500; }
-.filter-field > :is(.filter-range, button, .select) {
-  display: flex; align-items: center; width: 100%; height: 36px; border: 1px solid var(--border); border-radius: 9px;
-  background-color: var(--surface); color: var(--text); font-size: 13px; font-weight: 500;
+.filter-field { display: block; min-width: 0; }
+.filter-field > :is(label, span) {
+  display: flex; align-items: center; gap: 6px; padding: 0; margin-bottom: 6px; color: var(--text); font-size: 13px; font-weight: 600; white-space: nowrap;
 }
-.filter-field > :is(.filter-range, button, .select):hover { border-color: var(--border-strong); }
-.filter-field.on > :is(.filter-range, button, .select) { border-color: var(--accent); color: var(--accent-text); }
-.filter-field > .select { padding-left: 10px; }
-.filter-field > button { justify-content: space-between; gap: 6px; padding: 0 8px 0 10px; text-align: left; }
-.filter-field > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.filter-field > button .chev { flex: none; width: 14px; height: 14px; color: var(--muted); transition: transform .15s; }
-.filter-field > button[aria-expanded="true"] { background-color: var(--accent-soft); border-color: var(--border-strong); }
+.filter-field > :is(label, span) > svg { flex: none; width: 17px; height: 17px; color: var(--spec-icon); }
+.color-wheel { flex: none; width: 15px; height: 15px; border-radius: 50%; background: conic-gradient(#e5484d, #f0a020, #e5d03f, #4aa863, #3d7fd6, #8f5bc4, #e5484d); }
+.filter-field > :is(.filter-range, button, .select) {
+  display: flex; align-items: center; width: 100%; height: 40px; border: 1px solid var(--border-strong); border-radius: 10px;
+  background-color: var(--surface-2); color: var(--text); font-size: 14px; font-weight: 500;
+}
+.filter-field > :is(.filter-range, button, .select):hover { border-color: var(--muted); }
+.filter-field.on > :is(.filter-range, button, .select) { border-color: var(--accent); background-color: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); }
+.filter-field > .select { padding-left: 11px; }
+.filter-field > button { justify-content: space-between; gap: 6px; padding: 0 9px 0 11px; text-align: left; }
+.filter-field > button > span { display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.filter-field > button .marks { display: inline-flex; align-items: center; gap: 4px; }
+.filter-field > button .chev { flex: none; width: 16px; height: 16px; color: var(--text-2); transition: transform .15s; }
+.filter-field > button[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .filter-field > button[aria-expanded="true"] .chev { transform: rotate(180deg); }
 .filter-range:focus-within { box-shadow: var(--ring); }
-.filter-range > span { color: var(--muted); }
 .filter-range input {
-  flex: 1; width: 0; min-width: 0; height: 100%; padding: 0 9px; border: 0; border-radius: 9px; background: none; box-shadow: none;
+  flex: 1; width: 0; min-width: 0; height: 100%; padding: 0 8px 0 10px; border: 0; background: none; box-shadow: none;
   color: inherit; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield;
 }
+.filter-range input:focus-visible { border-radius: 0; }
+.filter-range input + input { border-left: 1px solid var(--border-strong); }
 .filter-range input::-webkit-inner-spin-button, .filter-range input::-webkit-outer-spin-button { appearance: none; -webkit-appearance: none; margin: 0; }
 .filter-range input::placeholder { color: var(--muted); font-weight: 400; }
 .filter-range input:invalid { color: var(--bad); }
 .filter-options {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 2px 8px;
-  max-height: 320px; overflow: auto; scrollbar-width: thin; padding-top: 10px; border-top: 1px solid var(--border);
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 2px 8px;
+  max-height: 340px; overflow: auto; scrollbar-width: thin; padding-top: 12px; border-top: 1px solid var(--border-strong);
 }
 .filter-choice {
-  display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 0 6px; border-radius: var(--r-sm);
-  color: var(--text-2); font-size: 13px; cursor: pointer;
+  display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 34px; padding: 0 8px; border-radius: var(--r-sm);
+  color: var(--text); font-size: 14px; cursor: pointer;
 }
-@media (hover: hover) { .filter-choice:hover { background: var(--hover); color: var(--text); } }
-.filter-choice.all { color: var(--text); font-weight: 600; }
-.filter-choice input { margin: 0; accent-color: var(--accent); flex: none; }
+@media (hover: hover) { .filter-choice:hover { background: var(--hover); } }
+.filter-choice.all { font-weight: 700; }
+.filter-choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex: none; }
+/* In the lists that start ticked, an unticked option is one you left out. */
+.filter-options:is(#filter-country, #filter-source) input:not(:checked, :indeterminate) ~ * { opacity: .6; }
+.filter-choice .src-logo { flex: none; }
+.filter-panel .paint-swatch { width: 14px; height: 14px; }
 .filter-note { margin: 0; }
 .filter-panel [hidden] { display: none; }
-@container filters (min-width: 1180px) {
+@container filters (min-width: 1240px) {
   .filter-fields { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 }
 @container filters (max-width: 600px) {
@@ -1016,13 +1027,15 @@ option { background: var(--surface); color: var(--text); }
   .views .icon-btn { width: 32px; }
   .listing-filters { margin-bottom: 12px; }
   #filter-toggle, #filter-reset { min-height: 38px; }
-  .filter-panel { padding: 10px 10px 12px; }
+  .filter-panel { padding: 12px 10px 12px; }
   .filter-fields, .filter-row { gap: 9px 8px; }
-  .filter-field > :is(.filter-range, button, .select) { height: 38px; font-size: 16px; } /* Safari zooms in on smaller fields */
+  .filter-field > :is(label, span) { margin-bottom: 5px; }
+  .filter-field > :is(.filter-range, .select) { font-size: 16px; } /* Safari zooms in on smaller fields */
+  .filter-field > button { font-size: 15px; }
   .filter-range input { padding: 0 2px 0 8px; } /* room for 100000 */
   .filter-range input::placeholder { font-size: 14px; }
-  .filter-options { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); max-height: 300px; }
-  .filter-choice { min-height: 36px; }
+  .filter-options { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); max-height: 320px; }
+  .filter-choice { min-height: 38px; }
 }
 @media (max-width: 425px) {
   .brand .logo { width: 30px; height: 30px; }

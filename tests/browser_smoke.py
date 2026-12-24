@@ -28,7 +28,7 @@ ROWS = [
                "%3Crect%20width='16'%20height='9'%20fill='gray'/%3E%3C/svg%3E"),
     dict(COMMON, id="two:2", source="two", title="Lotus Elise B " + "Sport Touring " * 8,
          source_name="A dealer with a very long site name", first_seen=1695408300, year=2017, mileage=99000,
-         price=105000, previous_price=107000, country="GB", color="Yellow", color_estimated=True,
+         price=105000, previous_price=107000, country="DE", color="Yellow", color_estimated=True,
          drive="RHD", gear="Automatic", fuel="Diesel", bhp=217),
     dict(COMMON, id="one:3", title="Lotus Elise C", first_seen=1400, country="NL", mileage=None, bhp=None),
 ]
@@ -36,7 +36,7 @@ ROWS = [
 SITES = [dict(key="lotusforsale", name="LotusForSale", state="ok", count=2, last_run=1450),
          dict(key="house", name="Auction House", state="ok", count=1, last_run=1450)]
 STATE = dict(cars=[dict(CAR, active=3, source_status=SITES)], generated=1500, last_refresh=1450,
-             listings={"1": ROWS}, countries={"NL": "Netherlands", "GB": "United Kingdom"},
+             listings={"1": ROWS}, countries={"NL": "Netherlands", "DE": "Germany", "FR": "France", "GB": "United Kingdom"},
              sources=[{"key": "one", "name": "One"}, {"key": "two", "name": "Two"},
                       {"key": "house", "name": "Auction House", "domain": "house.example"}])
 SITE_LINKS = {"LotusForSale": "https://www.lotusforsale.com/ad-category/cars/elise/",
@@ -46,7 +46,7 @@ SITE_LINKS = {"LotusForSale": "https://www.lotusforsale.com/ad-category/cars/eli
 DAY = 86400
 AUCTIONS = [
     dict(COMMON, id="house:1", source="house", source_name="Auction House", title="Lotus Elise D", active=1, auction=1,
-         sale_state="upcoming", sale_at=1500 + 9 * DAY, price=14000, price_eur=16380, currency="GBP", country="GB",
+         sale_state="upcoming", sale_at=1500 + 9 * DAY, price=14000, price_eur=16380, currency="GBP", country="DE",
          price_type="estimate", estimate="£14,000 - £16,000", year=1999, mileage=61000, color="Green"),
     dict(COMMON, id="house:2", source="house", source_name="Auction House", title="Lotus Elise E", active=1, auction=1,
          sale_state="live", sale_at=1500 + DAY, price=None, price_eur=None, price_type="", country="IE", year=2002),
@@ -54,7 +54,7 @@ AUCTIONS = [
          sale_state="sold", sale_at=1500 - 30 * DAY, price=500000, price_eur=112000, currency="PLN", country="PL",
          price_type="sold", year=2001),
     dict(COMMON, id="house:4", source="house", source_name="Auction House", title="Lotus Elise G", active=0, auction=1,
-         sale_state="sold", sale_at=1500 - 60 * DAY, price=None, price_eur=None, price_type="", country="GB", year=2003),
+         sale_state="sold", sale_at=1500 - 60 * DAY, price=None, price_eur=None, price_type="", country="DE", year=2003),
 ]
 AUCTION_STATE = dict(STATE, listings={"1": ROWS + AUCTIONS},
                      countries=dict(STATE["countries"], IE="Ireland", PL="Poland"))
@@ -82,6 +82,7 @@ def tick(page, field, *values):
     button = page.locator(f'[data-list="{field}"]')
     if button.get_attribute("aria-expanded") == "false":
         button.click()
+        expect(button).to_have_attribute("aria-expanded", "true")
     for value in values:
         box = f'[data-select-all="{field}"]' if value == "all" else f'[name="{field}"][value="{value}"]'
         page.locator(f".filter-choice:has({box})").click()
@@ -95,20 +96,25 @@ def check_filter_panel(page, cards, width):
     expect(panel.locator(".filter-options:visible")).to_have_count(0)
     height = panel.evaluate("node => node.offsetHeight")
     assert height < (390 if width < 600 else 180), (width, height, "the filter panel is no longer compact")
-    for field, label, names in (("country", "Countries", ["Netherlands", "United Kingdom"]), ("source", "Websites", ["One", "Two"])):
+    iconless = panel.locator(".filter-field:visible").evaluate_all("""fields => fields.filter(field =>
+      !field.querySelector(':scope > :is(legend, label, span) :is(svg, .color-wheel)')).map(field => field.dataset.field)""")
+    assert not iconless, (width, iconless, "a filter has no icon")
+    # Only what the ads contain, plus the UK: it starts unticked and every other box starts ticked.
+    for field, label, start, names, ticked in (
+            ("country", "Countries", "All except United Kingdom", ["Germany", "Netherlands", "United Kingdom"], 2),
+            ("source", "Websites", "All 2", ["One", "Two"], 3)):
         button = page.locator(f'[data-list="{field}"]')
-        expect(button).to_have_accessible_name(f"{label}: All")
+        expect(button).to_have_accessible_name(f"{label}: {start}")
         tick(page, field)
         group = page.get_by_role("group", name=label, exact=True)
-        # Only what the ads contain, and all of it ticked because every ad shows.
         expect(group.locator("label")).to_have_text([f"All {label.lower()}", *names])
-        expect(group.get_by_role("checkbox", checked=True)).to_have_count(3)
+        expect(group.get_by_role("checkbox", checked=True)).to_have_count(ticked)
         expect(panel.locator(".filter-options:visible")).to_have_count(1)
     expect(page.locator("#filter-count")).to_be_hidden()
     everything = page.locator('[data-select-all="country"]')
-    tick(page, "country", "GB")
+    tick(page, "country", "DE")
     expect(cards).to_have_count(2)
-    expect(page.locator('[data-list="country"]')).to_have_text("Netherlands")
+    expect(page.locator('[data-list="country"]')).to_have_accessible_name("Countries: All except Germany, United Kingdom")
     expect(page.locator("#filter-count")).to_have_text("1")
     assert everything.evaluate("box => box.indeterminate")
     tick(page, "country", "all")
@@ -117,7 +123,7 @@ def check_filter_panel(page, cards, width):
     tick(page, "country", "all")
     expect(cards).to_have_count(0)
     expect(page.locator('[data-list="country"]')).to_have_text("None")
-    tick(page, "country", "NL", "GB")
+    tick(page, "country", "NL", "DE")
     expect(cards).to_have_count(3)
     expect(everything).to_be_checked()
     expect(page.locator("#filter-count")).to_be_hidden()
@@ -131,6 +137,64 @@ def check_filter_panel(page, cards, width):
     expect(panel.locator(".filter-note")).to_be_visible()
     page.locator("#filter-reset").click()
     expect(panel.locator(".filter-note")).to_be_hidden()
+
+
+def check_hidden_country(browser, width):
+    """UK ads stay out until you tick the country, and that start state is not a filter."""
+    page = browser.new_page(viewport={"width": width, "height": 800})
+    page.set_default_timeout(6000)
+    british = dict(ROWS[1], country="GB")
+    state = dict(STATE, listings={"1": [ROWS[0], british]})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def route(r):
+        url = urlsplit(r.request.url)
+        if url.hostname == "demo.github.io":
+            return serve(r, url.path)
+        if url.hostname != "raw.githubusercontent.com":
+            return r.abort()
+        data = {"config.json": {"cars": [CAR], "interval": "hour"}, "state.json": state,
+                "1.json": {"prices": {}, "snapshots": []}}
+        return r.fulfill(json=data[Path(url.path).name], headers={"Access-Control-Allow-Origin": "*"})
+
+    page.route("**/*", route)
+    try:
+        page.goto(PAGE)
+        load_font(page)
+        cards = page.locator("article.card")
+        count, reset = page.locator("#filter-count"), page.locator("#filter-reset")
+        uk = page.locator('input[name="country"][value="GB"]')
+        expect(cards).to_have_count(1)
+        expect(cards.first.locator(".title")).to_have_text(ROWS[0]["title"])
+        expect(count).to_be_hidden()
+        expect(reset).to_be_hidden()
+        expect(page.locator(".result-note")).to_contain_text("1 of 2 ads")
+        page.locator("#filter-toggle").click()
+        expect(page.locator('[data-list="country"]')).to_have_accessible_name("Countries: All except United Kingdom")
+        tick(page, "country")
+        expect(uk).not_to_be_checked()
+        expect(page.locator('input[name="country"][value="NL"]')).to_be_checked()
+        tick(page, "country", "GB")
+        expect(cards).to_have_count(2)
+        expect(count).to_be_hidden()
+        page.locator('[name="mileage-max"]').fill("100000")
+        expect(count).to_have_text("1")
+        reset.click()
+        expect(cards).to_have_count(1)
+        expect(uk).not_to_be_checked()
+        state["listings"] = {"1": [british]}
+        page.reload()
+        load_font(page)
+        show = page.locator("#show-country")
+        expect(show).to_have_text("Show United Kingdom")
+        expect(cards).to_have_count(0)
+        show.click()
+        expect(cards).to_have_count(1)
+        assert not errors, errors
+        print(f"Verified the hidden country at {width}px")
+    finally:
+        page.close()
 
 
 def check_auctions(page, cards, width):
@@ -386,6 +450,8 @@ def check_motion(page):
           const closed = drawer.offsetHeight;
           toggle.click();
           const opening = drawer.getAnimations().some(a => a.transitionProperty === 'grid-template-rows');
+          panel.querySelector('[data-list]').scrollIntoView();
+          const shifted = panel.parentElement.scrollTop;
           toggle.click();
           toggle.click();
           const expanded = !panel.inert && toggle.getAttribute('aria-expanded') === 'true';
@@ -403,9 +469,9 @@ def check_motion(page):
           const typing = fading();
           search.value = '';
           search.dispatchEvent(new Event('input'));
-          return {closed, opening, expanded, collapsed: panel.inert, focused, changing, typing};
+          return {closed, opening, shifted, expanded, collapsed: panel.inert, focused, changing, typing};
         }""")
-        assert result == dict(closed=0, opening=moving, expanded=True, collapsed=True,
+        assert result == dict(closed=0, opening=moving, shifted=0, expanded=True, collapsed=True,
                               focused=True, changing=moving, typing=False), (preference, result)
         expect(page.locator("#filter-panel")).to_be_hidden()
         page.locator('[data-tab="history"]').click()
@@ -496,13 +562,13 @@ def check(browser, width, state=STATE):
         expect(cards.first.locator(".title")).to_have_text(ROWS[1]["title"])
         yellow.click()
         expect(cards).to_have_count(3)
-        tick(page, "country", "GB")
+        tick(page, "country", "DE")
         tick(page, "color", "Blue")
         expect(cards).to_have_count(1)
         page.locator("#filter-reset").click()
         expect(cards).to_have_count(3)
         expect(colors.get_by_role("checkbox", checked=True)).to_have_count(0)
-        for field, value in (("country", "GB"), ("source", "two"), ("fuel", "petrol")):
+        for field, value in (("country", "DE"), ("source", "two"), ("fuel", "petrol")):
             tick(page, field, value)
             expect(cards).to_have_count(2)
             page.locator("#filter-reset").click()
@@ -675,12 +741,12 @@ def check_pull_refresh(browser):
 
         # 3. With a filter and a changed state, a 200px pull reloads the data and keeps the filter and the page.
         page.locator("#filter-toggle").click()
-        tick(page, "country", "GB")
+        tick(page, "country", "DE")
         expect(cards).to_have_count(2)
         page.evaluate(TOP)
         net["live"]["generated"] = 1600
         net["live"]["listings"]["1"].append(dict(COMMON, id="one:4", title="Lotus Elise H", first_seen=1600,
-                                                 country="DE", mileage=20000, bhp=150, year=2010))
+                                                 country="FR", mileage=20000, bhp=150, year=2010))
         reads, heads = net["reads"], len(net["heads"])
         swipe(cdp, PULL_X, PULL_Y, 0, 200)
         badge_state(page, "loading")
@@ -689,8 +755,8 @@ def check_pull_refresh(browser):
         wait_for_heads(page, net, heads + 1)
         expect(cards).to_have_count(3)
         expect(cards.filter(has_text="Lotus Elise H")).to_have_count(1)
-        # Only the unticked country is left out. One that was not in the list before arrives ticked.
-        for country, shown in (("NL", True), ("DE", True), ("GB", False)):
+        # Only the unticked countries are left out. One that was not in the list before arrives ticked.
+        for country, shown in (("NL", True), ("FR", True), ("DE", False), ("GB", False)):
             expect(page.locator(f'input[name="country"][value="{country}"]')).to_be_checked(checked=shown)
         assert page.evaluate("window.__marker") == "kept", "the pull reloaded the page"
 
@@ -812,7 +878,7 @@ def check_listing_edits(page, cards, width, writes):
 
     listing = ROWS[0]
     original_title = listing["title"] + " Sport"
-    changes = dict(title="Lotus Elise Club Racer", year=1998, mileage=25000, bhp=246, color="Green", country="GB")
+    changes = dict(title="Lotus Elise Club Racer", year=1998, mileage=25000, bhp=246, color="Green", country="DE")
     original = cards.filter(has=page.locator(".title", has_text=original_title))
     edit = original.locator(".edit-listing")
     editor = original.locator(".listing-editor")
@@ -1420,6 +1486,8 @@ if __name__ == "__main__":
             check_github_edits(browser, width)
         for width in (1280, 390, 375, 320):
             check_labels(browser, width)
+        for width in (1280, 375):
+            check_hidden_country(browser, width)
         for width in (390, 320):
             check_alert_switches(browser, width)
         check_pull_refresh(browser)
