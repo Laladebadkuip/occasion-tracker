@@ -48,7 +48,9 @@ def build_search_url(car, page=1):
 
 # Thousands may be split by dots, commas or spaces; one or two digits after a dot or comma are decimals.
 _AMOUNT = r"(\d{1,3}(?:[.,\s]\d{3})+(?!\d)|\d+)(?:[.,](\d{1,2}))?(?![.,]?\d)([ \xa0\u202f]?[kK](?![A-Za-z/]))?"
-_AUCTION = re.compile(r"\b(?:veiling(?:en|huis)?|auctions?|auktion(?:en|shaus)?|enchères?|asta|subastas?)\b")
+# The last card runs into the page's own "Veilingen" links, so only the seller type or a full phrase counts.
+_AUCTION = re.compile(r"\bveilinghuis\b|\bauction house\b|\bby auction\b")
+MIN_PRICE = 500  # Sellers sometimes type "€ 55" for 55,000. No price is better than that one.
 
 
 def _amount(m):
@@ -112,6 +114,8 @@ def parse_card(m, chunk):
     if not title:
         title = " ".join(w.capitalize() for w in f"{m.group('make')} {m.group('model')}".split("-"))
     price, auction = _price(text)
+    if price and price < MIN_PRICE:
+        price = None
     if re.search(r"\(\d+ aanbiedingen\)|\(\d+ (?:offers|angebote|listings)\)", title, re.I) or version.lower().endswith(" kopen"):
         title = re.sub(r"\s*\(\d+ [^)]*\)", "", title).strip()  # page header ("Lotus Elise (11 aanbiedingen)"), not a card title
         version = ""
