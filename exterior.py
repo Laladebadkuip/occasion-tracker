@@ -165,7 +165,7 @@ _HISTORIC_PAINT = re.compile(
 )
 _OTHER_CAR = re.compile(
     r"\b(?:another|previous|older|ander[enr]?|vorige[nr]?|autre|altr[oa]|otr[oa]) "
-    r"(?:car|one|model|lotus|elise|auto|wagen|voiture|exemplaire|versione|coche)\b[^.;|\n]*$"
+    r"(?:car|one|model|lotus|elise|exige|auto|wagen|voiture|exemplaire|versione|coche)\b[^.;|\n]*$"
 )
 _VALUE_END = re.compile(r"[.;|\n]")
 _HTML_BREAK = re.compile(r"<(?:br\b[^>]*|/(?:div|p|li|tr|dt|dd)\s*)>", re.I)
@@ -249,7 +249,7 @@ def _named_colors(value):
         before = value[max(0, match.start()-100):match.start()]
         intro = _PAINT_INTRO.search(before)
         if not (intro or before.strip(" \t\n\"'") in ("", "lotus")
-                or re.search(r"\belise(?: [a-z0-9.-]{1,8}){0,3}[\s,/-]+$", before)
+                or re.search(r"\b(?:elise|exige)(?: [a-z0-9.-]{1,8}){0,3}[\s,/-]+$", before)
                 or re.match(r"\s+(?:acquistat[oa]|immatricolat[oa])\b", value[match.end():])
                 or re.match(r"\s+metallic\b", value[match.end():])):
             continue

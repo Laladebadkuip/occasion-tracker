@@ -1,4 +1,4 @@
-"""Read series evidence from the advertised car, never photos or related listings."""
+"""Read series evidence from the advertised Elise or Exige, never photos or related listings."""
 import http.client
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -279,11 +279,12 @@ def page_hint(page, source, evidence=None):
     signals = set(_specs(soup, source))
     structured = {}
     fields = list(_ad_fields(soup, source, structured))
+    name = " ".join(t for t, headline in fields if headline)
     if evidence is not None:
         data = _detail_values(soup)
         description = " ".join(t for t, _ in fields)
         explicit = " ".join(data.get(k, "") for k in _POWER)
-        evidence.update(vehicle_specs.advertised(description))
+        evidence.update(vehicle_specs.advertised(description, name))
         evidence.update(vehicle_specs.advertised(_engine_power(structured)))
         evidence.update(vehicle_specs.advertised(explicit))
         # Car & Classic often places its colour below the description and
@@ -296,6 +297,9 @@ def page_hint(page, source, evidence=None):
             color, rank = local
         if rank and rank >= evidence.get("color_rank", 0):
             evidence.update(color=color, color_rank=rank)
+    if re.search(r"\bexige\b", name, re.I) and not re.search(r"\belise\b", name, re.I):
+        # Descriptions compare the car with other versions. Only the headline names this one.
+        return ", ".join(sorted(signals.union(*(classify.exige_names(t) for t, headline in fields if headline))))
     for text, headline in fields:
         text = " ".join(text.lower().split())
         if not headline and "<" in text:
@@ -341,14 +345,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 # Only follow known automotive detail URL formats, never arbitrary outbound links.
 _SELLERS = {
-    "www.auto-selection.com": r"/voiture-occasion/lotus/elise/[a-z0-9-]+-\d+/?$",
-    "www.autolina.ch": r"/auto/lotus-elise/\d+/?$",
-    "www.classic-trader.com": r"/[a-z]{2}/[^?#]*/lotus/elise/",
-    "www.nederlandmobiel.nl": r"/tweedehands-auto/lotus/elise",
-    "autokopen.nl": r"/auto/detail/lotus-elise",
+    "www.auto-selection.com": r"/voiture-occasion/lotus/(?:elise|exige)/[a-z0-9-]+-\d+/?$",
+    "www.autolina.ch": r"/auto/lotus-(?:elise|exige)/\d+/?$",
+    "www.classic-trader.com": r"/[a-z]{2}/[^?#]*/lotus/(?:elise|exige)/",
+    "www.nederlandmobiel.nl": r"/tweedehands-auto/lotus/(?:elise|exige)",
+    "autokopen.nl": r"/auto/detail/lotus-(?:elise|exige)",
     "www.marktplaats.nl": r"/v/auto-s/lotus/",
-    "www.autoscout24.ch": r"/(?:de|en|fr|it)/d/lotus-elise-",
-    "carmarket.ch": r"/[a-z]{2}/fahrzeug/lotus-elise-",
+    "www.autoscout24.ch": r"/(?:de|en|fr|it)/d/lotus-(?:elise|exige)-",
+    "carmarket.ch": r"/[a-z]{2}/fahrzeug/lotus-(?:elise|exige)-",
     "suchen.mobile.de": r"/fahrzeuge/details\.html$",
     **{f"www.autoscout24.{country}": r"/(?:aanbod|offres|angebote|offerte|offers)/"
        for country in ("nl", "de", "fr", "it", "com", "be", "at")},
@@ -409,6 +413,8 @@ def fetch_hint(url, source, evidence=None):
 def refresh_hints(con, cid):
     """Revisit advertised paint even for cars with full search-result data."""
     now = time.time()
+    car = con.execute("SELECT make, model FROM cars WHERE id=?", (cid,)).fetchone()
+    exige = bool(car) and classify.is_exige(car["make"], car["model"])
     # Read the page of a past auction result once. It no longer changes.
     rows = con.execute("""SELECT * FROM listings WHERE car_id=? AND (active=1 OR auction=1 AND specs_checked IS NULL) AND (
         ((year IS NULL OR year<=2001) AND (series_checked IS NULL OR series_checked<?))
@@ -460,7 +466,7 @@ def refresh_hints(con, cid):
             if not classify.series_tags(hint) and row["series_hint"]:
                 previous = row["series_hint"]
                 hint = previous if hint in previous else f"{previous} {hint}"
-            if row["year"] and row["year"] > 2001:
+            if row["year"] and row["year"] > 2001 and not exige:
                 hint = row["series_hint"]
             rank = evidence.get("color_rank", 0)
             paint = evidence.get("color") if rank >= row["color_rank"] else None

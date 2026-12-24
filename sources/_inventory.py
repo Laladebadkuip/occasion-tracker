@@ -56,16 +56,22 @@ def photo(card, base):
     return None
 
 
-def elise_inventory(car, countries, country, name, url, selector, parse):
-    """Read only the Elise stock list. Never retire unseen cars on a partial scan."""
-    if country not in countries or (car["make"].lower(), (car.get("model") or "").lower()) != ("lotus", "elise"):
+def lotus_inventory(car, countries, country, name, url, selector, parse, gone=None):
+    """Read only the Elise or Exige stock list. Never retire unseen cars on a partial scan.
+
+    `url` has a {model} placeholder and parse(card, model) receives the same slug. With `gone`, an Exige
+    page without any card still for sale is an empty result.
+    """
+    model = (car.get("model") or "").lower()
+    if country not in countries or car["make"].lower() != "lotus" or model not in ("elise", "exige"):
         return SearchResult()
-    soup = BeautifulSoup(public_text(url, name), "html.parser")
-    rows = {}
-    for card in soup.select(selector):
-        row = parse(card)
+    soup = BeautifulSoup(public_text(url.format(model=model), name), "html.parser")
+    rows, cards = {}, soup.select(selector)
+    for card in cards:
+        row = parse(card, model)
         if row and row["price"] and matches_text(car, row["title"]):
             rows[row["id"]] = row
-    if not rows and not re.search(r"\b(?:0 annonces?|aucune annonce|no cars available)\b", text(soup), re.I):
-        raise LayoutError(f"{name}: no priced Elise adverts recognised")
+    if (not rows and not re.search(r"\b(?:0 annonces?|aucune annonce|no cars available)\b", text(soup), re.I)
+            and not (model == "exige" and gone and all(map(gone, cards)))):
+        raise LayoutError(f"{name}: no priced {model.title()} adverts recognised")
     return SearchResult(list(rows.values()), complete=False)

@@ -1,4 +1,4 @@
-"""Build a small, public Elise inventory file for the scheduled collector."""
+"""Build a small, public Elise and Exige inventory file for the scheduled collector."""
 import argparse
 import json
 import os
@@ -29,6 +29,16 @@ HOSTS = {
 }
 
 
+def is_elise_or_exige(car):
+    """True for a saved Lotus Elise or Lotus Exige, the only cars this feed covers."""
+    return any(known(car["make"], car.get("model")) for known in (classify.is_elise, classify.is_exige))
+
+
+def same_model(entry, car):
+    """A saved car can be edited. Entries written before the Exige support are all Elise."""
+    return entry.get("model", "elise") == car["model"].lower()
+
+
 def scope(car, mod):
     supported = ["DE"] if mod == mobilede else mod.COUNTRIES
     return sorted(set(car["countries"]).intersection(supported))
@@ -55,13 +65,14 @@ def valid(item, key, countries):
         return False
 
 
-def inventory(mod, countries):
+def inventory(mod, countries, wanted):
     # Collect the full inventory independently of the visible listings.
-    car = {"make": "Lotus", "model": "Elise", "filters": {}}
+    car = {"make": "Lotus", "model": wanted["model"], "filters": {}}
     if mod == mobilede:
         result = autouncle.search(car, ["DE"], 10)
         rows = [r for r in result.listings if r.get("publisher") == mod.KEY]
-        if not rows:
+        # Every complete Elise search has some. Germany may well have no mobile.de Exige.
+        if not rows and (classify.is_elise(car["make"], car["model"]) or not result.complete):
             raise FetchError("No verifiable mobile.de attribution in Germany")
     else:
         result = mod.search(car, countries, 10)
@@ -69,7 +80,7 @@ def inventory(mod, countries):
     items = [r for r in rows if valid(r, mod.KEY, countries)]
     if rows and not items:
         raise FetchError("No valid listings in the returned inventory")
-    return {"at": int(time.time()), "countries": countries, "items": items}
+    return {"at": int(time.time()), "model": car["model"].lower(), "countries": countries, "items": items}
 
 
 def _report(name, result):
@@ -84,7 +95,7 @@ def build(config, previous, *, github=False):
     if config.get("interval") == "manual":
         return previous
     for car in config["cars"]:
-        if not classify.is_elise(car["make"], car.get("model")):
+        if not is_elise_or_exige(car):
             continue
         car = dict(car, countries=list(sources.COUNTRY_NAMES))
         cid = str(car["id"])
@@ -93,19 +104,19 @@ def build(config, previous, *, github=False):
             if not countries or (mod == mobilede and "DE" not in countries):
                 continue
             try:
-                entry = inventory(mod, countries)
+                entry = inventory(mod, countries, car)
                 if github:
                     entry["via"] = "GitHub"
                     _report(mod.NAME, f"Checked {len(entry['items'])} listing" + ("" if len(entry["items"]) == 1 else "s"))
-                print(mod.KEY, len(entry["items"]), "listings")
-            except (FetchError, ValueError, TypeError, KeyError) as exc:
+                print(mod.KEY, car["model"], len(entry["items"]), "listings")
+            except Exception as exc:  # one car or site must not cost the others their data
                 if github:
                     _report(mod.NAME, f"no fresh data ({type(exc).__name__})")
                     print(f"::warning::{mod.NAME} refresh failed ({type(exc).__name__}). No new observation.")
                 else:
                     print(mod.KEY, str(exc), file=sys.stderr)
                 entry = previous.get(cid, {}).get(mod.KEY)
-                if not entry or entry["countries"] != countries or time.time() - entry["at"] > MAX_AGE:
+                if not entry or not same_model(entry, car) or entry["countries"] != countries or time.time() - entry["at"] > MAX_AGE:
                     continue
             feed.setdefault(cid, {})[mod.KEY] = entry
     return feed
@@ -113,7 +124,7 @@ def build(config, previous, *, github=False):
 
 def read(directory, car, now):
     """Use only recent successful observations matching this exact search."""
-    if not classify.is_elise(car["make"], car.get("model")):
+    if not is_elise_or_exige(car):
         return {}
     try:
         data = json.loads((Path(directory) / FILE).read_bytes())[str(car["id"])]
@@ -125,7 +136,7 @@ def read(directory, car, now):
             entry = data[mod.KEY]
             at, items = entry["at"], entry["items"]
             countries = scope(car, mod)
-            if (not countries or countries != entry["countries"] or type(at) is not int
+            if (not countries or not same_model(entry, car) or countries != entry["countries"] or type(at) is not int
                     or not 0 <= now - at <= MAX_AGE or not isinstance(items, list)
                     or not all(valid(r, mod.KEY, countries) for r in items)):
                 continue

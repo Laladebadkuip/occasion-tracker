@@ -3,22 +3,23 @@ import re
 
 from .base import make_listing, year_of
 from ._cardscan import mileage_km
-from ._inventory import elise_inventory, euro, link, photo, text
+from ._inventory import lotus_inventory, euro, link, photo, text
 
 KEY = "paruvendu"
 NAME = "ParuVendu"
 COUNTRIES = ["FR"]
 KIND = "marketplace"
 DEFAULT_ON = False
-NOTES = "French private and trade Lotus Elise adverts, first page only."
-URL = "https://www.paruvendu.fr/a/voiture-occasion/lotus/elise/"
+NOTES = "French private and trade Lotus Elise and Exige adverts, first page only."
+URL = "https://www.paruvendu.fr/a/voiture-occasion/lotus/{model}/"
 
 
-def parse(card):
+def parse(card, model):
+    page = URL.format(model=model)
     heading = card.select_one("h3")
     anchor = heading.find_parent("a") if heading else None
-    url = link(anchor, URL, "/a/voiture-occasion/lotus/elise/")
-    if not url or url == URL:
+    url = link(anchor, page, f"/a/voiture-occasion/lotus/{model}/")
+    if not url or url == page:
         return
     specs = text(anchor, "p")
     parts = specs.split(" - ")
@@ -28,8 +29,8 @@ def parse(card):
                         country="FR", year=year_of(specs), mileage=mileage_km(specs),
                         city=re.sub(r"\s*\(\d*\)$", "", text(anchor, "p + p")),
                         gear=parts[2] if len(parts) > 2 else "", fuel=parts[3] if len(parts) > 3 else "",
-                        power=power[0] if power else "", description=text(card), image=photo(card, URL))
+                        power=power[0] if power else "", description=text(card), image=photo(card, page))
 
 
 def search(car, countries, max_pages):
-    return elise_inventory(car, countries, "FR", NAME, URL, "#listevignette article", parse)
+    return lotus_inventory(car, countries, "FR", NAME, URL, "#listevignette article", parse)

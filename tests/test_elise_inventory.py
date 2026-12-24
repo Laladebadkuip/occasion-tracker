@@ -84,3 +84,34 @@ class InventoryTest(unittest.TestCase):
             row = autowereld.search(CAR, ["NL"], 1).listings[0]
         self.assertEqual((row["price"], row["mileage"], row["year"]), (29995, 98000, 1997))
         self.assertEqual(row["image"], "https://www.autowereld.nl/car.jpg")
+
+    def test_exige_uses_its_own_url_and_links(self):
+        car = {"make": "Lotus", "model": "Exige"}
+        cases = (
+            (youcar, "https://www.youcar.be/fr/buy/lotus/exige",
+             '''<div class="car box"><div class="car-prix">70.000 €</div>
+             <h3><a href="/fr/buy/lotus-{m}-1">Lotus {M}</a></h3></div>'''),
+            (luxauto, "https://www.luxauto.lu/fr/vente/voiture/lotus/exige",
+             '''<div class="group/card"><h2><a href="/fr/voiture/lotus-{m}-1">Lotus {M}</a></h2><a>70 000€</a></div>'''),
+            (paruvendu, "https://www.paruvendu.fr/a/voiture-occasion/lotus/exige/",
+             '''<div id="listevignette"><article><header>70 000 €</header>
+             <a href="/a/voiture-occasion/lotus/{m}/1"><h3>Lotus {M}</h3></a></article></div>'''),
+            (uksportscars, "https://www.uksportscars.com/sales/lotus-exige-sales/",
+             '''<div class="showroom"><div class="car"><h1><a href="/view/lotus-{m}-1/">Lotus {M}</a></h1>
+             <h2>£70,000</h2></div></div>'''),
+        )
+        for mod, url, html in cases:
+            with self.subTest(mod.KEY), patch("sources._inventory.public_text") as request:
+                request.return_value = html.format(m="exige", M="Exige")
+                self.assertEqual(len(mod.search(car, mod.COUNTRIES, 1).listings), 1)
+                self.assertEqual(request.call_args.args[0], url)
+                request.return_value = html.format(m="elise", M="Exige")  # link outside the Exige stock
+                with self.assertRaises(LayoutError):
+                    mod.search(car, mod.COUNTRIES, 1)
+
+    def test_uk_exige_page_without_cars_for_sale_is_empty(self):
+        sold = '<div class="showroom"><div class="car">Sold</div></div>'
+        for html in ("<h1>Lotus Exige Sales</h1>", sold):
+            with patch("sources._inventory.public_text", return_value=html):
+                self.assertEqual(uksportscars.search({"make": "Lotus", "model": "Exige"}, ["GB"], 1).listings, [])
+
