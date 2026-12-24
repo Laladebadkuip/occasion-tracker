@@ -64,7 +64,8 @@
   "color_overrides": {
     "1797458400000": {
       "wallapop:1331680534": "Red",
-      "route66auctions:146158": "Silver"
+      "route66auctions:146158": "Silver",
+      "route66auctions:146850": "Black"
     }
   }
 }
