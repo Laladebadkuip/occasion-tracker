@@ -374,10 +374,21 @@
     "AT",
     "CH",
     "IE",
-    "PL"
+    "PL",
+    "LU",
+    "PT",
+    "DK",
+    "SE",
+    "HU",
+    "RO",
+    "BG",
+    "SK",
+    "SI",
+    "EE",
+    "LT"
    ],
    "kind": "marketplace",
-   "notes": "Needs a free eBay API key (EBAY_CLIENT_ID / EBAY_CLIENT_SECRET); no seller details.",
+   "notes": "Needs a free eBay API key (EBAY_CLIENT_ID / EBAY_CLIENT_SECRET); searched twice a day; no seller details.",
    "link": "https://www.ebay.co.uk/sch/9801/i.html?_nkw=lotus+elise",
    "domain": "ebay.co.uk",
    "default_on": true

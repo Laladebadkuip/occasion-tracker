@@ -1,6 +1,6 @@
 """Lotus Elise adverts and auctions on eBay's European sites, read through eBay's official Browse API.
 
-One free API key covers every country.
+One free API key covers every country. A country without an eBay site of its own is searched on a neighbour's.
 
 eBay's terms do not allow reading its web pages automatically, so this module never touches them.
 Set EBAY_CLIENT_ID and EBAY_CLIENT_SECRET (a free developer keyset at developer.ebay.com).
@@ -21,20 +21,24 @@ from ._site import BlockedError, FetchError, LayoutError, SearchResult, digits, 
 
 KEY = "ebay"
 NAME = "eBay"
-COUNTRIES = ["GB", "DE", "FR", "IT", "ES", "NL", "BE", "AT", "CH", "IE", "PL"]
+# Countries without an eBay site of their own: the neighbouring site that is asked for cars located there.
+SITES = {"LU": "FR", "PT": "ES", **dict.fromkeys(("DK", "SE", "HU", "RO", "BG", "SK", "SI", "EE", "LT"), "DE")}
+COUNTRIES = ["GB", "DE", "FR", "IT", "ES", "NL", "BE", "AT", "CH", "IE", "PL", *SITES]
 KIND = "marketplace"
-NOTES = "Needs a free eBay API key (EBAY_CLIENT_ID / EBAY_CLIENT_SECRET); no seller details."
+NOTES = "Needs a free eBay API key (EBAY_CLIENT_ID / EBAY_CLIENT_SECRET); searched twice a day; no seller details."
 BASE = "https://www.ebay.co.uk"
 LINK = BASE + "/sch/9801/i.html?_nkw=lotus+elise"
 DETAILS = False
+EVERY = 11.5 * 3600  # twice a day; not 12 h, so an hourly scan starting a few minutes early does not wait until 13 h
 TOKEN_URL = "https://api.ebay.com/identity/v1/oauth2/token"
 API = "https://api.ebay.com/buy/browse/v1/item_summary/search"
 ITEM = "https://api.ebay.com/buy/browse/v1/item/"
 CARS = "9801"  # Cars category on eBay's European sites
 PAGE = 200
 MAX_REQUESTS = 12  # result pages per country
-# Mileage is only in an advert's details, one call each. The default limit is 5,000 calls a day and full scans can be
-# hourly, so one scan reads at most this many over all countries.
+# Mileage is only in an advert's details, one call each. A car is searched twice a day (EVERY), but failed searches are
+# retried hourly and each car adds its own calls to the default limit of 5,000 a day. So one search reads at most this
+# many over all countries.
 MAX_DETAILS = 80
 LANGUAGES = {"GB": "en-GB", "DE": "de-DE", "FR": "fr-FR", "IT": "it-IT", "ES": "es-ES", "NL": "nl-NL", "BE": "nl-BE",
              "AT": "de-AT", "CH": "de-CH", "IE": "en-IE", "PL": "pl-PL"}
@@ -195,8 +199,9 @@ def parse(car, row, country, extra=None):
 
 
 def _headers(key, country):
-    return {"Authorization": f"Bearer {key}", "X-EBAY-C-MARKETPLACE-ID": f"EBAY_{country}", "Accept": "application/json",
-            "Accept-Language": LANGUAGES[country]}
+    site = SITES.get(country, country)  # the search and the details of its ads ask the same site
+    return {"Authorization": f"Bearer {key}", "X-EBAY-C-MARKETPLACE-ID": f"EBAY_{site}", "Accept": "application/json",
+            "Accept-Language": LANGUAGES[site]}
 
 
 def _read(url, key, country):
@@ -210,7 +215,7 @@ def _read(url, key, country):
 
 
 def _search_country(car, key, country, max_pages):
-    """([(listing, search row)], total, complete) for the ads located in one country, from that country's eBay site."""
+    """([(listing, search row)], total, complete) for the ads located in one country, from its eBay site (SITES)."""
     # The location filter keeps an ad that several eBay sites show from appearing twice.
     query = urllib.parse.urlencode({
         "category_ids": CARS, "q": f"{car['make']} {car.get('model') or ''}".strip(), "limit": PAGE,
@@ -236,8 +241,8 @@ def _search_country(car, key, country, max_pages):
 def _add_details(car, key, found):
     """Replace listings in found {id: (listing, row, country)} with detailed ones, as far as the call limit goes."""
     ids = [i for i, (listing, _, _) in found.items() if listing["price"] or listing.get("auction")]
-    if len(ids) > MAX_DETAILS:  # take turns by the hour, so every ad is read eventually
-        start = int(time.time() // 3600) * MAX_DETAILS % len(ids)
+    if len(ids) > MAX_DETAILS:  # take turns by the half day, the pace of searches, so every ad is read eventually
+        start = int(time.time() // (12 * 3600)) * MAX_DETAILS % len(ids)
         ids = ids[start:] + ids[:start]
     for ident in ids[:MAX_DETAILS]:
         _, row, country = found[ident]

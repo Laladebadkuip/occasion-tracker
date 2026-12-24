@@ -1,11 +1,15 @@
 """Offline tests for the Italian, Spanish, French and eBay sources. Fixtures are trimmed copies of real markup."""
 import json
+import tempfile
 import unittest
 import urllib.error
 import urllib.parse
 from unittest.mock import MagicMock, patch
 
+import server
+import sources
 from sources import automobileit, cochesnet, ebay, largus, wallapop
+from sources.base import SearchResult, make_listing
 from sources._site import BlockedError, FetchError, LayoutError
 
 ELISE = {"make": "Lotus", "model": "Elise", "filters": {}}
@@ -330,7 +334,24 @@ class EbayTest(unittest.TestCase):
         query = sent["EBAY_DE"][0]
         self.assertEqual(query["filter"], ["buyingOptions:{FIXED_PRICE|AUCTION|CLASSIFIED_AD},itemLocationCountry:DE"])
         self.assertEqual((query["category_ids"], query["fieldgroups"]), (["9801"], ["EXTENDED"]))
-        self.assertEqual(set(ebay.LANGUAGES), set(ebay.COUNTRIES))
+        self.assertEqual(set(ebay.LANGUAGES), {ebay.SITES.get(c, c) for c in ebay.COUNTRIES})
+
+    def test_a_country_without_a_site_is_asked_on_a_neighbours(self):
+        self.assertEqual(set(ebay.COUNTRIES), set(sources.COUNTRY_NAMES))
+        for country, site, language in (("LU", "FR", "fr-FR"), ("PT", "ES", "es-ES"), ("LT", "DE", "de-DE")):
+            ad = eb_item(1, "Lotus Elise 2002", price={"value": "20000", "currency": "EUR"}, itemLocation={"country": country})
+            item = {"localizedAspects": [{"name": "Mileage", "value": "46,000"}]}
+            reply = [json.dumps({"total": 1, "itemSummaries": [ad]}), json.dumps(item)]
+            with patch.object(ebay, "token", return_value="tok"), patch.object(ebay, "fetch", side_effect=reply) as request:
+                found = ebay.search(ELISE, [country], 2)
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(request.call_args_list[0][0][0]).query)
+            self.assertTrue(query["filter"][0].endswith(",itemLocationCountry:" + country))
+            for call in request.call_args_list:  # the search and the details
+                headers = call[1]["headers"]
+                self.assertEqual((headers["X-EBAY-C-MARKETPLACE-ID"], headers["Accept-Language"]), (f"EBAY_{site}", language))
+            self.assertEqual(request.call_count, 2)
+            row = found.listings[0]
+            self.assertEqual((row["country"], row["currency"], row["mileage"]), (country, "EUR", 46000))  # km, not miles
 
     def test_one_failed_country_keeps_the_others(self):
         found = self.run_search({"GB": [eb_item(1, "Lotus Elise 2001")]}, ["GB", "DE"], fail={"DE": FetchError("down")})
@@ -417,7 +438,7 @@ class EbayTest(unittest.TestCase):
     def test_other_countries_make_no_request(self):
         with patch("urllib.request.urlopen") as opened:
             with patch.object(ebay, "fetch") as request:
-                self.assertEqual(ebay.search(ELISE, ["DK", "PT"], 5).listings, [])
+                self.assertEqual(ebay.search(ELISE, ["NO", "US"], 5).listings, [])
             request.assert_not_called()
             opened.assert_not_called()
 
@@ -437,6 +458,81 @@ class EbayTest(unittest.TestCase):
             with self.assertRaises(BlockedError) as caught:
                 ebay.token()
         self.assertNotIn("secret", str(caught.exception))
+
+
+class EbayPaceTest(unittest.TestCase):
+    """server.refresh_car searches a source with EVERY that seldom."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for patcher in (patch.object(server, "DB_PATH", folder.name + "/tracker.db"),
+                        patch.dict(sources.SOURCES, {"ebay": ebay}, clear=True),
+                        patch.object(server.elise_text, "refresh_hints"), patch.object(server.exterior, "refresh_photos")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        server.init_db()
+        self.con = server.db()
+        self.addCleanup(self.con.close)
+        self.con.execute("INSERT INTO cars(id,make,model) VALUES(1,'Lotus','Elise')")
+        ad = make_listing("ebay", 1, "https://www.ebay.co.uk/itm/1", "Lotus Elise", 20000, country="GB")
+        self.ok = SearchResult([ad], 1, True)
+        patcher = patch.object(ebay, "search", return_value=self.ok)
+        self.search = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def scan(self, hours=0, full=True):
+        car = server.car_dict(self.con.execute("SELECT * FROM cars").fetchone())
+        with patch("time.time", return_value=1_800_000_000 + hours * 3600):
+            return server.refresh_car(self.con, car, full)
+
+    def status(self):
+        return dict(self.con.execute("SELECT * FROM car_sources").fetchone())
+
+    def active(self):
+        return self.con.execute("SELECT active FROM listings").fetchone()[0]
+
+    def snapshots(self):
+        return self.con.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
+
+    def test_recent_success_is_skipped_until_due(self):
+        self.assertTrue(self.scan())  # never searched: runs at once
+        before = self.status()
+        self.search.return_value = SearchResult([], 0, True)
+        for hours in (1, 11.4):
+            self.assertTrue(self.scan(hours))  # nothing attempted is not a failure
+        self.assertTrue(self.scan(2, full=False))
+        self.assertEqual((self.search.call_count, self.status(), self.active(), self.snapshots()), (1, before, 1, 1))
+        self.scan(11.5)
+        self.assertEqual((self.search.call_count, self.active(), self.status()["count"]), (2, 0, 0))
+
+    def test_forced_and_deploy_scans_wait_too(self):
+        self.scan()
+        with patch("time.time", return_value=1_800_000_000 + 3600):
+            server.refresh_all(force_full=True)  # raises if the skip counted as all sources failing
+        self.assertEqual((self.search.call_count, self.active()), (1, 1))
+
+    def test_failure_is_retried_on_the_next_full_scan(self):
+        self.scan()
+        self.search.side_effect = FetchError("down")
+        self.assertFalse(self.scan(12))  # attempted and failed, as before
+        self.assertTrue(self.scan(13, full=False))
+        self.assertEqual((self.search.call_count, self.status()["last_error"]), (2, "down"))
+        self.search.side_effect = None
+        self.assertTrue(self.scan(13))
+        self.assertEqual((self.search.call_count, self.status()["last_error"]), (3, None))
+
+    def test_no_search_on_a_quick_scan(self):
+        self.scan(full=False)
+        self.search.assert_not_called()
+
+    def test_other_sources_all_failing_is_still_a_failure(self):
+        self.scan()
+        other = MagicMock(KEY="other", COUNTRIES=["GB"], EVERY=0)
+        other.search.side_effect = FetchError("down")
+        with patch.dict(sources.SOURCES, {"other": other}):
+            self.assertFalse(self.scan(1))
+        self.assertEqual(self.search.call_count, 1)
 
 
 if __name__ == "__main__":
