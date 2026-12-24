@@ -1,6 +1,6 @@
 """Lotus Elise adverts and auctions on eBay's European sites, read through eBay's official Browse API.
 
-One free API key covers every country. Not yet tested against the live API.
+One free API key covers every country.
 
 eBay's terms do not allow reading its web pages automatically, so this module never touches them.
 Set EBAY_CLIENT_ID and EBAY_CLIENT_SECRET (a free developer keyset at developer.ebay.com).
@@ -23,7 +23,7 @@ KEY = "ebay"
 NAME = "eBay"
 COUNTRIES = ["GB", "DE", "FR", "IT", "ES", "NL", "BE", "AT", "CH", "IE", "PL"]
 KIND = "marketplace"
-NOTES = "Needs a free eBay API key (EBAY_CLIENT_ID / EBAY_CLIENT_SECRET); not yet tested live; no seller details."
+NOTES = "Needs a free eBay API key (EBAY_CLIENT_ID / EBAY_CLIENT_SECRET); no seller details."
 BASE = "https://www.ebay.co.uk"
 LINK = BASE + "/sch/9801/i.html?_nkw=lotus+elise"
 DETAILS = False
@@ -57,7 +57,11 @@ _PART = re.compile(
     r"|onderdelen|velgen|motorkap|uitlaat|koplampen|koplamp"
     r"|części|felgi|zderzak|maska|lampy|lampa)\b", re.I)
 
-# Aspect names are localized. These are assumed, not yet seen in live replies; any other name is ignored.
+# Sellers add other models to a title to be found more often: "2019 Lotus Elise S3 220 Sport exige".
+_LOTUS = re.compile(r"\b(elise|exige|evora|esprit|elan|europa|emira)\b", re.I)
+_SISTER = re.compile(r"\b(?:vauxhall|opel)\b.*\b(?:vx ?220|speedster)\b", re.I)  # built by Lotus, sold as "Lotus Elise"
+
+# Aspect names are localized. The English ones are confirmed by live replies, the others are assumed. Any other is ignored.
 _ASPECTS = {field: set(names.split("|")) for field, names in {
     "mileage": "mileage|kilometerstand|kilométrage|kilometrage|chilometraggio|chilometri|kilometraje|kilómetros|kilometros"
                "|przebieg|tellerstand",
@@ -66,6 +70,8 @@ _ASPECTS = {field: set(names.split("|")) for field, names in {
              "|color exterior|kleur|kolor",
     "fuel": "fuel|fuel type|kraftstoff|kraftstoffart|carburant|type de carburant|alimentazione|carburante|combustible"
             "|tipo de combustible|brandstof|brandstoftype|paliwo|rodzaj paliwa",
+    "make": "manufacturer|make|marke|hersteller|marque|marca|merk|marka",
+    "drive": "drive side|steering side|lenkung|volante|guida|stuur",
     "gear": "transmission|getriebe|getriebeart|boîte de vitesses|cambio|trasmissione|transmisión|transmisja|skrzynia biegów"
             "|transmissie|versnellingsbak",
 }.items()}
@@ -116,6 +122,9 @@ def details(item, country):
         elif field == "year":
             m = re.fullmatch(r"(?:\d{1,2}[./]){0,2}((?:19|20)\d{2})", value)
             value = int(m[1]) if m else None
+        elif field == "drive":
+            m = re.match(r"(?:(rhd|right)|(lhd|left))\b", value, re.I)
+            value = ("RHD" if m[1] else "LHD") if m else None
         if value:
             out[field] = value
     return out
@@ -156,6 +165,12 @@ def parse(car, row, country, extra=None):
         return None
     if _PART.search(title) and not year_of(title):  # "2004 Lotus Elise, new alloys" is a car
         return None
+    if car["make"].strip().lower() == "lotus":
+        named = _LOTUS.search(title)
+        if _SISTER.search(title) or (car.get("model") and named and named[1].lower() not in car["model"].lower()):
+            return None  # the model named first is the car itself
+    if extra and extra.get("make") and not matches_text({"make": car["make"]}, extra["make"]):
+        return None
     options = row.get("buyingOptions") or []
     auction = "AUCTION" in options
     money = (row.get("currentBidPrice") or row.get("price")) if auction else row.get("price")
@@ -171,6 +186,8 @@ def parse(car, row, country, extra=None):
         currency=money.get("currency") or CURRENCIES.get(country, "EUR"), country=location.get("country") or country,
         city=location.get("city") or "", listed_at=when(row.get("itemCreationDate")), description=row.get("shortDescription"),
         **kind)
+    if extra.get("drive"):
+        listing["drive"] = extra["drive"]
     if listing["mileage"] is None:
         listing["mileage"] = title_mileage(title)
         listing["mileage_from_title"] = listing["mileage"] is not None  # never replaces a stored figure from details
@@ -230,7 +247,11 @@ def _add_details(car, key, found):
             break
         except FetchError:
             continue  # this ad stays without details
-        found[ident] = (parse(car, row, country, details(item, country)), row, country)
+        listing = parse(car, row, country, details(item, country))
+        if listing:
+            found[ident] = (listing, row, country)
+        else:  # the details name another make
+            del found[ident]
 
 
 def search(car, countries, max_pages):

@@ -281,6 +281,16 @@ class EbayTest(unittest.TestCase):
         self.assertEqual([(r["id"], r["price"]) for r in found.listings], [("ebay:6", 18995)])
         self.assertFalse(found.listings[0].get("auction"))
 
+    def test_another_model_or_make_in_the_title(self):
+        titles = ["2019 LOTUS ELISE S3 220 SPORT : AC exige", "2003 VAUXHALL VX220 TURBO : 14994 MILES lotus elise",
+                  "Lotus Exige S, not an Elise", "Supercharged 2005 Lotus Elise S2 111R"]
+        found, _ = self.search([eb_item(n, t) for n, t in enumerate(titles)])
+        self.assertEqual({r["id"] for r in found.listings}, {"ebay:0", "ebay:3"})
+        item = lambda make: {"localizedAspects": [{"name": "Manufacturer", "value": make}, {"name": "Drive Side", "value": "Right-Hand Drive"}]}
+        found = self.run_search({"GB": [eb_item(1, "Lotus Elise 2004"), eb_item(2, "Lotus Elise replica 2004")]}, ["GB"], 3,
+                                lambda i: item("Lotus" if "|1|" in i else "Westfield"))
+        self.assertEqual([(r["id"], r["drive"]) for r in found.listings], [("ebay:1", "RHD")])
+
     def test_unrecognised_reply(self):
         with patch.object(ebay, "token", return_value="tok"), patch.object(ebay, "fetch", return_value='{"errors": []}'):
             with self.assertRaises(LayoutError):
