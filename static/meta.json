@@ -285,7 +285,7 @@
     "GB"
    ],
    "kind": "club",
-   "notes": "Club Lotus member classifieds (complete cars only); cards show no mileage, colour or location.",
+   "notes": "Club Lotus member classifieds (complete cars only); mileage and year are read from the ad pages; no location.",
    "link": "https://www.clublotus.co.uk/classifieds/?type=for-sale&clc_cat=complete-cars&clc_model=elise",
    "domain": "clublotus.co.uk",
    "default_on": true
@@ -529,7 +529,7 @@
     "GB"
    ],
    "kind": "classic",
-   "notes": "UK Lotus classifieds; only listings with a displayed price are included.",
+   "notes": "UK Lotus classifieds; only unsold listings with a displayed price are included. Mileage converted from miles.",
    "link": "",
    "domain": "",
    "default_on": false
@@ -553,7 +553,7 @@
     "LU"
    ],
    "kind": "marketplace",
-   "notes": "Lotus Elise listings in and around Luxembourg, first page only.",
+   "notes": "Lotus Elise and Exige listings in and around Luxembourg, first page only.",
    "link": "",
    "domain": "",
    "default_on": false
@@ -645,7 +645,7 @@
     "FR"
    ],
    "kind": "marketplace",
-   "notes": "French private and trade Lotus Elise adverts, first page only.",
+   "notes": "French private and trade Lotus Elise and Exige adverts, first page only.",
    "link": "",
    "domain": "",
    "default_on": false
@@ -726,10 +726,22 @@
     "GB"
    ],
    "kind": "dealer",
-   "notes": "UK specialist's Lotus Elise showroom. Miles converted to kilometres.",
+   "notes": "UK specialist's Lotus Elise and Exige showroom. Miles converted to kilometres.",
    "link": "",
    "domain": "",
    "default_on": false
+  },
+  {
+   "key": "vertar",
+   "name": "Vertar",
+   "countries": [
+    "GB"
+   ],
+   "kind": "aggregator",
+   "notes": "UK dealer cars through Vertar's public connection for apps; reserved and price-on-request cars are left out.",
+   "link": "https://vertar.com/lotus/elise",
+   "domain": "vertar.com",
+   "default_on": true
   },
   {
    "key": "viabovag",
@@ -762,7 +774,7 @@
     "BE"
    ],
    "kind": "marketplace",
-   "notes": "Belgian Lotus Elise adverts, first page only.",
+   "notes": "Belgian Lotus Elise and Exige adverts, first page only.",
    "link": "",
    "domain": "",
    "default_on": false

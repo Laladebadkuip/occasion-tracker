@@ -54,7 +54,7 @@ Keep the window open while you want listings to refresh. Close it to stop. Your 
 
 ## Sites
 
-AutoScout24, Marktplaats, 2dehands, Mobile.de, Gaspedaal, AutoTrack, Kleinanzeigen, AutoUncle, Classic Trader, Car & Classic, Classic Driver, PistonHeads, Collecting Cars (live auctions), SELOC classifieds, viaBOVAG, AutoWereld, LotusForSale, Allon White, Hilton & Moss, Hofmann’s, Youcar, ParuVendu, Luxauto and UK Sports Cars.
+AutoScout24, Marktplaats, 2dehands, Mobile.de, Gaspedaal, AutoTrack, Kleinanzeigen, AutoUncle, Classic Trader, Car & Classic, Classic Driver, PistonHeads, Collecting Cars (live auctions), SELOC classifieds, viaBOVAG, AutoWereld, LotusForSale, Allon White, Hilton & Moss, Hofmann’s, Youcar, ParuVendu, Luxauto, UK Sports Cars and Vertar.
 
 Added in December 2026:
 - Marketplaces: L’argus and LesAnciennes (FR), Automobile.it (IT), Coches.net and Wallapop (ES), Standvirtual (PT), Otomoto (PL), Autovit (RO), Mobile.bg (BG), Használtautó (HU), Autobazar.EU (SK), Avto.net (SI), Auto24 (EE), Autoplius (LT), Bilweb (SE), Bilbasen and DBA (DK), DoneDeal (IE), eBay (UK and Europe).
