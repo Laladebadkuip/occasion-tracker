@@ -174,7 +174,7 @@ async function ghState() {
     last_refresh: st?.last_refresh ?? null,
     generated: st?.generated || null,
     refreshing, cars,
-    countries: pick("countries"), sources, fuels: pick("fuels"), gears: pick("gears"), rates: pick("rates"),
+    countries: pick("countries"), sources, fuels: pick("fuels"), rates: pick("rates"),
   };
 }
 
@@ -752,14 +752,13 @@ const adTime = (l) => (isResult(l) && l.sale_at) || l.first_seen;
 
 const QF = new Map(); // Per-car view filters live in memory until the page reloads.
 function quickFilters() {
-  if (!QF.has(S.carId)) QF.set(S.carId, { series: "", group: "", hide: true, open: false, choices: {}, ranges: {} });
+  if (!QF.has(S.carId)) QF.set(S.carId, { series: "", group: "", hide: true, open: false, list: "", choices: {}, ranges: {} });
   return QF.get(S.carId);
 }
 
-const FILTER_CATEGORIES = {
-  sale: "Listing type", country: "Countries", source: "Websites", color: "Exterior color",
-  fuel: "Fuel", gear: "Transmission", drive: "Steering side",
-};
+const FILTER_CATEGORIES = { country: "Countries", source: "Websites", color: "Color", fuel: "Fuel" };
+// Every ad shows until you untick its country or website, so these lists start with everything ticked.
+const TICKED_BY_DEFAULT = ["country", "source"];
 const FILTER_RANGES = { mileage: "Mileage (km)", year: "Build year", bhp: "Power (bhp)", price: "Price (€)" };
 const COLOR_SWATCHES = {
   Beige: "#dcc69f", Black: "#24262b", Blue: "#3768be", Brown: "#805538", Gold: "#b99a45", Gray: "#838790",
@@ -767,11 +766,9 @@ const COLOR_SWATCHES = {
   White: "#f2f0ea", Yellow: "#e5bf48",
 };
 const FILTER_OPTIONS = {
-  sale: { auction: "Auction", regular: "Regular sale" },
+  sale: { auction: "Auctions", regular: "Regular sales" },
   color: Object.fromEntries([...Object.keys(COLOR_SWATCHES), "Unknown"].map((color) => [color, color])),
   fuel: { petrol: "Petrol", diesel: "Diesel", electric: "Electric", hybrid: "Hybrid", lpg: "LPG", cng: "CNG", hydrogen: "Hydrogen" },
-  gear: { manual: "Manual", automatic: "Automatic", semi: "Semi-automatic" },
-  drive: { LHD: "Left-hand drive", RHD: "Right-hand drive" },
 };
 
 function listingChoice(row, field, automatic = false) {
@@ -786,7 +783,6 @@ function listingChoice(row, field, automatic = false) {
   if (field === "country") return raw.toUpperCase();
   if (field === "source") return value;
   if (field === "color") return value === "grey" ? "Gray" : value.charAt(0).toUpperCase() + value.slice(1);
-  if (field === "drive") return Object.hasOwn(FILTER_OPTIONS.drive, raw.toUpperCase()) ? raw.toUpperCase() : "";
   if (field === "fuel") {
     if (/^[23]$|hybrid|\b[pm]hev\b/.test(value)) return "hybrid";
     if (/^l$|lpg|gpl|autogas/.test(value)) return "lpg";
@@ -795,11 +791,6 @@ function listingChoice(row, field, automatic = false) {
     if (/^d$|diesel|gazole|gaso[ií]l/.test(value)) return "diesel";
     if (/^el?$|electr|elektr|\bbev\b/.test(value)) return "electric";
     if (/^b$|petrol|gasolin|benzin|essence|^super\b/.test(value)) return "petrol";
-  }
-  if (field === "gear") {
-    if (/^s$|semi|sequen|robot/.test(value)) return "semi";
-    if (/^m$|manu|mecani|handmat|handgeschakel|schalt/.test(value)) return "manual";
-    if (/^a$|auto|\bcvt\b|\bdsg\b|\bdct\b/.test(value)) return "automatic";
   }
   return "";
 }
@@ -822,10 +813,13 @@ function listingRangeValue(row, field, rates) {
   return listingNumber(row[field], field === "mileage" ? 0 : 1);
 }
 
+// A choice is the set of ticked options, or of the unticked ones when it is marked "skip".
+const isTicked = (choice, value) => choice.has(value) !== !!choice.skip;
+
 function matchesViewFilters(row, choices, ranges, rates) {
   for (const [field, selected] of Object.entries(choices)) {
     const value = listingChoice(row, field);
-    if (value && !selected.has(value)) return false;
+    if (value && !isTicked(selected, value)) return false;
   }
   for (const [field, { min, max }] of Object.entries(ranges)) {
     const value = listingRangeValue(row, field, rates);
@@ -960,11 +954,8 @@ function correctedListing(row) {
     if (group) Object.assign(listing, { group: group.key, group_label: group.label });
     else if (listing.series !== scanned.series) Object.assign(listing, { group: null, group_label: null });
   }
-  if (Object.hasOwn(FILTER_OPTIONS.drive, fields.drive)) listing.drive = fields.drive;
   // The readable label also reads back as its key in listingChoice.
-  for (const key of ["gear", "fuel"]) {
-    if (Object.hasOwn(FILTER_OPTIONS[key], fields[key])) listing[key] = FILTER_OPTIONS[key][fields[key]];
-  }
+  if (Object.hasOwn(FILTER_OPTIONS.fuel, fields.fuel)) listing.fuel = FILTER_OPTIONS.fuel[fields.fuel];
   return listing;
 }
 
@@ -1079,41 +1070,55 @@ function mountListingFilters() {
     </div>
     <div class="filter-drawer"><div>
     <form id="filter-panel" class="filter-panel" ${q.open ? "" : "inert"}>
-      <div class="filter-ranges">${Object.entries(FILTER_RANGES).map(([field, label]) => `
-        <fieldset><legend>${label}</legend><div class="filter-range">
-          ${["min", "max"].map((end) => `<input type="number" inputmode="numeric" min="0" step="1" name="${field}-${end}" data-range="${field}" data-end="${end}" aria-label="${end === "min" ? "Minimum" : "Maximum"} ${label.toLowerCase()}" placeholder="${end === "min" ? "Min" : "Max"}" autocomplete="off" value="${q.ranges[field]?.[end] ?? ""}">`).join("")}
-        </div></fieldset>`).join("")}</div>
-      <div class="filter-categories">${Object.entries(FILTER_CATEGORIES).map(([field, label]) => `
-        <fieldset><legend>${label}</legend><div class="chips filter-options" data-choices="${field}"></div>
-          ${["country", "source"].includes(field) ? `<button type="button" class="filter-select-all" data-select-all="${field}">Select all</button>` : ""}
-        </fieldset>`).join("")}</div>
-      <p class="muted small filter-note">Missing details stay visible. For missing colors, select Unknown.</p>
+      <div class="filter-fields">
+        <div class="filter-row">${Object.entries(FILTER_RANGES).map(([field, label]) => `
+          <fieldset class="filter-field" data-field="${field}"><legend>${label}</legend><div class="filter-range">
+            ${["min", "max"].map((end) => `<input type="number" inputmode="numeric" min="0" step="1" name="${field}-${end}" data-range="${field}" data-end="${end}" aria-label="${end === "min" ? "Minimum" : "Maximum"} ${label.toLowerCase()}" placeholder="${end === "min" ? "Min" : "Max"}" autocomplete="off" value="${q.ranges[field]?.[end] ?? ""}">`).join('<span aria-hidden="true">–</span>')}
+          </div></fieldset>`).join("")}</div>
+        <div class="filter-row">
+          <div class="filter-field" data-field="sale"><label for="filter-sale">Listing type</label>
+            <select class="select" id="filter-sale" name="sale" autocomplete="off"><option value="">All</option>${Object.entries(FILTER_OPTIONS.sale).map(([value, label]) =>
+              `<option value="${value}">${label}</option>`).join("")}</select></div>
+          ${Object.entries(FILTER_CATEGORIES).map(([field, label]) => `
+          <div class="filter-field" data-field="${field}"><span>${label}</span>
+            <button type="button" data-list="${field}" aria-controls="filter-${field}"><span></span>${ICON.chev}</button></div>`).join("")}
+        </div>
+      </div>
+      ${Object.entries(FILTER_CATEGORIES).map(([field, label]) =>
+        `<div class="filter-options" id="filter-${field}" role="group" aria-label="${label}" hidden></div>`).join("")}
+      <p class="muted small filter-note" hidden>Cars with an unknown mileage, year, power or price still show.</p>
     </form></div></div>`;
   const toggle = $("#filter-toggle", root), panel = $("#filter-panel", root);
   toggle.onclick = () => {
     q.open = !q.open;
     toggle.setAttribute("aria-expanded", String(q.open));
     panel.inert = !q.open;
-    if (q.open) renderFilterOptions(panel, q);
+    if (q.open) renderFilterPanel(panel, q);
   };
   $("#filter-reset", root).onclick = clearViewFilters;
   panel.onsubmit = (event) => event.preventDefault();
   panel.onclick = (event) => {
-    const button = event.target.closest("[data-select-all]");
-    if (!button) return;
-    const field = button.dataset.selectAll;
-    const options = [...button.closest("fieldset").querySelectorAll("input")];
-    if (options.every((input) => input.checked)) delete q.choices[field];
-    else q.choices[field] = new Set(options.map((input) => input.value));
-    updateResults();
+    const field = event.target.closest("[data-list]")?.dataset.list;
+    if (!field) return;
+    q.list = q.list === field ? "" : field;
+    renderFilterPanel(panel, q);
   };
-  panel.onchange = (event) => {
-    const input = event.target;
-    if (input.type !== "checkbox") return;
-    const selected = q.choices[input.name] ||= new Set();
-    if (input.checked) selected.add(input.value);
-    else selected.delete(input.value);
-    if (!selected.size) delete q.choices[input.name];
+  panel.onchange = ({ target: input }) => {
+    if (input.name === "sale") {
+      if (input.value) q.choices.sale = new Set([input.value]);
+      else delete q.choices.sale;
+    } else if (input.type === "checkbox") {
+      const field = input.dataset.selectAll || input.name, full = TICKED_BY_DEFAULT.includes(field);
+      if (input.dataset.selectAll) q.choices[field] = new Set();
+      else {
+        // Unticking a country only leaves that one out, so a country that turns up later still shows.
+        const choice = q.choices[field] ||= Object.assign(new Set(), { skip: full });
+        if (input.checked === choice.skip) choice.delete(input.value);
+        else choice.add(input.value);
+      }
+      const options = [...panel.querySelectorAll(`[name="${field}"]`)];
+      if (input.dataset.selectAll ? input.checked : full ? options.every((option) => option.checked) : !q.choices[field].size) delete q.choices[field];
+    } else return;
     updateResults();
   };
   panel.oninput = (event) => {
@@ -1127,28 +1132,44 @@ function mountListingFilters() {
   };
 }
 
-function renderFilterOptions(panel, q) {
-  for (const area of panel.querySelectorAll("[data-choices]")) {
-    const field = area.dataset.choices;
-    const html = filterOptions(field).map(([value, label]) => `<label class="chip filter-choice">
-      <input type="checkbox" name="${field}" value="${esc(value)}" autocomplete="off">
-      ${field === "country" ? flag(value) : field === "color" ? paintSwatch(value) : value === "auction" ? ICON.gavel : ""}${esc(label)}
-    </label>`).join("");
+function renderFilterPanel(panel, q) {
+  const rows = S.listings.filter((l) => l.active || S.showSold).map(correctedListing);
+  for (const [field, label] of Object.entries(FILTER_CATEGORIES)) {
+    const picked = q.choices[field], ticked = TICKED_BY_DEFAULT.includes(field);
+    // Offer what the ads contain, not everything the tracker supports. A changed option stays, so you can change it back.
+    const found = new Set(picked);
+    for (const row of rows) found.add(listingChoice(row, field));
+    const options = filterOptions(field).filter(([value]) => found.has(value));
+    const area = $(`#filter-${field}`, panel), button = $(`[data-list="${field}"]`, panel);
+    const html = (ticked ? `<label class="filter-choice all"><input type="checkbox" data-select-all="${field}" autocomplete="off">All ${label.toLowerCase()}</label>` : "") +
+      options.map(([value, name]) => `<label class="filter-choice"><input type="checkbox" name="${field}" value="${esc(value)}" autocomplete="off">
+        ${field === "country" ? flag(value) : field === "color" ? paintSwatch(value) : ""}<span class="clamp1">${esc(name)}</span></label>`).join("");
     if (area.dataset.options !== html) {
       area.innerHTML = html;
       area.dataset.options = html;
     }
-    const selected = q.choices[field];
-    const inputs = area.querySelectorAll("input");
-    for (const input of inputs) input.checked = selected?.has(input.value) || false;
-    const selectAll = area.nextElementSibling;
-    if (selectAll) {
-      const all = selected?.size === inputs.length;
-      selectAll.hidden = !inputs.length;
-      selectAll.textContent = all ? "Clear selection" : "Select all";
-      selectAll.setAttribute("aria-label", all ? `Clear ${FILTER_CATEGORIES[field].toLowerCase()}` : `Select all ${FILTER_CATEGORIES[field].toLowerCase()}`);
+    for (const input of area.querySelectorAll("[name]")) input.checked = picked ? isTicked(picked, input.value) : ticked;
+    const names = options.filter(([value]) => picked && isTicked(picked, value)).map(([, name]) => name), text = names.join(", ");
+    const all = $("[data-select-all]", area);
+    if (all) {
+      all.checked = !picked;
+      all.indeterminate = names.length > 0;
     }
+    const summary = !picked ? (ticked ? "All" : "Any") : !names.length ? "None"
+      : names.length === 1 || text.length < 18 ? text : `${names.length} of ${options.length}`;
+    button.firstElementChild.textContent = summary;
+    button.setAttribute("aria-label", `${label}: ${summary}`);
+    // A list with one option has nothing to choose.
+    const useful = options.length > 1 || !!picked;
+    button.parentElement.hidden = !useful;
+    area.hidden = !useful || q.list !== field;
+    button.setAttribute("aria-expanded", String(!area.hidden));
   }
+  $("#filter-sale", panel).value = [...q.choices.sale || [""]][0];
+  for (const node of panel.querySelectorAll("[data-field]")) {
+    node.classList.toggle("on", !!(q.choices[node.dataset.field] || q.ranges[node.dataset.field]));
+  }
+  $(".filter-note", panel).hidden = !Object.keys(q.ranges).length;
 }
 
 function clearViewFilters() {
@@ -1205,7 +1226,7 @@ function renderTab() {
     if (filterCount && !matchesViewFilters(l, q.choices, q.ranges, S.state.rates)) return false;
     if (!terms.length) return true;
     const text = [l.title, l.version, l.year, l.mileage, powerBhp(l), l.source_name, l.city, S.state.countries?.[l.country],
-      l.country, l.series, l.group_label, l.seller, listingChoice(l, "color"), l.drive, l.fuel, l.gear, l.auction ? "auction" : ""].join(" ").toLowerCase();
+      l.country, l.series, l.group_label, l.seller, listingChoice(l, "color"), l.fuel, l.auction ? "auction" : ""].join(" ").toLowerCase();
     return terms.every((term) => text.includes(term));
   });
   rows.sort(SORTERS[S.sort] || SORTERS.newest);
@@ -1215,7 +1236,7 @@ function renderTab() {
   filterMarker.hidden = !filterCount;
   $("#filter-toggle").classList.toggle("filtered", !!filterCount);
   $("#filter-reset").hidden = !anyQf;
-  if (q.open) renderFilterOptions($("#filter-panel"), q);
+  if (q.open) renderFilterPanel($("#filter-panel"), q);
 
   const prevScroll = [...body.querySelectorAll(".qf")].map((e) => e.scrollLeft);
   const seriesScroll = body.querySelector(".seg")?.scrollLeft || 0;
@@ -1414,7 +1435,7 @@ function listingTitle(l) {
 let activeEditor = null;
 const EDIT_FIELDS = {
   title: "Car name", series: "Series", group: "Version", year: "Build year", mileage: "Mileage (km)",
-  bhp: "Bhp", price: "Price", color: "Color", drive: "Steering", gear: "Transmission", fuel: "Fuel", country: "Country",
+  bhp: "Bhp", price: "Price", color: "Color", fuel: "Fuel", country: "Country",
 };
 
 // The opaque form covers the card, so its content only has to be out of reach. Never hide it with a CSS :has() rule:
@@ -1447,7 +1468,7 @@ function openListingEditor(card, listing) {
   const automatic = {
     title: listingTitle(original), series: scanned.series || "", group: scanned.group || "", year: original.year,
     mileage: original.mileage, bhp: powerBhp(original), color: listingChoice(original, "color", true),
-    drive: listingChoice(scanned, "drive"), gear: listingChoice(scanned, "gear"), fuel: listingChoice(scanned, "fuel"),
+    fuel: listingChoice(scanned, "fuel"),
     country: scanned.country, price: original.price,
   };
   // The price check needs the scanned row, not the corrected card.
@@ -1468,8 +1489,6 @@ function openListingEditor(card, listing) {
       [x.key, x.key === automatic.series && scanned.series_estimated ? `${x.label} (estimated)` : x.label])),
     group: versions(series),
     color: Object.entries(FILTER_OPTIONS.color),
-    drive: open(automatic.drive, Object.entries(FILTER_OPTIONS.drive)),
-    gear: open(automatic.gear, Object.entries(FILTER_OPTIONS.gear)),
     fuel: open(automatic.fuel, Object.entries(FILTER_OPTIONS.fuel)),
     country: [["", "Unknown"], ...countries],
   };
@@ -1477,7 +1496,7 @@ function openListingEditor(card, listing) {
     ...automatic, ...Object.fromEntries(Object.entries(saved).filter(([, value]) => value != null)),
     series, group: savedGroup(series) ?? automaticGroup(series),
   };
-  for (const key of ["drive", "gear", "fuel"]) if (!Object.hasOwn(FILTER_OPTIONS[key], values[key])) values[key] = automatic[key];
+  if (!Object.hasOwn(FILTER_OPTIONS.fuel, values.fuel)) values.fuel = automatic.fuel;
   const currency = original.currency || "EUR";
   // A phone reads a typed "25.000" as 25, so only a car that cheap may take such a number.
   const minPrice = [automatic.price, values.price].some((price) => price != null && price < 100) ? 1 : 100;
@@ -1617,7 +1636,7 @@ function listingCard(l, P, now, firstScan = 0) {
   const color = listingChoice(l, "color");
   const paintLabel = color + (paintOverride(l) ? " (manual)" : color !== "Unknown" && l.color_estimated ? " (estimated)" : "");
   const estimatedPower = bhp != null && l.bhp_estimated;
-  const specs = [estimatedPower ? "Estimated engine power" : l.power, l.fuel, l.gear, FILTER_OPTIONS.drive[l.drive]].filter(Boolean).join(" · ");
+  const specs = [estimatedPower ? "Estimated engine power" : l.power, l.fuel].filter(Boolean).join(" · ");
   const title = listingTitle(l);
   const band = typicalBand(P, l);
   const country = S.state.countries?.[l.country] || l.country || "";

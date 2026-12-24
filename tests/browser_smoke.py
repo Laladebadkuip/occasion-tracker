@@ -77,16 +77,73 @@ def load_font(page):
     }"""), "the bundled Inter font did not load"
 
 
+def tick(page, field, *values):
+    """Open one list of the filter panel and click options in it. "all" is the box above the countries and websites."""
+    button = page.locator(f'[data-list="{field}"]')
+    if button.get_attribute("aria-expanded") == "false":
+        button.click()
+    for value in values:
+        box = f'[data-select-all="{field}"]' if value == "all" else f'[name="{field}"][value="{value}"]'
+        page.locator(f".filter-choice:has({box})").click()
+
+
+def check_filter_panel(page, cards, width):
+    """What the open panel shows before anything is picked, its lists, and its size."""
+    panel = page.locator("#filter-panel")
+    expect(panel).to_be_visible()
+    expect(panel).not_to_contain_text(re.compile("transmission|steering", re.I))
+    expect(panel.locator(".filter-options:visible")).to_have_count(0)
+    height = panel.evaluate("node => node.offsetHeight")
+    assert height < (390 if width < 600 else 180), (width, height, "the filter panel is no longer compact")
+    for field, label, names in (("country", "Countries", ["Netherlands", "United Kingdom"]), ("source", "Websites", ["One", "Two"])):
+        button = page.locator(f'[data-list="{field}"]')
+        expect(button).to_have_accessible_name(f"{label}: All")
+        tick(page, field)
+        group = page.get_by_role("group", name=label, exact=True)
+        # Only what the ads contain, and all of it ticked because every ad shows.
+        expect(group.locator("label")).to_have_text([f"All {label.lower()}", *names])
+        expect(group.get_by_role("checkbox", checked=True)).to_have_count(3)
+        expect(panel.locator(".filter-options:visible")).to_have_count(1)
+    expect(page.locator("#filter-count")).to_be_hidden()
+    everything = page.locator('[data-select-all="country"]')
+    tick(page, "country", "GB")
+    expect(cards).to_have_count(2)
+    expect(page.locator('[data-list="country"]')).to_have_text("Netherlands")
+    expect(page.locator("#filter-count")).to_have_text("1")
+    assert everything.evaluate("box => box.indeterminate")
+    tick(page, "country", "all")
+    expect(cards).to_have_count(3)
+    expect(page.locator("#filter-count")).to_be_hidden()
+    tick(page, "country", "all")
+    expect(cards).to_have_count(0)
+    expect(page.locator('[data-list="country"]')).to_have_text("None")
+    tick(page, "country", "NL", "GB")
+    expect(cards).to_have_count(3)
+    expect(everything).to_be_checked()
+    expect(page.locator("#filter-count")).to_be_hidden()
+    page.locator('[data-list="country"]').click()
+    expect(panel.locator(".filter-options:visible")).to_have_count(0)
+    # Six digits stay readable on a phone.
+    limit = page.locator('[name="price-max"]')
+    limit.fill("100000")
+    if width >= 375:
+        assert limit.evaluate("node => node.scrollWidth <= node.clientWidth"), (width, "a price limit is cut off")
+    expect(panel.locator(".filter-note")).to_be_visible()
+    page.locator("#filter-reset").click()
+    expect(panel.locator(".filter-note")).to_be_hidden()
+
+
 def check_auctions(page, cards, width):
     """The tag, the filter and the past results of auction lots, in every layout."""
     expect(cards).to_have_count(5)
     expect(cards.locator(".badge.auction")).to_have_count(2)
     page.locator("#filter-toggle").click()
-    page.locator('label:has(input[name="sale"][value="regular"])').click()
+    page.get_by_label("Listing type").select_option("regular")
     expect(cards).to_have_count(3)
     expect(cards.locator(".badge.auction")).to_have_count(0)
     page.locator("#filter-reset").click()
-    page.locator('label:has(input[name="sale"][value="auction"])').click()
+    expect(page.get_by_label("Listing type")).to_have_value("")
+    page.get_by_label("Listing type").select_option("auction")
     expect(cards).to_have_count(2)
     expect(cards.filter(has_text="Lotus Elise D").locator(".price-kind")).to_have_text("Estimate £14,000 - £16,000")
     expect(cards.filter(has_text="Lotus Elise E").locator(".price-kind")).to_have_text("No bids yet")
@@ -407,10 +464,7 @@ def check(browser, width, state=STATE):
         check_editor_layer(page, cards, width)
         page.locator("#filter-toggle").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
-        page.locator('[data-select-all="country"]').click()
-        page.locator('label:has(input[name="country"][value="GB"])').click()
-        expect(cards).to_have_count(2)
-        page.locator("#filter-reset").click()
+        check_filter_panel(page, cards, width)
         page.locator('[name="price-max"]').fill("32000")
         expect(cards).to_have_count(0)
         page.locator("#filter-reset").click()
@@ -422,7 +476,8 @@ def check(browser, width, state=STATE):
         expect(cards.first).to_contain_text("Lotus Elise C")
         page.locator("#filter-reset").click()
         expect(cards).to_have_count(3)
-        colors = page.get_by_role("group", name="Exterior color")
+        tick(page, "color")
+        colors = page.get_by_role("group", name="Color", exact=True)
         colors.locator('label:has(input[value="Unknown"])').click()
         expect(cards).to_have_count(1)
         expect(cards.first.locator(".title")).to_have_text(ROWS[2]["title"])
@@ -441,15 +496,14 @@ def check(browser, width, state=STATE):
         expect(cards.first.locator(".title")).to_have_text(ROWS[1]["title"])
         yellow.click()
         expect(cards).to_have_count(3)
-        page.locator('label:has(input[name="country"][value="NL"])').click()
-        blue.click()
+        tick(page, "country", "GB")
+        tick(page, "color", "Blue")
         expect(cards).to_have_count(1)
         page.locator("#filter-reset").click()
         expect(cards).to_have_count(3)
         expect(colors.get_by_role("checkbox", checked=True)).to_have_count(0)
-        for field, value in (("country", "NL"), ("drive", "LHD"),
-                             ("source", "one"), ("gear", "manual"), ("fuel", "petrol")):
-            page.locator(f'label:has(input[name="{field}"][value="{value}"])').click()
+        for field, value in (("country", "GB"), ("source", "two"), ("fuel", "petrol")):
+            tick(page, field, value)
             expect(cards).to_have_count(2)
             page.locator("#filter-reset").click()
             expect(cards).to_have_count(3)
@@ -621,12 +675,12 @@ def check_pull_refresh(browser):
 
         # 3. With a filter and a changed state, a 200px pull reloads the data and keeps the filter and the page.
         page.locator("#filter-toggle").click()
-        page.locator('label:has(input[name="country"][value="NL"])').click()
+        tick(page, "country", "GB")
         expect(cards).to_have_count(2)
         page.evaluate(TOP)
         net["live"]["generated"] = 1600
         net["live"]["listings"]["1"].append(dict(COMMON, id="one:4", title="Lotus Elise H", first_seen=1600,
-                                                 country="NL", mileage=20000, bhp=150, year=2010))
+                                                 country="DE", mileage=20000, bhp=150, year=2010))
         reads, heads = net["reads"], len(net["heads"])
         swipe(cdp, PULL_X, PULL_Y, 0, 200)
         badge_state(page, "loading")
@@ -635,7 +689,9 @@ def check_pull_refresh(browser):
         wait_for_heads(page, net, heads + 1)
         expect(cards).to_have_count(3)
         expect(cards.filter(has_text="Lotus Elise H")).to_have_count(1)
-        expect(page.locator('input[name="country"][value="NL"]')).to_be_checked()
+        # Only the unticked country is left out. One that was not in the list before arrives ticked.
+        for country, shown in (("NL", True), ("DE", True), ("GB", False)):
+            expect(page.locator(f'input[name="country"][value="{country}"]')).to_be_checked(checked=shown)
         assert page.evaluate("window.__marker") == "kept", "the pull reloaded the page"
 
         # 4. Scrolled down, a pull does nothing.
@@ -909,7 +965,7 @@ def check_github_edits(browser, width, *, listing_edits=False):
         assert config["interval"] == "day"
         assert config["color_overrides"] == {"1": {"one:3": "Green"}, "2": {"one:3": "White"}}
         page.locator("#filter-toggle").click()
-        page.locator('label:has(input[name="color"][value="Green"])').click()
+        tick(page, "color", "Green")
         expect(cards).to_have_count(1)
         expect(button).to_be_visible()
         button.click()
@@ -1148,7 +1204,7 @@ def check_labels(browser, width):
           return Object.values(rows);
         }""")
         assert order == [["title"], ["series", "group"], ["year", "mileage", "bhp"], ["price", "color"],
-                         ["drive", "gear"], ["fuel", "country"]], (width, order)
+                         ["fuel", "country"]], (width, order)
 
     try:
         page.goto(PAGE)
@@ -1166,6 +1222,8 @@ def check_labels(browser, width):
         early.locator('[type="submit"]').click()
         expect(early.locator(".listing-editor")).to_have_count(0)
         assert not writes
+        # The scan's transmission and steering side stay out of the card.
+        expect(early.locator(".facts span").last).to_have_attribute("title", "Petrol")
 
         twin.locator(".edit-listing").click()
         expect(field("series")).to_be_focused()
@@ -1178,25 +1236,24 @@ def check_labels(browser, width):
         field("series").select_option("S1")
         assert options("group") == ["Unknown", "Standard 1.8", "111S / VVC"]
         field("title").fill("My twin")
-        for name, value in (("group", "s1-111s"), ("drive", "RHD"), ("gear", "semi"), ("fuel", "hybrid")):
+        for name, value in (("group", "s1-111s"), ("fuel", "hybrid")):
             field(name).select_option(value)
         saved = save()
-        shared = dict(series="S1", group="s1-111s", drive="RHD", gear="semi", fuel="hybrid")
+        shared = dict(series="S1", group="s1-111s", fuel="hybrid")
         assert saved == {"one:10": dict(shared, title="My twin"), "two:11": shared}, saved
         tabs(all=4, s1=3, s2=1, unknown=0)
-        expect(twin.locator(".facts span").last).to_have_attribute("title", "Hybrid · Semi-automatic · Right-hand drive")
+        expect(twin.locator(".facts span").last).to_have_attribute("title", "Hybrid")
         page.locator('.seg-btn[aria-label="Series 1 3"]').click()
         expect(cards).to_have_count(2)
         page.locator("#qf2 .chip", has_text="111S / VVC").click()
         expect(cards).to_have_count(1)
         page.locator("#filter-reset").click()
         page.locator("#filter-toggle").click()
-        for name, value in (("drive", "RHD"), ("gear", "semi"), ("fuel", "hybrid")):
-            page.locator(f'label:has(input[name="{name}"][value="{value}"])').click()
-            expect(twin).to_have_count(1)
-            expect(cards).to_have_count(1)
-            page.locator("#filter-reset").click()
-            expect(cards).to_have_count(3)
+        tick(page, "fuel", "hybrid")
+        expect(twin).to_have_count(1)
+        expect(cards).to_have_count(1)
+        page.locator("#filter-reset").click()
+        expect(cards).to_have_count(3)
 
         # The quick color dialog is for every ad of the car too.
         twin.locator(".photo-paint button").click()
@@ -1220,7 +1277,7 @@ def check_labels(browser, width):
         expect(twin.locator('.photo-paint[data-label="Green (manual)"]')).to_have_count(3)
         expect(twin.locator(".title", has_text="My twin")).to_have_count(1)
         later = twin.filter(has=page.locator(".source a", has_text="Three"))
-        expect(later.locator(".facts span").last).to_have_attribute("title", "Hybrid · Semi-automatic · Right-hand drive")
+        expect(later.locator(".facts span").last).to_have_attribute("title", "Hybrid")
         page.locator("#group-matches").click()
         expect(cards).to_have_count(3)
         assert len(writes) == count, "inheriting a label should not write"
@@ -1235,7 +1292,7 @@ def check_labels(browser, width):
         expect(field("group")).to_have_value("")
         assert options("group") == ["Unknown", "Rover 1.8", "Toyota 111R / R"]
         saved = save()
-        shared = dict(series="S2", drive="RHD", gear="semi", fuel="hybrid")
+        shared = dict(series="S2", fuel="hybrid")
         # Only the changed field is written; the later ad inherits the rest.
         assert saved == {"one:10": dict(shared, title="My twin"), "two:11": shared, "three:14": {"series": "S2"}}, saved
         tabs(all=5, s1=1, s2=4)
@@ -1246,10 +1303,8 @@ def check_labels(browser, width):
         editor.locator('[data-restore="series"]').click()
         expect(field("series")).to_have_value("")
         expect(field("group")).to_be_disabled()
-        editor.locator('[data-restore="drive"]').click()
-        expect(field("drive")).to_have_value("")
         saved = save()
-        shared = dict(gear="semi", fuel="hybrid")
+        shared = dict(fuel="hybrid")
         assert saved == {"one:10": dict(shared, title="My twin"), "two:11": shared}, saved
         tabs(all=5, s1=1, s2=1, unknown=3)
 
