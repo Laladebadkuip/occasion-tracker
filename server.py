@@ -304,8 +304,14 @@ def refresh_car(con, car, full):
     now = time.time()
     feed = supplement.read(os.path.dirname(DB_PATH), car, now)
     enabled = {m.KEY for m, _ in jobs}
+    # A source with EVERY is searched that seldom, forced scans included, and only on full scans, which read advert
+    # details. Only success counts: a failed or never made search runs on the next full scan.
+    succeeded = dict(con.execute("SELECT source, last_run FROM car_sources WHERE car_id=? AND last_error IS NULL",
+                                 (cid,)).fetchall())
+    waiting = {m.KEY for m, _ in jobs
+               if getattr(m, "EVERY", 0) and (not full or now - (succeeded.get(m.KEY) or 0) < m.EVERY)}
     # A cached fallback must never suppress a scheduled full search.
-    remote = [(m, cs) for m, cs in jobs if full or m.KEY not in feed]
+    remote = [(m, cs) for m, cs in jobs if m.KEY not in waiting and (full or m.KEY not in feed)]
     checked = dict(con.execute("SELECT source, results_at FROM car_sources WHERE car_id=?", (cid,)).fetchall())
     due = {m.KEY for m, _ in remote if full and now - (checked.get(m.KEY) or 0) >= RESULTS_EVERY}
     results = []
@@ -379,7 +385,8 @@ def refresh_car(con, car, full):
         if classify.is_elise(car["make"], car["model"]) or classify.is_exige(car["make"], car["model"]):
             elise_text.refresh_hints(con, cid)
         exterior.refresh_photos(con, cid)
-    return live_success
+    # Nothing to search because every source is waiting its turn is not a failed refresh.
+    return live_success or bool(waiting) and not remote
 
 
 def refresh_all(car_id=None, force_full=False):
