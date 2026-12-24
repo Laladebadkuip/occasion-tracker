@@ -1,0 +1,18 @@
+name: Temporary eBay check
+on:
+  push:
+    branches: [claude/project-thread-trqis7]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - continue-on-error: true
+        env:
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+        run: |
+          git clone -q --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+          python3 -m pip install -q -r requirements.txt
+          python3 -u tmp_ebay_check.py
