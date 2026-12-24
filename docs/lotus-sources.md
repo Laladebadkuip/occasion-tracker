@@ -96,7 +96,7 @@ First check from GitHub Actions on 19 December 2026, for the saved Elise search.
 | Brightwells (`brightwells`) | GB | Auction | Works, no Elise |
 | Otomoto, Standvirtual, Autovit, DBA, Bilweb, Autobazar.EU | PL, PT, RO, DK, SE, SK | Marketplaces | Work, no Elise |
 | LotusElan.net (`lotuselan`) | GB | Forum | Elan only, so nothing for the Elise search |
-| eBay (`ebay`) | GB, DE, FR, IT, ES, NL, BE, AT, CH, IE, PL | Marketplace and auction | Waits for a free API key (one covers all); not yet tested live |
+| eBay (`ebay`) | GB, DE, FR, IT, ES, NL, BE, AT, CH, IE, PL | Marketplace and auction | Works with a free API key (one covers all). On 24 December 2026: 36 Elises in GB, none in the other countries |
 | Wallapop, DoneDeal, Bilbasen, Auto24, Autoplius, Avto.net, Használtautó | ES, IE, DK, EE, LT, SI, HU | Marketplaces | Refuse GitHub's servers |
 | Mathewsons, Historics, Manor Park Classics, H&H Classics | GB | Auctions | Show a bot check to GitHub's servers |
 
