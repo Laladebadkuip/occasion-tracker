@@ -14,12 +14,27 @@
   const sameText = (a, b) => ["title", "version"].every((k) => (a[k] || "").toLowerCase() === (b[k] || "").toLowerCase())
     && words(a) >= 3;
   const gap = (a, b) => Math.abs(a - b) / Math.max(a, b);
+  // Leparking repeats other sites' ads and shows them all in EUR. Its fixed rates differ from ours (server.py TO_EUR)
+  // by 2.6% for GBP (1.2008 to 1.17) and 1.8% for CHF and SEK; the rest of the 3.5% covers rounding and rate drift.
+  const RATE_GAP = .035;
+  const copied = (ad) => ad.source === "leparking";
+  // Its French color "gris" covers both gray and silver.
+  const paintConflict = (a, b, paint) => conflict(paint(a), paint(b))
+    && !((copied(a) || copied(b)) && [a, b].every((ad) => ["Gray", "Silver"].includes(paint(ad))));
+  const clash = (a, b, paint) => paintConflict(a, b, paint) || conflict(a.drive, b.drive);
 
-  /** 0: not the same car, 1: exact match, 2: looser match, 3: across countries. Both ads already share the currency. */
+  /** 0: not the same car, 1: exact match, 2: looser match, 3: across countries. */
   function likeness(a, b, paint) {
     if (conflict(statedSeries(a), statedSeries(b))) return 0;
+    if (a.currency !== b.currency) {
+      // Only a Leparking copy compares across currencies. Country, year, km and price together allow a round mileage.
+      return copied(a) !== copied(b) && a.country === b.country && a.year && a.year === b.year
+        && Math.min(a.mileage, b.mileage) >= 500 && Math.abs(a.mileage - b.mileage) <= 1
+        && a.price_eur && b.price_eur && gap(a.price_eur, b.price_eur) <= RATE_GAP
+        && !clash(a, b, paint) ? 2 : 0;
+    }
     const year = a.year && a.year === b.year, km = a.mileage === b.mileage, price = a.price === b.price;
-    const abroad = a.country !== b.country, differs = conflict(paint(a), paint(b)) || conflict(a.drive, b.drive);
+    const abroad = a.country !== b.country, differs = clash(a, b, paint);
     // AutoUncle never states the car's country and dealers advertise abroad, so only an exact copy counts there.
     const copy = year && km && price && a.mileage >= 500 && !differs
       && (!isRound(a.mileage) || (paint(a) && paint(a) === paint(b)));
@@ -30,6 +45,9 @@
         return year && km && !isRound(a.mileage) && paint(a) && paint(a) === paint(b) && !conflict(a.drive, b.drive)
           && gap(a.price, b.price) <= PRICE_GAP ? 2 : 0;
       }
+      // Leparking repeats other sites too, so it can list one car at an old and a new price.
+      if (copied(a) && !abroad && year && km && a.mileage >= 500 && !isRound(a.mileage) && !differs
+          && gap(a.price, b.price) <= PRICE_GAP) return 2;
       // Two ads on any other site are two cars, unless one is plainly posted twice.
       if (!(year && km && price && a.mileage >= 500 && !differs && sameText(a, b))) return 0;
       if (abroad) return copy ? 3 : 0;
@@ -47,8 +65,15 @@
     return telling || (near(NO_YEAR_KM_GAP) && !isRound(a.mileage) && !isRound(b.mileage)) ? 2 : 0;
   }
 
+  // The ads of one car can differ a little from each other. A Leparking ad that matches one of them may stand beside
+  // the rest when nothing contradicts it.
+  const besideCopy = (a, b, paint) => (copied(a) || copied(b)) && a.country === b.country && !conflict(a.year, b.year)
+    && gap(a.mileage, b.mileage) <= KM_GAP && a.price_eur && b.price_eur && gap(a.price_eur, b.price_eur) <= PRICE_GAP
+    && !conflict(statedSeries(a), statedSeries(b)) && !clash(a, b, paint);
+
   // Prefer an ad with a price change, then one with a photo and fuller specifications.
-  const quality = (ad) => (ad.previous_price != null && ad.previous_price !== ad.price ? 8 : 0)
+  // A Leparking ad links through an extra site and may show a converted price, so it never leads a group.
+  const quality = (ad) => (copied(ad) ? -16 : 0) + (ad.previous_price != null && ad.previous_price !== ad.price ? 8 : 0)
     + (ad.image && ad.source !== "autowereld" ? 4 : 0) + (ad.power ? 2 : 0) + (ad.series ? 1 : 0);
   const byId = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
@@ -59,28 +84,25 @@
       const manual = manualPaint(ad);
       return manual ? (manual === "Unknown" ? "" : manual) : statedPaint(ad);
     };
-    const buckets = new Map(), pairs = [], groupOf = new Map();
-    for (const row of rows) {
-      if (!row.active || row.auction || !row.country || !row.price || !row.currency || !(row.mileage > 0)) continue;
-      if (!buckets.has(row.currency)) buckets.set(row.currency, []);
-      buckets.get(row.currency).push(row);
-    }
-    for (const ads of buckets.values()) {
-      ads.sort((a, b) => a.mileage - b.mileage || byId(a, b));
-      // Every rule needs mileages within KM_GAP, so only near neighbours are compared.
-      for (let i = 0; i < ads.length; i++) {
-        for (let j = i + 1; j < ads.length && gap(ads[i].mileage, ads[j].mileage) <= KM_GAP; j++) {
-          const [a, b] = byId(ads[i], ads[j]) < 0 ? [ads[i], ads[j]] : [ads[j], ads[i]];
-          const rank = likeness(a, b, paint);
-          if (rank) pairs.push({ a, b, rank, off: gap(a.price, b.price) + gap(a.mileage, b.mileage) });
-        }
+    const pairs = [], groupOf = new Map();
+    const ads = rows.filter((row) => row.active && !row.auction && row.country && row.price && row.currency && row.mileage > 0)
+      .sort((a, b) => a.mileage - b.mileage || byId(a, b));
+    // Every rule needs mileages within KM_GAP, so only near neighbours are compared.
+    for (let i = 0; i < ads.length; i++) {
+      for (let j = i + 1; j < ads.length && gap(ads[i].mileage, ads[j].mileage) <= KM_GAP; j++) {
+        const [a, b] = byId(ads[i], ads[j]) < 0 ? [ads[i], ads[j]] : [ads[j], ads[i]];
+        const rank = likeness(a, b, paint);
+        if (!rank) continue;
+        const price = a.currency === b.currency ? "price" : "price_eur";
+        pairs.push({ a, b, rank, copy: copied(a) || copied(b), off: gap(a[price], b[price]) + gap(a.mileage, b.mileage) });
       }
     }
-    // Exact matches first, then the closest. A merge needs every cross pair to match, so chains cannot drift.
-    pairs.sort((x, y) => x.rank - y.rank || x.off - y.off || byId(x.a, y.a) || byId(x.b, y.b));
+    // Originals before Leparking copies, so a copy never splits them. Then exact matches first, then the closest.
+    // A merge needs every cross pair to match, so chains cannot drift.
+    pairs.sort((x, y) => x.copy - y.copy || x.rank - y.rank || x.off - y.off || byId(x.a, y.a) || byId(x.b, y.b));
     for (const { a, b } of pairs) {
       const left = groupOf.get(a) || [a], right = groupOf.get(b) || [b];
-      if (left === right || !left.every((x) => right.every((y) => likeness(x, y, paint)))) continue;
+      if (left === right || !left.every((x) => right.every((y) => likeness(x, y, paint) || besideCopy(x, y, paint)))) continue;
       const merged = [...left, ...right];
       for (const ad of merged) groupOf.set(ad, merged);
     }

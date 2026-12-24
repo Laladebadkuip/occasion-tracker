@@ -126,7 +126,7 @@ Not built, because the site's own rules do not allow it:
 
 **Vertar** (`vertar`, GB dealer marketplace) is read through its public connection for apps, not its web pages, because its terms forbid scraping. Reserved and price-on-request cars are left out. First live check on 24 December 2026: 28 Exiges and 41 Elises.
 
-**Leparking / TheParking** (FR and Europe, aggregator) is not built: its [terms](https://www.leparking.fr/mentions.html) forbid robots without written permission from its publisher, ADS4ALL.
+**Leparking** (`leparking`, [leparking.fr](https://www.leparking.fr), French aggregator) is read twice a day. The owner reports that Leparking gave permission to search it for this tracker on 24 December 2026. Only search pages are read, never the paths its robots.txt disallows, and a bot check shows as Blocked. Prices outside the euro area are converted to euros by Leparking. Ads older than 365 days are left out, and a car repeated from several sites is kept once.
 
 ### Auction lots
 

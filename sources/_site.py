@@ -8,6 +8,7 @@ import json
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from bs4 import BeautifulSoup
@@ -21,13 +22,16 @@ _BOT = re.compile(r"verify(?:ing)? (?:that )?you(?: are|['’]re) (?:a human|hum
                   r"|<title>\s*(?:just a moment|access denied|attention required)", re.I)
 
 
-def fetch(url, name, *, headers=None, json_body=None, timeout=25):
-    """GET a public page (or POST json_body) and return its text, decoded with the charset the site states."""
+def fetch(url, name, *, headers=None, json_body=None, form=None, timeout=25):
+    """GET a public page (or POST json_body or the form fields) and return its text, decoded with the charset the site states."""
     h = dict(HEADERS, **(headers or {}))
     data = None
     if json_body is not None:
         data = json.dumps(json_body).encode()
         h.setdefault("Content-Type", "application/json")
+    elif form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        h.setdefault("Content-Type", "application/x-www-form-urlencoded")
     try:
         with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=h), timeout=timeout) as response:
             raw = response.read(12_000_001)

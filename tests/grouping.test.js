@@ -229,3 +229,90 @@ test("the shared country keeps a car on one card", () => {
   assert.deepStrictEqual(shown.map((r) => r.country), ["DE", "DE", "DE"]);
   assert.equal(groupListings(shown).length, 1);
 });
+
+// A Leparking ad: the same car in EUR, converted at its own rate.
+const parked = (year, mileage, price, more) => ad("leparking", year, mileage, price,
+  { currency: "EUR", price_eur: price, ...more });
+const pounds = { price_eur: 72540 };
+
+test("a Leparking copy joins the original in another currency", () => {
+  assert(joins(ad("a", 2004, 85429, 62000, pounds), parked(2004, 85429, 74448)));
+  assert(joins(ad("a", 2004, 85429, 62000, pounds), parked(2004, 85430, 74448)));
+  const swiss = { country: "CH", currency: "CHF", price_eur: 53000 };
+  assert(joins(ad("a", 2004, 85429, 50000, swiss), parked(2004, 85429, 53955, { country: "CH" })));
+  const swedish = { country: "SE", currency: "SEK", price_eur: 43500 };
+  assert(joins(ad("a", 2004, 85429, 500000, swedish), parked(2004, 85429, 44300, { country: "SE" })));
+  // Miles convert to a round number, and no paint is needed.
+  assert(joins(ad("a", 2004, 48280, 62000, pounds), parked(2004, 48280, 74448)));
+});
+
+test("a Leparking copy in another currency needs every fact to agree", () => {
+  const apart = (x = {}, y = {}, [year, km, price] = [2004, 85429, 74448]) =>
+    !joins(ad("a", 2004, 85429, 62000, { ...pounds, ...x }), parked(year, km, price, y));
+  assert(apart({}, {}, [2005, 85429, 74448]));
+  assert(apart({}, {}, [null, 85429, 74448]));
+  assert(apart({}, {}, [2004, 85431, 74448]));
+  assert(apart({}, {}, [2004, 85429, 76000]));
+  assert(apart({}, {}, [2004, 85429, 69900]));
+  assert(apart({ price_eur: null }));
+  assert(apart({}, { country: "FR" }));
+  assert(apart(blue, red));
+  assert(apart({ drive: "LHD" }, { drive: "RHD" }));
+  assert(apart({ series: "S1" }, { series: "S2" }));
+  assert(!joins(ad("a", 2004, 499, 62000, pounds), parked(2004, 499, 74448)));
+});
+
+test("other ads in different currencies stay apart", () => {
+  const eur = { currency: "EUR", price_eur: 72540 };
+  assert(!joins(ad("a", 2004, 85429, 62000, pounds), ad("b", 2004, 85429, 72540, eur)));
+  assert(!joins(parked(2004, 85429, 72540), ad("leparking", 2004, 85429, 62000, pounds)));
+});
+
+test("a Leparking ad never leads a group but shows alone", () => {
+  const original = ad("z", 2004, 85429, 62000, pounds);
+  const copy = parked(2004, 85429, 74448, { image: "x.jpg", power: 190, series: "S2", previous_price: 80000 });
+  assert.deepStrictEqual(groupListings([copy, original]).map((c) => c.id), [original.id]);
+  assert.deepStrictEqual(groupListings([copy]), [copy]);
+});
+
+test("two sites and their Leparking copy make one card", () => {
+  const rows = [ad("a", 2004, 85429, 62000, pounds), ad("b", 2004, 85429, 62000, pounds), parked(2004, 85429, 74448)];
+  assert.deepStrictEqual(grouped(rows), [rows.map((r) => r.id).sort()]);
+});
+
+test("a Leparking copy never splits two originals", () => {
+  // The originals differ in price by more than the copy differs from the first one.
+  const a = ad("a", 2004, 85429, 62000, pounds), b = ad("b", 2004, 85429, 58000, { price_eur: 67860 });
+  assert.deepStrictEqual(grouped([a, b, parked(2004, 85429, 74448)]), [[a.id, b.id].sort()]);
+});
+
+test("Leparking's gray also covers a silver car", () => {
+  const silver = { ...pounds, color: "Silver" }, gray = { color: "Gray" };
+  assert(joins(ad("a", 2004, 85429, 62000, silver), parked(2004, 85429, 74448, gray)));
+  assert(!joins(ad("a", 2004, 85429, 62000, silver), parked(2004, 85429, 74448, blue)));
+  // Between two other sites gray and silver stay a conflict.
+  const eur = { currency: "EUR", price_eur: 60000 };
+  assert(!joins(ad("a", 2004, 85429, 60000, { ...eur, color: "Silver" }), ad("b", 2004, 85429, 59000, { ...eur, ...gray })));
+});
+
+test("a Leparking copy joins a car whose own ads differ slightly", () => {
+  const a = ad("a", 1998, 32850, 20950, { price_eur: 24512 }), b = ad("b", 1998, 32863, 20950, { price_eur: 24512 });
+  const copy = parked(1998, 32850, 25156);
+  assert.deepStrictEqual(grouped([a, b, copy]), [[a.id, b.id, copy.id].sort()]);
+  assert(!joins(b, copy));
+  // It never brings two cars together: these originals do not match each other.
+  const other = ad("c", 1998, 32851, 20100, { price_eur: 23517, drive: "LHD" }), right = { ...a, drive: "RHD" };
+  assert(!grouped([right, other, copy]).some((ids) => ids.includes(right.id) && ids.includes(other.id)));
+});
+
+test("Leparking copies at an old and a new price stay with their car", () => {
+  const eur = (price) => ({ currency: "EUR", price_eur: price });
+  const a = ad("a", 2013, 6920, 59753, eur(59753)), one = parked(2013, 6920, 59753), two = parked(2013, 6920, 63041);
+  assert(joins(one, two));
+  assert.equal(grouped([a, one, two])[0].length, 3);
+  assert(!joins(one, parked(2013, 6920, 70000)));
+  assert(!joins(parked(2013, 7000, 59753), parked(2013, 7000, 63041)));
+  // Two copies never keep two ads of one car apart.
+  const b = ad("b", 2013, 6920, 63041, eur(63041));
+  assert.equal(grouped([a, b, one, two])[0].length, 4);
+});
