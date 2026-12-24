@@ -87,5 +87,19 @@ class LotusForSaleTests(unittest.TestCase):
         self.assertEqual((request.full_url, request.get_header("User-agent")), (LIST_URL, USER_AGENT))
 
 
+    def test_exige_reads_both_generation_categories(self):
+        def card(name):
+            return f'<article><span>£46,500</span><a href="/ads/{name}/">2009 Lotus Exige {name}</a></article>'
+        exige = {"make": "Lotus", "model": "Exige"}
+        with patch("sources.lotusforsale.fetch", side_effect=[card("s2"), card("v6")]) as fetch, \
+                patch("sources.lotusforsale.polite_sleep"), patch("sources.lotusforsale.MAX_DETAILS", 0):
+            result = search(exige, ["GB"], 1)
+        self.assertEqual([c.args[0].rsplit("/", 2)[1] for c in fetch.call_args_list], ["exige-s1-s2", "exige-v6"])
+        self.assertEqual(len(result.listings), 2)
+        with patch("sources.lotusforsale.fetch",
+                   side_effect=["All Ads in Exige S1/S2 (0)", "All Ads in Exige V6 (0)"]), \
+                patch("sources.lotusforsale.polite_sleep"):
+            self.assertEqual(search(exige, ["GB"], 1).listings, [])
+
 if __name__ == "__main__":
     unittest.main()

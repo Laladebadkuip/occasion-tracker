@@ -46,20 +46,31 @@ def build_search_url(car, page=1):
     return BASE + path + (f"?page={page}" if page > 1 else "")
 
 
+# Thousands may be split by dots, commas or spaces; one or two digits after a dot or comma are decimals.
+_AMOUNT = r"(\d{1,3}(?:[.,\s]\d{3})+(?!\d)|\d+)(?:[.,](\d{1,2}))?(?![.,]?\d)([ \xa0\u202f]?[kK](?![A-Za-z/]))?"
+_AUCTION = re.compile(r"\b(?:veiling(?:en|huis)?|auctions?|auktion(?:en|shaus)?|enchères?|asta|subastas?)\b")
+
+
+def _amount(m):
+    value = int(re.sub(r"\D", "", m.group(1)))
+    if m.group(3):  # "55k", "55,5k"
+        value = round(float(f"{value}.{m.group(2) or 0}") * 1000)
+    return value
+
+
 def _price(text):
     """Returns (price, is_auction). Price None for 'price on request' or no price."""
     low = text.lower()
-    auction = any(w in low for w in ("veilinghuis", "veiling", "auction", "auktion", "enchère", "asta", "subasta"))
+    auction = bool(_AUCTION.search(low))
     if re.search(r"op aanvraag|on request|auf anfrage|sur demande|su richiesta|a consultar", low):
         return None, auction
-    m = re.search(r"€\s*(\d{1,3}(?:[.\s]\d{3})+|\d+)(?![\d.])", text) or \
-        re.search(r"(\d{1,3}(?:[.\s]\d{3})+|\d+)\s*€", text)
+    m = re.search(r"€\s*" + _AMOUNT, text) or re.search(r"(?<![\d.,])" + _AMOUNT + r"\s*€", text)
     if m:
-        return int(re.sub(r"\D", "", m.group(1))), auction
-    m = re.search(r"(?:estimate|schatting|schätzpreis|schätzung|estimation|stima)\D{0,20}?(\d[\d.,\s]*\d)\s*(?:EUR|€)",
+        return _amount(m), auction
+    m = re.search(r"(?:estimate|schatting|schätzpreis|schätzung|estimation|stima)\D{0,20}?" + _AMOUNT + r"\s*(?:EUR|€)",
                   text, re.I)
     if m:
-        return int(re.sub(r"\D", "", m.group(1))), True
+        return _amount(m), True
     return None, auction
 
 

@@ -282,7 +282,7 @@
           2000,
           2001
         ],
-        "engine": "Rover K-series VHPD",
+        "engine": "Rover K-series 1.8 VHPD, 177 bhp (190 bhp with the factory upgrade)",
         "note": "Coupé based on the Elise S1, about 600 built."
       },
       {
@@ -292,20 +292,35 @@
           2004,
           2011
         ],
-        "engine": "Toyota 2ZZ (supercharged S/240R/260)",
-        "note": "Coupé based on the Elise S2."
+        "engine": "Toyota 1.8 2ZZ, 189 bhp, supercharged from 218 bhp (S) to 257 bhp (Cup 260)",
+        "note": "Coupé based on the Elise S2. The supercharged Exige S arrived in 2006, the 240 and 260 versions for model year 2008."
       },
       {
         "key": "S3",
         "label": "Series 3",
         "years": [
           2012,
-          2021
+          2022
         ],
-        "engine": "Toyota 3.5 V6 supercharged",
-        "note": "Longer V6 car, a very different machine and price."
+        "engine": "Toyota 3.5 V6 supercharged, 345 to 430 bhp",
+        "note": "Longer V6 car, also as a Roadster. Built until December 2021, so some were first registered in 2022."
       }
     ],
+    "price_bands": {
+      "S1": [
+        50000,
+        80000
+      ],
+      "S2": [
+        40000,
+        70000
+      ],
+      "S3": [
+        65000,
+        120000
+      ]
+    },
+    "price_band_note": "Rough EUR asking prices from the listings this tracker found in December 2026. These are estimates, and S1 is based on only nine cars. Cup and Final Edition cars can sit above the band.",
     "defaults": {
       "countries": [
         "NL",
@@ -317,7 +332,31 @@
         "year_from": 2000
       },
       "note": "Broad search across all three series."
-    }
+    },
+    "exclude_match": [
+      "elise",
+      "3-eleven",
+      "3 eleven",
+      "2-eleven",
+      "2 eleven",
+      "340r",
+      "evora",
+      "europa",
+      "emira",
+      "esprit",
+      "opel speedster",
+      "vx220",
+      "replica",
+      "kit car",
+      "kitcar",
+      "onderdelen",
+      "ersatzteil",
+      "hardtop only",
+      "alleen hardtop",
+      "nur hardtop",
+      "breaking for",
+      "salvage"
+    ]
   },
   "Porsche|Boxster": {
     "generations": [

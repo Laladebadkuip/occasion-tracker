@@ -54,6 +54,19 @@ class T(unittest.TestCase):
         self.assertEqual([l["country"] for l in res.listings], ["DE", "NL"])
         self.assertTrue(res.complete)
 
+    def test_price_formats(self):
+        for text, price in (("€ 55,000", 55000), ("€ 55k", 55000), ("55 K €", 55000), ("€ 55,5k", 55500),
+                            ("€ 55.000,00", 55000), ("€ 55.000,-", 55000), ("€ 43 900.", 43900),
+                            ("55,000 €", 55000), ("€ 55,00", 55), ("55,00 €", 55), ("€ 900\nkm", 900),
+                            ("Estimate 55.000,00 EUR", 55000)):
+            with self.subTest(text):
+                self.assertEqual(src._price(text)[0], price)
+
+    def test_auction_is_a_whole_word(self):
+        self.assertFalse(src._price("Pastazzurro, never auctioneered € 1.000")[1])
+        for text in ("Asta", "Route 66 Auctions", "Veilinghuis", "Enchères"):
+            self.assertTrue(src._price(text)[1], text)
+
     def test_url(self):
         self.assertEqual(src.build_search_url({"make": "Lotus", "model": "Elise"}, 2),
                          "https://www.classic-trader.com/nl/oldtimer/zoeken/lotus/elise?page=2")

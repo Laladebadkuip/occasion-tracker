@@ -92,6 +92,26 @@ class SupplementTest(unittest.TestCase):
             supplement.main(["--github"])
             self.assertEqual(supplement.read(path, self.car, time.time())["mobilede"], observation)
 
+    @patch.object(supplement, "MODULES", (mobilede,))
+    def test_exige_is_searched_and_one_car_failing_keeps_the_other(self):
+        exige = dict(self.car, id=11, model="Exige")
+        config = {"cars": [self.car, exige]}
+        with patch.object(autouncle, "search",
+                          side_effect=[SearchResult([self.item]), SearchResult([], 0, True)]) as get:
+            feed = supplement.build(config, {})
+        self.assertEqual([c.args[0]["model"] for c in get.call_args_list], ["Elise", "Exige"])
+        self.assertEqual((len(feed["10"]["mobilede"]["items"]), feed["11"]["mobilede"]["items"]), (1, []))
+        with patch.object(autouncle, "search", side_effect=[SearchResult([self.item]), IndexError]):
+            self.assertEqual(supplement.build(config, {}).keys(), {"10"})
+        # An Elise search without attribution, or a partial Exige one, is no observation.
+        with patch.object(autouncle, "search", return_value=SearchResult([])):
+            self.assertEqual(supplement.build(config, {}), {})
+        # A car edited from Elise to Exige must not inherit the Elise rows.
+        self.car["model"] = "Exige"
+        with patch.object(autouncle, "search", side_effect=BlockedError("Unavailable")):
+            self.assertEqual(supplement.build({"cars": [self.car]}, feed), {})
+        self.assertEqual(self.read(), {})
+
     def test_github_respects_interval_unless_forced(self):
         import contextlib
         path = self.root / "data"

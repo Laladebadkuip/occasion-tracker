@@ -1,19 +1,19 @@
-"""Lotus Elise listings from the Luxembourg marketplace."""
+"""Lotus Elise and Exige listings from the Luxembourg marketplace."""
 from .base import make_listing, year_of
 from ._cardscan import mileage_km
-from ._inventory import elise_inventory, euro, link, photo, text
+from ._inventory import lotus_inventory, euro, link, photo, text
 
 KEY = "luxauto"
 NAME = "Luxauto"
 COUNTRIES = ["LU"]
 KIND = "marketplace"
 DEFAULT_ON = False
-NOTES = "Lotus Elise listings in and around Luxembourg, first page only."
-URL = "https://www.luxauto.lu/fr/vente/voiture/lotus/elise"
+NOTES = "Lotus Elise and Exige listings in and around Luxembourg, first page only."
+URL = "https://www.luxauto.lu/fr/vente/voiture/lotus/{model}"
 
 
-def parse(card):
-    url = link(card.select_one("h2 a"), URL, "/fr/voiture/lotus-elise-")
+def parse(card, model):
+    url = link(card.select_one("h2 a"), URL, f"/fr/voiture/lotus-{model}-")
     if url:
         price = next((euro(text(a)) for a in card.select("a") if "€" in text(a)), None)
         specs = text(card, "ul")
@@ -23,4 +23,4 @@ def parse(card):
 
 
 def search(car, countries, max_pages):
-    return elise_inventory(car, countries, "LU", NAME, URL, 'div[class~="group/card"]', parse)
+    return lotus_inventory(car, countries, "LU", NAME, URL, 'div[class~="group/card"]', parse)

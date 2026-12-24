@@ -16,7 +16,7 @@ import urllib.parse
 
 from bs4 import BeautifulSoup
 
-from classify import series_tags
+from classify import exige_names, series_tags
 from exterior import paint_field, TITLE, color_from_text
 from vehicle_specs import advertised
 
@@ -176,9 +176,10 @@ def parse_page(html, country):
             if headline:
                 if "color" not in it and (paint := color_from_text({"title": headline})):
                     it.update(color=paint, color_rank=TITLE)
-                for field, value in advertised(headline).items():
+                for field, value in advertised(headline, it["title"]).items():
                     it.setdefault(field, value)
-            if headline and it["title"].lower() == "lotus elise" and series_tags(headline):
+            if headline and (it["title"].lower() == "lotus elise" and series_tags(headline)
+                             or it["title"].lower() == "lotus exige" and exige_names(headline)):
                 it["version"] = headline
             if it["id"] in mobile_ids:
                 it["publisher"] = "mobilede"

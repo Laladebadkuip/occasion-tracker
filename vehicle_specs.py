@@ -1,7 +1,7 @@
 """Extract advertised specifications locally, keeping factory estimates separate."""
 import re
 
-from classify import series_tags
+from classify import exige_text, is_exige, series_tags
 
 _POWER = re.compile(r"\b(\d{1,4}(?:[.,]\d+)?)\s*(bhp|hp|ps|pk|cv|ch|pferde|kw)\b", re.I)
 
@@ -49,12 +49,13 @@ def _drive(text):
     return found.pop() if len(found) == 1 else ""
 
 
-def _modified(text):
+def _modified(text, exige=False):
+    """An Exige part on an Elise is a modification. An Exige's own name is not."""
     return re.search(r"\b(?:honda|k20\w*|k24\w*|swap\w*|audi|turbo\w*|tuned|tuning|"
-                 r"komo[ -]?tec|remap\w*|stage [123]|modified|duratec|exige)\b", text)
+                 r"komo[ -]?tec|remap\w*|stage [123]|modified|duratec" + ("" if exige else "|exige") + r")\b", text)
 
 
-def advertised(description):
+def advertised(description, title=""):
     """Keep only evidence, never descriptions or seller contact details."""
     if not isinstance(description, str) or not description:
         return {}
@@ -63,7 +64,7 @@ def advertised(description):
     power = _power(text)
     if power:
         out["detail_bhp"] = power
-    if power is None or _modified(text):
+    if power is None or _modified(text, re.search(r"\bexige\b", title, re.I) and not re.search(r"\belise\b", title, re.I)):
         out["skip_estimate"] = True
     drive = _drive(text)
     if drive:
@@ -165,6 +166,39 @@ def _elise_power(listing, name, description):
         return 120
 
 
+# Lotus Exige factory ratings in bhp:
+# https://www.lotusdriversguide.com/Genealogy/Exige.php
+# https://en.wikipedia.org/wiki/Lotus_Exige
+# https://www.evo.co.uk/lotus/exige/6226/lotus-exige-s2-buying-guide
+# https://wiki.seloc.org/a/Models_-_Exige_V6
+_EXIGE_POWER = {"ex1-std": 177, "ex1-190": 190, "ex2-na": 189, "ex2-s": 218, "ex2-240": 240, "ex3-s": 345, "ex3-350": 345,
+                "ex3-380": 375, "ex3-410": 410}
+_EXIGE_NAMES = (
+    (r"\b(?:scura|stealth|rgb|matte black|(?:cup|sport|s) 260|260 cup)\b", 257), (r"\b(?:cup 255|255 cup)\b", 252),
+    (r"\b(?:240 ?r|cup 240|240 cup)\b", 243), (r"\b(?:british gt|sprint)\b", 218), (r"\b(?:cup 360|360 cup)\b", 355),
+    (r"\b(?:cup 380|380 cup)\b", 375), (r"\b(?:cup 430|430 cup)\b.*\bfinal edition\b", 430),
+    (r"\b(?:cup 430|430 cup)\b", 424), (r"\bcup r\b", 361), (r"\bv6 cup\b", 345), (r"\b390\b", 397), (r"\b420\b", 420),
+)
+
+
+def _exige_power(listing, name, description):
+    if _modified(name + " " + description, exige=True):
+        return None
+    group = listing.get("group") or ""
+    if group in _EXIGE_POWER:
+        return _EXIGE_POWER[group]
+    if group.endswith(("-cup", "-ed", "-final")):
+        name = exige_text(name)
+        return next((bhp for pattern, bhp in _EXIGE_NAMES if re.search(pattern, name)), None)
+
+
+def believable(listing, bhp):
+    """Drop a figure far below any factory Exige, such as the 141 kW that PistonHeads shows as bhp."""
+    if bhp and is_exige(listing.get("make"), listing.get("model")):
+        return bhp if bhp >= (300 if listing.get("series") == "S3" else 170) else None
+    return bhp
+
+
 def specs(listing: dict) -> dict:
     """Read seller values first. Neither price nor location implies steering side."""
     def field(key):
@@ -175,7 +209,10 @@ def specs(listing: dict) -> dict:
     drive = _drive(" ".join((field("drive"), field("steering"), name, description)))
     for text in (field("power"), version, title, description):
         bhp = _power(text)
+        if bhp and not believable(listing, bhp):
+            continue
         if bhp != 0:
             return {"bhp": bhp, "bhp_estimated": False, "drive": drive}
-    bhp = _elise_power(listing, name, description)
+    estimate = _exige_power if is_exige(listing.get("make"), listing.get("model")) else _elise_power
+    bhp = estimate(listing, name, description)
     return {"bhp": bhp, "bhp_estimated": bhp is not None, "drive": drive}

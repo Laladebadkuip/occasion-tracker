@@ -198,7 +198,7 @@ def make_listing(source, id, url, title, price, *, version="", mileage=None, yea
         listing.update(color="", color_rank=exterior.FEED)
     elif paint:
         listing.update(color=paint, color_rank=rank)
-    listing.update(advertised(description))
+    listing.update(advertised(description, listing["title"]))
     if auction:
         listing.update(auction=1, sale_state=sale_state, sale_at=sale_at, price_type=price_type if price else "",
                        estimate=estimate)

@@ -1,4 +1,4 @@
-"""LotusForSale Elise classifieds."""
+"""LotusForSale Elise and Exige classifieds."""
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 import re
@@ -16,6 +16,9 @@ DETAILS = False  # search() reads the advert pages itself
 MAX_DETAILS = 12
 
 LIST_URL = "https://www.lotusforsale.com/ad-category/cars/elise/"
+# The site has no single Exige category, only one per generation.
+LIST_URLS = {"elise": (LIST_URL,),
+             "exige": tuple(f"https://www.lotusforsale.com/ad-category/cars/{c}/" for c in ("exige-s1-s2", "exige-v6"))}
 # Scans that posed as Chrome were always refused (HTTP 401). A request that says what it is can get through,
 # though the site still refuses some of GitHub's servers.
 USER_AGENT = "OccasionTracker/1.0 (personal used-car search)"
@@ -110,16 +113,22 @@ def parse(html):
         seen.add(url)
         clean_title = re.sub(r"\s*(?:£\s*|GBP\s*)[\d,]+.*$", "", title, flags=re.I).strip(" -|:") or title
         results.append(build(url, clean_title, price, image, " ".join(card) if card else ""))
-    if not results and not re.search(r"All Ads in Elise\s*\(0\)|no ads found", html, re.I):
+    if not results and not re.search(r"All Ads in (?:Elise|Exige[^<()]{0,12})\s*\(0\)|no ads found", html, re.I):
         raise LayoutError("LotusForSale listing layout changed or no priced listings were found")
     return results
 
 
 def search(car, countries, max_pages):
-    if "GB" not in countries or (car["make"].lower(), car["model"].lower()) != ("lotus", "elise"):
+    urls = LIST_URLS.get((car.get("model") or "").lower())
+    if "GB" not in countries or car["make"].lower() != "lotus" or not urls:
         return SearchResult([], 0, True)
-    html = fetch(LIST_URL, NAME, headers={"User-Agent": USER_AGENT})
-    listings, cards = [], parse(html)
+    pages, cards = [], {}
+    for url in urls:
+        if pages:
+            polite_sleep()
+        pages.append(fetch(url, NAME, headers={"User-Agent": USER_AGENT}))
+        cards.update((row["id"], row) for row in parse(pages[-1]))
+    listings, cards = [], list(cards.values())
     for i, row in enumerate(cards):
         if i < MAX_DETAILS:
             polite_sleep()
@@ -131,6 +140,6 @@ def search(car, countries, max_pages):
                 pass
         if row:
             listings.append(row)
-    # With one page of cards and every advert read, a car missing here is sold.
-    complete = len(cards) <= MAX_DETAILS and not re.search(r"page-numbers|rel=[\"']next", html)
+    # With one page of cards per category and every advert read, a car missing here is sold.
+    complete = len(cards) <= MAX_DETAILS and not any(re.search(r"page-numbers|rel=[\"']next", p) for p in pages)
     return SearchResult(listings, len(listings), complete)

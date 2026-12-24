@@ -49,6 +49,9 @@ class T(unittest.TestCase):
         href="/nl-nl/d/14070659-tweedehands-1999-lotus-elise-120-pk">Elise</a></h3><p>S1 LHD</p>"""
         items, _ = src.parse_page(NL + cards, "NL")
         self.assertEqual(items[0]["version"], "S1 LHD")
+        exige = (NL + cards).replace("Elise", "Exige")
+        self.assertEqual(src.parse_page(exige.replace("S1 LHD", "Sport 410"), "NL")[0][0]["version"], "Sport 410")
+        self.assertNotEqual(src.parse_page(exige.replace("S1 LHD", "Nice car"), "NL")[0][0]["version"], "Nice car")
 
     def test_parse_uk(self):
         items, total = src.parse_page(UK, "GB")

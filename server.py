@@ -122,6 +122,11 @@ def init_db():
         con.execute("""UPDATE listings SET specs_checked=NULL WHERE active=1 AND
                        (color IN ('Silver','Gray') OR COALESCE(color,'')='')""")
         set_setting(con, "named_paint_checked", 1)
+    if not get_setting(con, "exige_power_checked"):
+        # An Exige's own name used to count as a modification. The next scan sets real ones again.
+        con.execute("""UPDATE listings SET skip_estimate=0 WHERE car_id IN
+                       (SELECT id FROM cars WHERE lower(make)='lotus' AND lower(model)='exige')""")
+        set_setting(con, "exige_power_checked", 1)
     if not get_setting(con, "localized_paint_checked"):
         con.execute("""UPDATE listings SET specs_checked=NULL WHERE active=1 AND
                        (color_estimated=1 OR COALESCE(color,'')='' OR color_rank<=?)""", (exterior.TITLE,))
@@ -199,8 +204,9 @@ def annotate_listing(car, row):
     if row.get("source") == "autowereld":
         row["image"] = autowereld_photo(row.get("image"))
     row.update(classify.classify(car["make"], car["model"], row))
-    values = vehicle_specs.specs(dict(row, make=car["make"], model=car["model"]))
-    detail = row.pop("detail_bhp", None)
+    known = dict(row, make=car["make"], model=car["model"])
+    values = vehicle_specs.specs(known)
+    detail = vehicle_specs.believable(known, row.pop("detail_bhp", None))
     skip = row.get("skip_estimate", False)
     if values["bhp_estimated"] or values["bhp"] is None:
         if detail or skip:
@@ -370,7 +376,7 @@ def refresh_car(con, car, full):
     con.commit()
     if live_success and full:
         supplement.apply_paint(con, cid, os.path.dirname(DB_PATH), now)
-        if classify.is_elise(car["make"], car["model"]):
+        if classify.is_elise(car["make"], car["model"]) or classify.is_exige(car["make"], car["model"]):
             elise_text.refresh_hints(con, cid)
         exterior.refresh_photos(con, cid)
     return live_success
