@@ -743,6 +743,18 @@
    "default_on": false
   },
   {
+   "key": "vertar",
+   "name": "Vertar",
+   "countries": [
+    "GB"
+   ],
+   "kind": "aggregator",
+   "notes": "UK dealer cars through Vertar's public connection for apps; reserved and price-on-request cars are left out.",
+   "link": "https://vertar.com/lotus/elise",
+   "domain": "vertar.com",
+   "default_on": true
+  },
+  {
    "key": "viabovag",
    "name": "viaBOVAG.nl",
    "countries": [

@@ -124,6 +124,10 @@ Not built, because the site's own rules do not allow it:
 | Auto24, Autoplius, Avto.net, Használtautó | No official feed or API found. |
 | H&H Classics, Historics, Manor Park Classics, Mathewsons | No official feed or API found. |
 
+**Vertar** (`vertar`, GB dealer marketplace) is read through its public connection for apps, not its web pages, because its terms forbid scraping. Reserved and price-on-request cars are left out. First live check on 24 December 2026: 28 Exiges and 41 Elises.
+
+**Leparking / TheParking** (FR and Europe, aggregator) is not built: its [terms](https://www.leparking.fr/mentions.html) forbid robots without written permission from its publisher, ADS4ALL.
+
 ### Auction lots
 
 Auction modules build rows with `make_lot()` from `sources/_site.py`. `sale_state` is `upcoming`, `live`, `available`
