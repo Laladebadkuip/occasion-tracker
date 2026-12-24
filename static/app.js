@@ -303,6 +303,11 @@ const ICON = {
   mileage: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19a10 10 0 1 1 16 0H4ZM12 15l4-6M6 12l1 .5M12 6v1m6 5-1 .5"/><circle cx="12" cy="15" r="1"/></svg>',
   power: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 2-11 12h8l-1 8 11-12h-8z"/></svg>',
   clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  price: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6.5a7.5 7.5 0 1 0 0 11M3.5 10.3h9.5M3.5 13.7h9.5"/></svg>',
+  tag: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 4.5v7.6l8.6 8.4 8.4-8.4-8.6-8.6H4.5a1 1 0 0 0-1 1z"/><circle cx="8.2" cy="8.2" r="1.3"/></svg>',
+  globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.5 9.5h17m-17 5h17"/></svg>',
+  site: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.5h18M6.3 7h.1m2.9 0h.1"/></svg>',
+  fuel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20.5V5a1.5 1.5 0 0 1 1.5-1.5h6A1.5 1.5 0 0 1 14 5v15.5m-10.5 0h12M5 10.5h9M14 9h2.5l3 3v5.5a1.5 1.5 0 0 1-3 0V14H14"/></svg>',
   arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>',
   chart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M5 15l4-4 3 3 6-7"/></svg>',
   chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>',
@@ -752,13 +757,21 @@ const adTime = (l) => (isResult(l) && l.sale_at) || l.first_seen;
 
 const QF = new Map(); // Per-car view filters live in memory until the page reloads.
 function quickFilters() {
-  if (!QF.has(S.carId)) QF.set(S.carId, { series: "", group: "", hide: true, open: false, list: "", choices: {}, ranges: {} });
+  if (!QF.has(S.carId)) QF.set(S.carId, { series: "", group: "", hide: true, open: false, list: "", choices: startChoices(), ranges: {} });
   return QF.get(S.carId);
 }
 
 const FILTER_CATEGORIES = { country: "Countries", source: "Websites", color: "Color", fuel: "Fuel" };
 // Every ad shows until you untick its country or website, so these lists start with everything ticked.
 const TICKED_BY_DEFAULT = ["country", "source"];
+// Except the UK. Those ads stay out until you tick it.
+const HIDDEN_COUNTRY = "GB";
+const startChoices = () => ({ country: Object.assign(new Set([HIDDEN_COUNTRY]), { skip: true }) });
+const isStartChoice = (field, choice) => field === "country" && !!choice?.skip && choice.size === 1 && choice.has(HIDDEN_COUNTRY);
+const FILTER_ICONS = {
+  mileage: ICON.mileage, year: ICON.year, bhp: ICON.power, price: ICON.price, sale: ICON.tag,
+  country: ICON.globe, source: ICON.site, color: '<i class="color-wheel" aria-hidden="true"></i>', fuel: ICON.fuel,
+};
 const FILTER_RANGES = { mileage: "Mileage (km)", year: "Build year", bhp: "Power (bhp)", price: "Price (€)" };
 const COLOR_SWATCHES = {
   Beige: "#dcc69f", Black: "#24262b", Blue: "#3768be", Brown: "#805538", Gold: "#b99a45", Gray: "#838790",
@@ -1072,15 +1085,15 @@ function mountListingFilters() {
     <form id="filter-panel" class="filter-panel" ${q.open ? "" : "inert"}>
       <div class="filter-fields">
         <div class="filter-row">${Object.entries(FILTER_RANGES).map(([field, label]) => `
-          <fieldset class="filter-field" data-field="${field}"><legend>${label}</legend><div class="filter-range">
-            ${["min", "max"].map((end) => `<input type="number" inputmode="numeric" min="0" step="1" name="${field}-${end}" data-range="${field}" data-end="${end}" aria-label="${end === "min" ? "Minimum" : "Maximum"} ${label.toLowerCase()}" placeholder="${end === "min" ? "Min" : "Max"}" autocomplete="off" value="${q.ranges[field]?.[end] ?? ""}">`).join('<span aria-hidden="true">–</span>')}
-          </div></fieldset>`).join("")}</div>
+          <div class="filter-field" role="group" aria-label="${label}" data-field="${field}"><span>${FILTER_ICONS[field]}${label}</span><div class="filter-range">
+            ${["min", "max"].map((end) => `<input type="number" inputmode="numeric" min="0" step="1" name="${field}-${end}" data-range="${field}" data-end="${end}" aria-label="${end === "min" ? "Minimum" : "Maximum"} ${label.toLowerCase()}" placeholder="${end === "min" ? "Min" : "Max"}" autocomplete="off" value="${q.ranges[field]?.[end] ?? ""}">`).join("")}
+          </div></div>`).join("")}</div>
         <div class="filter-row">
-          <div class="filter-field" data-field="sale"><label for="filter-sale">Listing type</label>
+          <div class="filter-field" data-field="sale"><label for="filter-sale">${FILTER_ICONS.sale}Listing type</label>
             <select class="select" id="filter-sale" name="sale" autocomplete="off"><option value="">All</option>${Object.entries(FILTER_OPTIONS.sale).map(([value, label]) =>
               `<option value="${value}">${label}</option>`).join("")}</select></div>
           ${Object.entries(FILTER_CATEGORIES).map(([field, label]) => `
-          <div class="filter-field" data-field="${field}"><span>${label}</span>
+          <div class="filter-field" data-field="${field}"><span>${FILTER_ICONS[field]}${label}</span>
             <button type="button" data-list="${field}" aria-controls="filter-${field}"><span></span>${ICON.chev}</button></div>`).join("")}
         </div>
       </div>
@@ -1132,6 +1145,25 @@ function mountListingFilters() {
   };
 }
 
+/** The flag, logo or paint dot that goes with an option. */
+function choiceMark(field, value) {
+  return field === "country" ? flag(value) : field === "source" ? siteLogo(value) : field === "color" ? paintSwatch(value) : "";
+}
+
+/** What a closed list shows: marks and words on the button, only words for a screen reader. */
+function choiceSummary(field, options, picked) {
+  const count = nf.format(options.length), marks = (list) => list.map(([value]) => choiceMark(field, value)).join("");
+  if (!picked) return TICKED_BY_DEFAULT.includes(field) ? { text: `All ${count}` } : { text: "Any" };
+  const on = options.filter(([value]) => isTicked(picked, value)), off = options.filter(([value]) => !isTicked(picked, value));
+  const names = (list) => list.map(([, name]) => name).join(", ");
+  if (!on.length) return { text: "None" };
+  if (picked.skip && off.length < 4 && off.every(([value]) => flag(value))) {
+    return { marks: marks(off), before: "All except", text: `All except ${names(off)}` };
+  }
+  const text = on.length === 1 ? names(on) : `${nf.format(on.length)} of ${count}`;
+  return { marks: on.length < 5 ? marks(on) : "", after: text, text };
+}
+
 function renderFilterPanel(panel, q) {
   const rows = S.listings.filter((l) => l.active || S.showSold).map(correctedListing);
   for (const [field, label] of Object.entries(FILTER_CATEGORIES)) {
@@ -1143,22 +1175,21 @@ function renderFilterPanel(panel, q) {
     const area = $(`#filter-${field}`, panel), button = $(`[data-list="${field}"]`, panel);
     const html = (ticked ? `<label class="filter-choice all"><input type="checkbox" data-select-all="${field}" autocomplete="off">All ${label.toLowerCase()}</label>` : "") +
       options.map(([value, name]) => `<label class="filter-choice"><input type="checkbox" name="${field}" value="${esc(value)}" autocomplete="off">
-        ${field === "country" ? flag(value) : field === "color" ? paintSwatch(value) : ""}<span class="clamp1">${esc(name)}</span></label>`).join("");
+        ${choiceMark(field, value)}<span class="clamp1">${esc(name)}</span></label>`).join("");
     if (area.dataset.options !== html) {
       area.innerHTML = html;
       area.dataset.options = html;
     }
     for (const input of area.querySelectorAll("[name]")) input.checked = picked ? isTicked(picked, input.value) : ticked;
-    const names = options.filter(([value]) => picked && isTicked(picked, value)).map(([, name]) => name), text = names.join(", ");
     const all = $("[data-select-all]", area);
     if (all) {
       all.checked = !picked;
-      all.indeterminate = names.length > 0;
+      all.indeterminate = !!picked && options.some(([value]) => isTicked(picked, value));
     }
-    const summary = !picked ? (ticked ? "All" : "Any") : !names.length ? "None"
-      : names.length === 1 || text.length < 18 ? text : `${names.length} of ${options.length}`;
-    button.firstElementChild.textContent = summary;
-    button.setAttribute("aria-label", `${label}: ${summary}`);
+    const summary = choiceSummary(field, options, picked);
+    button.firstElementChild.innerHTML = summary.marks ? `${esc(summary.before || "")}<span class="marks">${summary.marks}</span><span class="clamp1">${esc(summary.after || "")}</span>` : `<span class="clamp1">${esc(summary.text)}</span>`;
+    button.setAttribute("aria-label", `${label}: ${summary.text}`);
+    button.title = summary.text;
     // A list with one option has nothing to choose.
     const useful = options.length > 1 || !!picked;
     button.parentElement.hidden = !useful;
@@ -1167,7 +1198,8 @@ function renderFilterPanel(panel, q) {
   }
   $("#filter-sale", panel).value = [...q.choices.sale || [""]][0];
   for (const node of panel.querySelectorAll("[data-field]")) {
-    node.classList.toggle("on", !!(q.choices[node.dataset.field] || q.ranges[node.dataset.field]));
+    const { field } = node.dataset, choice = q.choices[field];
+    node.classList.toggle("on", !!q.ranges[field] || !!choice && !isStartChoice(field, choice));
   }
   $(".filter-note", panel).hidden = !Object.keys(q.ranges).length;
 }
@@ -1175,7 +1207,7 @@ function renderFilterPanel(panel, q) {
 function clearViewFilters() {
   const q = quickFilters();
   findListings.value = q.series = q.group = "";
-  q.choices = {};
+  q.choices = startChoices();
   q.ranges = {};
   const panel = $("#filter-panel");
   for (const input of panel.querySelectorAll("[data-range]")) input.value = "";
@@ -1184,6 +1216,11 @@ function clearViewFilters() {
 }
 
 const SRC_DOMAIN = { youcar: "youcar.be", paruvendu: "paruvendu.fr", luxauto: "luxauto.lu", uksportscars: "uksportscars.com", autoscout24: "autoscout24.com", marktplaats: "marktplaats.nl", twodehands: "2dehands.be", mobilede: "mobile.de", gaspedaal: "gaspedaal.nl", autotrack: "autotrack.nl", kleinanzeigen: "kleinanzeigen.de", autouncle: "autouncle.nl", classictrader: "classic-trader.com", carandclassic: "carandclassic.com", classicdriver: "classicdriver.com", pistonheads: "pistonheads.com", collectingcars: "collectingcars.com", seloc: "seloc.org", lotusforsale: "lotusforsale.com", viabovag: "viabovag.nl", allonwhite: "allonwhite.co.uk", hiltonmoss: "hiltonandmoss.com", hofmanns: "hofmanns.co.uk" };
+
+function siteLogo(key) {
+  const domain = SRC_DOMAIN[key] || S.state.sources?.find((s) => s.key === key)?.domain;
+  return domain ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${domain}&sz=32">` : "";
+}
 
 /** Builds one selector button; `html` must already be escaped. */
 function qfBtn(html, on, onclick, title = "") {
@@ -1220,10 +1257,11 @@ function renderTab() {
   const groups = (cur?.groups || []).map((g) => ({ ...g, count: cnt(inSeries, (l) => l.group === g.key) })).filter((g) => g.count);
   if (q.group && !groups.some((g) => g.key === q.group)) q.group = "";
   const terms = findListings.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const filterCount = Object.keys(q.choices).length + Object.keys(q.ranges).length;
+  const filterCount = Object.entries(q.choices).filter(([field, choice]) => !isStartChoice(field, choice)).length + Object.keys(q.ranges).length;
+  const passes = (l) => matchesViewFilters(l, q.choices, q.ranges, S.state.rates);
   const rows = inSeries.filter((l) => {
     if (q.group && l.group !== q.group) return false;
-    if (filterCount && !matchesViewFilters(l, q.choices, q.ranges, S.state.rates)) return false;
+    if (!passes(l)) return false;
     if (!terms.length) return true;
     const text = [l.title, l.version, l.year, l.mileage, powerBhp(l), l.source_name, l.city, S.state.countries?.[l.country],
       l.country, l.series, l.group_label, l.seller, listingChoice(l, "color"), l.fuel, l.auction ? "auction" : ""].join(" ").toLowerCase();
@@ -1329,26 +1367,30 @@ function renderTab() {
     return;
   }
   // Past results are not for sale, so they sit behind "Show sold". Say so when someone filters on auctions.
-  const past = !S.showSold && q.choices.sale?.has("auction") ? S.listings.filter(isResult).length : 0;
+  const past = !S.showSold && q.choices.sale?.has("auction") ? S.listings.filter((l) => isResult(l) && passes(correctedListing(l))).length : 0;
   const pastButton = (cls = "") => past ? `<button class="${cls}" id="past-results">Show ${nf.format(past)} past auction result${past === 1 ? "" : "s"}</button>` : "";
   const showPast = () => { if (past) $("#past-results").onclick = () => { S.showSold = true; updateResults(); }; };
   if (!rows.length) {
     const busy = S.state.refreshing || c.waiting || (c.source_status || []).some((s) => !s.pending && s.covered && srcState(s) == null);
     out.innerHTML = listings.length
-      ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>No matches</h2><p>None of the ${nf.format(listings.length)} listings match this selection.</p>${pastButton("btn btn-primary")}${anyQf ? '<button class="btn btn-secondary" id="qf-clear">Clear filters</button>' : ""}</div>`
+      ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>No matches</h2><p>None of the ${nf.format(listings.length)} listings match this selection.</p>${pastButton("btn btn-primary")}${anyQf ? '<button class="btn btn-secondary" id="qf-clear">Clear filters</button>' :
+        `<button class="btn btn-secondary" id="show-country">Show ${esc(S.state.countries?.[HIDDEN_COUNTRY] || HIDDEN_COUNTRY)}</button>`}</div>`
       : busy
         ? `<div class="empty"><div class="ico">${ICON.search}</div><h2>Searching…</h2><p>Results appear after the scan.</p></div>`
         : `<div class="empty"><div class="ico">${ICON.car}</div><h2>Nothing for sale right now</h2></div>`;
     const clr = $("#qf-clear");
     if (clr) clr.onclick = clearViewFilters;
+    const country = $("#show-country");
+    if (country) country.onclick = () => { delete q.choices.country; updateResults(); };
     showPast();
     return;
   }
   const grouped = groupListings(rows, paintOverride).sort(SORTERS[S.sort] || SORTERS.newest);
   const visible = S.groupMatches ? grouped : rows;
-  if (anyQf || grouped.length < rows.length) {
+  const narrowed = anyQf || rows.length < base.length;
+  if (narrowed || grouped.length < rows.length) {
     out.insertAdjacentHTML("beforeend", `<div class="result-note">
-      <span>${nf.format(rows.length)}${anyQf ? " of " + nf.format(base.length) : ""} ads${visible.length < rows.length ? " · " + nf.format(visible.length) + " cards" : ""}</span>
+      <span>${nf.format(rows.length)}${narrowed ? " of " + nf.format(base.length) : ""} ads${visible.length < rows.length ? " · " + nf.format(visible.length) + " cards" : ""}</span>
       ${pastButton()}
       ${grouped.length < rows.length ? `<button id="group-matches" title="Match ads from different sites in the same country by mileage, year and price, allowing small differences">${S.groupMatches ? "Show all ads" : "Group likely duplicates"}</button>` : ""}
     </div>`);
@@ -1643,7 +1685,6 @@ function listingCard(l, P, now, firstScan = 0) {
   const place = [country, l.city].filter(Boolean).join(" · ");
   const src = l.source === "mobilede" && l.id.startsWith("autouncle:")
     ? "mobile.de via AutoUncle" : l.source_name || l.source || "";
-  const dom = SRC_DOMAIN[l.source] || S.state.sources?.find((s) => s.key === l.source)?.domain;
   const kind = priceKind(l);
   const alt = l.price_eur != null && l.currency !== "EUR" && l.price != null;
   const card = document.createElement("article");
@@ -1670,7 +1711,7 @@ function listingCard(l, P, now, firstScan = 0) {
         aria-label="Edit listing for ${esc(title)}">${ICON.edit}</button>
     </div>
     <div class="byline">
-      <span class="source" title="${esc(src)}">${dom ? `<img class="src-logo" loading="lazy" alt="" width="15" height="15" src="https://www.google.com/s2/favicons?domain=${dom}&sz=32">` : ""}<a class="clamp1" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing on ${esc(src)}">${esc(src)}</a>
+      <span class="source" title="${esc(src)}">${siteLogo(l.source)}<a class="clamp1" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing on ${esc(src)}">${esc(src)}</a>
         ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
       ${l.first_seen ? `<span class="when" title="${l.auction ? "Auction date" : "First seen by the tracker"}">${ICON.clock}<span class="clamp1">${esc(whenText(l))}</span></span>` : ""}
     </div>
