@@ -111,7 +111,8 @@ def classify_elise(title, version, year, power, detail=""):
         series = "S3"
     elif "S2" in tags:
         series = "S2"
-    elif _has(t, "sport 220", "sport220", "sport 240", "cup 250", "cup250", "cup 260", "sprint", " 1.6", "final edition"):
+    elif _has(t, "sport 220", "sport220", "sport 240", "cup 250", "cup250", "cup 260", " 1.6", "final edition") \
+            or ("sprint" in t and "S1" not in tags):  # A sprint is also a kind of race, long before the S3.
         series = "S3"
     elif ("S1" in tags and variant and year and 1996 <= year <= 2000
           and not _s2_variant(t, None) and re.search(r"\b(?:MK1|Sport 160)\b", detail or "", re.I)):
@@ -226,6 +227,7 @@ def exige_text(*parts):
     t = re.sub(r"\bv6s\b", "v6 s", t)
     t = re.sub(r"(\d{3})(?=(?:bhp|hp|ps|pk|ch|cv|hk|kw)\b)", r"\1 ", t)
     t = re.sub(r"\b(sport|cup|race|s)[ -]?(\d{3})\b", r"\1 \2", t)
+    t = re.sub(r"\b(\d{3})(sport|cup)\b", r"\1 \2", t)
     return _EXIGE_NOISE.sub(",", t)
 
 
@@ -251,7 +253,7 @@ def _exige_ps(*texts):
 
 
 def _badge(t, *numbers):
-    return any(re.search(rf"(?<![\d.,]){n}\b(?![.,]\d| ?(?:km|nm|kg|miles?|eur|€))", t) for n in numbers)
+    return any(re.search(rf"(?<![\d.,]){n}\b(?![.,]\d| ?(?:km|nm|kg|miles?|eur|€|clutch))", t) for n in numbers)
 
 
 def _exige_s1(t, year, ps):
@@ -303,7 +305,8 @@ def _exige_s3(t, year, ps):
         return "ex3-380"
     if "final edition" in t:
         return "ex3-final"
-    if re.search(r"\blf1\b|\bvictory\b", t):
+    # Leparking files later cars under its LF1 label too.
+    if re.search(r"\blf1\b|\bvictory\b", t) and not (year >= 2016 and re.search(r"\bsport 350\b|\b350 sport\b", t)):
         return "ex3-s"
     if since(2015) and re.search(r"\bsport 350\b|\b350 sport\b", t):
         return "ex3-350"

@@ -2,6 +2,7 @@
 
 const { createHash } = require("node:crypto");
 const { groupListings } = require("../static/grouping.js");
+const { carName } = require("../static/names.js");
 const presets = require("../static/presets.json");
 
 const MAX_INDIVIDUAL = 3;
@@ -61,7 +62,7 @@ function listingNotification(ad, countries) {
   const country = Object.hasOwn(countries, ad.country) ? countries[ad.country] : ad.country;
   const mileage = Number.isFinite(ad.mileage) && ad.mileage >= 0 ? number.format(ad.mileage) + " km" : "";
   return {
-    title: plainText(ad.title, 64) || "New car listing",
+    title: plainText(ad.name, 64) || "New car listing",
     body: [formattedPrice(ad), mileage, plainText(country, 28), plainText(ad.source_name || ad.source, 28)]
       .filter(Boolean).join(" · ") || "Tap to view the listing.",
     url: ad.url,
@@ -100,7 +101,7 @@ function buildNotifications(state, since, alertsOff = []) {
       if (excluded.some((term) => text.includes(term.toLowerCase()))) continue;
       if (ad.first_seen > cutoff) newlySeen.add(ad.id);
 
-      const current = { ...ad, url: adUrl(ad.url) };
+      const current = { ...ad, url: adUrl(ad.url), name: carName(ad, car.make, car.model, excluded) };
       const previous = active.get(ad.id);
       if (!previous || (current.url && !previous.url) ||
           (Boolean(current.url) === Boolean(previous.url) && current.last_seen > previous.last_seen)) {
@@ -121,7 +122,7 @@ function buildNotifications(state, since, alertsOff = []) {
 
   const countries = isRecord(state.countries) ? state.countries : {};
   if (selected.length <= MAX_INDIVIDUAL) return selected.map((ad) => listingNotification(ad, countries));
-  const names = selected.slice(0, 2).map((ad) => plainText(ad.title, 36) || "New listing");
+  const names = selected.slice(0, 2).map((ad) => plainText(ad.name, 36) || "New listing");
   return [{
     title: `${selected.length} new car listings`,
     body: `${names.join(" · ")} · +${selected.length - names.length} more`,

@@ -26,7 +26,8 @@ ROWS = [
          country="NL", color="Blue", drive="LHD", gear="Manual", fuel="Petrol", bhp_estimated=True,
          image="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='16'%20height='9'%3E"
                "%3Crect%20width='16'%20height='9'%20fill='gray'/%3E%3C/svg%3E"),
-    dict(COMMON, id="two:2", source="two", title="Lotus Elise B " + "Sport Touring " * 8,
+    dict(COMMON, id="two:2", source="two", title="Lotus Elise B Type 49 Millennium Race Tech California Edition "
+         "Honda K20 track only damaged",
          source_name="A dealer with a very long site name", first_seen=1695408300, year=2017, mileage=99000,
          price=105000, previous_price=107000, country="DE", color="Yellow", color_estimated=True,
          drive="RHD", gear="Automatic", fuel="Diesel", bhp=217),
@@ -75,6 +76,11 @@ def load_font(page):
       await document.fonts.ready;
       return [...document.fonts].some(f => f.family.replace(/"/g, '') === 'Inter' && f.status === 'loaded');
     }"""), "the bundled Inter font did not load"
+
+
+def card_of(cards, headline):
+    """Cards show short names that repeat, so tell them apart by the seller's headline in the tooltip."""
+    return cards.filter(has=cards.page.locator(f'.title[title^="{headline}"]'))
 
 
 def tick(page, field, *values):
@@ -166,7 +172,7 @@ def check_hidden_country(browser, width):
         count, reset = page.locator("#filter-count"), page.locator("#filter-reset")
         uk = page.locator('input[name="country"][value="GB"]')
         expect(cards).to_have_count(1)
-        expect(cards.first.locator(".title")).to_have_text(ROWS[0]["title"])
+        expect(cards.first.locator(".title")).to_have_attribute("title", ROWS[0]["title"])
         expect(count).to_be_hidden()
         expect(reset).to_be_hidden()
         expect(page.locator(".result-note")).to_contain_text("1 of 2 ads")
@@ -209,13 +215,13 @@ def check_auctions(page, cards, width):
     expect(page.get_by_label("Listing type")).to_have_value("")
     page.get_by_label("Listing type").select_option("auction")
     expect(cards).to_have_count(2)
-    expect(cards.filter(has_text="Lotus Elise D").locator(".price-kind")).to_have_text("Estimate £14,000 - £16,000")
-    expect(cards.filter(has_text="Lotus Elise E").locator(".price-kind")).to_have_text("No bids yet")
+    expect(card_of(cards, "Lotus Elise D").locator(".price-kind")).to_have_text("Estimate £14,000 - £16,000")
+    expect(card_of(cards, "Lotus Elise E").locator(".price-kind")).to_have_text("No bids yet")
     page.locator("#past-results").click()
     expect(cards).to_have_count(4)
-    expect(cards.filter(has_text="Lotus Elise F").locator(".price-kind")).to_have_text("Sale price")
-    expect(cards.filter(has_text="Lotus Elise F").locator(".when")).to_contain_text("Sold")
-    expect(cards.filter(has_text="Lotus Elise G").locator(".price-kind")).to_have_text("Price not published")
+    expect(card_of(cards, "Lotus Elise F").locator(".price-kind")).to_have_text("Sale price")
+    expect(card_of(cards, "Lotus Elise F").locator(".when")).to_contain_text("Sold")
+    expect(card_of(cards, "Lotus Elise G").locator(".price-kind")).to_have_text("Price not published")
     expect(page.locator("#past-results")).to_have_count(0)
     for layout in ("list", "compact", "grid"):
         page.locator(f'[data-view="{layout}"]').click()
@@ -247,12 +253,13 @@ def check_columns(page, cards, width):
     expect(page.get_by_text("Listed")).to_have_count(0)
     expect(cards.locator(".when", has_text="Found")).to_have_count(3)
     # Newest first follows the found date: B (2023), C (1400), A (1000, although the seller dated it 1500).
-    assert [t.split()[-1] for t in cards.locator(".listing-heading .title").all_text_contents()] == ["Touring", "C", "A"]
+    headlines = cards.locator(".listing-heading .title").evaluate_all("titles => titles.map(t => t.title)")
+    assert [t.split()[2] for t in headlines] == ["B", "C", "A"], headlines
     expect(cards.locator(".when", has_text=re.compile("^Found 22 Sept 2023$"))).to_have_count(1)
     expect(cards.locator(".byline :is(.paint, .paint-swatch)")).to_have_count(0)
-    blue = cards.filter(has_text="Lotus Elise A")
-    yellow = cards.filter(has_text="Lotus Elise B")
-    unknown = cards.filter(has_text="Lotus Elise C")
+    blue = card_of(cards, "Lotus Elise A")
+    yellow = card_of(cards, "Lotus Elise B")
+    unknown = card_of(cards, "Lotus Elise C")
     expect(blue.locator(".photo-paint")).to_have_attribute("data-label", "Blue")
     expect(yellow.locator(".photo-paint")).to_have_attribute("data-label", "Yellow (estimated)")
     expect(unknown.locator(".photo-paint .unknown")).to_have_text("?")
@@ -338,7 +345,7 @@ BOXES = """cards => [scrollX, scrollY, document.documentElement.scrollHeight, ..
 
 def check_editor_layer(page, cards, width):
     """The editor lies over its card in the grid and moves nothing. The other views have no editing."""
-    card = cards.filter(has=page.locator(".title", has_text="Lotus Elise B"))
+    card = card_of(cards, "Lotus Elise B")
     pencil, editor = card.locator(".edit-listing"), card.locator(".listing-editor")
     title, swatch = editor.locator('[name="title"]'), card.locator(".paint-swatch")
     view = {name: page.locator(f'[data-view="{name}"]') for name in ("grid", "list", "compact")}
@@ -536,30 +543,30 @@ def check(browser, width, state=STATE):
         page.locator("#filter-reset").click()
         page.locator('[name="mileage-max"]').fill("50000")
         expect(cards).to_have_count(2)
-        expect(cards.filter(has_text="Lotus Elise A").locator(".facts")).to_contain_text("≈189")
+        expect(card_of(cards, "Lotus Elise A").locator(".facts")).to_contain_text("≈189")
         page.locator('[name="bhp-min"]').fill("200")
         expect(cards).to_have_count(1)
-        expect(cards.first).to_contain_text("Lotus Elise C")
+        expect(cards.first.locator(".title")).to_have_attribute("title", ROWS[2]["title"])
         page.locator("#filter-reset").click()
         expect(cards).to_have_count(3)
         tick(page, "color")
         colors = page.get_by_role("group", name="Color", exact=True)
         colors.locator('label:has(input[value="Unknown"])').click()
         expect(cards).to_have_count(1)
-        expect(cards.first.locator(".title")).to_have_text(ROWS[2]["title"])
+        expect(cards.first.locator(".title")).to_have_attribute("title", ROWS[2]["title"])
         page.locator("#filter-reset").click()
         blue = colors.get_by_text("Blue", exact=True)
         yellow = colors.get_by_text("Yellow", exact=True)
         blue.click()
         expect(cards).to_have_count(1)
-        expect(cards.first.locator(".title")).to_have_text(ROWS[0]["title"])
+        expect(cards.first.locator(".title")).to_have_attribute("title", ROWS[0]["title"])
         yellow.click()
         expect(cards).to_have_count(2)
-        expect(cards.filter(has_text="Lotus Elise A")).to_have_count(1)
-        expect(cards.filter(has_text="Lotus Elise B")).to_have_count(1)
+        expect(card_of(cards, "Lotus Elise A")).to_have_count(1)
+        expect(card_of(cards, "Lotus Elise B")).to_have_count(1)
         blue.click()
         expect(cards).to_have_count(1)
-        expect(cards.first.locator(".title")).to_have_text(ROWS[1]["title"])
+        expect(cards.first.locator(".title")).to_have_attribute("title", ROWS[1]["title"])
         yellow.click()
         expect(cards).to_have_count(3)
         tick(page, "country", "DE")
@@ -754,7 +761,7 @@ def check_pull_refresh(browser):
         assert net["reads"] == reads + 1, (reads, net["reads"])
         wait_for_heads(page, net, heads + 1)
         expect(cards).to_have_count(3)
-        expect(cards.filter(has_text="Lotus Elise H")).to_have_count(1)
+        expect(card_of(cards, "Lotus Elise H")).to_have_count(1)
         # Only the unticked countries are left out. One that was not in the list before arrives ticked.
         for country, shown in (("NL", True), ("FR", True), ("DE", False), ("GB", False)):
             expect(page.locator(f'input[name="country"][value="{country}"]')).to_be_checked(checked=shown)
@@ -848,7 +855,8 @@ REJECTED = "Rejected name"  # the mock API refuses to save this one
 
 def check_listing_edits(page, cards, width, writes):
     expect(cards.locator(".edit-listing")).to_have_count(3)
-    long_title = cards.filter(has=page.locator(".title", has_text="Lotus Elise B"))
+    long_title = card_of(cards, "Lotus Elise B")
+    assert long_title.locator(".title").evaluate("node => node.scrollWidth > node.clientWidth"), (width, "name not clamped")
     button = long_title.locator(".edit-listing")
     assert long_title.evaluate("""card => {
       const bounds = card.getBoundingClientRect();
@@ -879,15 +887,15 @@ def check_listing_edits(page, cards, width, writes):
     listing = ROWS[0]
     original_title = listing["title"] + " Sport"
     changes = dict(title="Lotus Elise Club Racer", year=1998, mileage=25000, bhp=246, color="Green", country="DE")
-    original = cards.filter(has=page.locator(".title", has_text=original_title))
+    original = card_of(cards, original_title)
     edit = original.locator(".edit-listing")
     editor = original.locator(".listing-editor")
     edit.click()
-    expect(editor.locator('[name="title"]')).to_have_value(original_title)
+    expect(editor.locator('[name="title"]')).to_have_value("Lotus Elise")
     editor.locator('[name="title"]').fill("Unsaved title")
     editor.locator(".edit-cancel").click()
     expect(editor).to_be_hidden()
-    expect(original.locator(".title")).to_have_text(original_title)
+    expect(original.locator(".title")).to_have_text("Lotus Elise")
     assert not writes, "cancel triggered a config write"
 
     edit.click()
@@ -1016,7 +1024,7 @@ def check_github_edits(browser, width, *, listing_edits=False):
             assert not errors, errors
             print(f"Verified listing corrections at {width}px")
             return
-        button = cards.filter(has_text="Lotus Elise C").locator(".photo-paint")
+        button = card_of(cards, "Lotus Elise C").locator(".photo-paint")
         dialog = page.locator("#paint-dialog")
         button.locator("button").focus()
         page.keyboard.press("Enter")
@@ -1279,7 +1287,7 @@ def check_labels(browser, width):
         tabs(all=4, s1=1, s2=1, unknown=2)
 
         # An estimated series says so, and saving without a change writes nothing.
-        early = cards.filter(has_text="Lotus Elise Early")
+        early = card_of(cards, "Lotus Elise Early")
         early.locator(".edit-listing").click()
         chosen = early.locator('[name="series"] option:checked')
         expect(chosen).to_have_text("Series 1 (estimated)")
@@ -1466,12 +1474,68 @@ def check_labels(browser, width):
             twin.first.locator(".edit-listing").click()
             expect(twin.locator('[data-restore="price"]')).to_have_count(0)
             assert len(writes) == count, "checking a price should not write"
+        check_names(page, cards, rows, writes)
         assert not errors, errors
         print(f"Verified manual labels at {width}px")
     finally:
         if errors:
             print(errors)
         page.close()
+
+
+def check_names(page, cards, rows, writes):
+    """Short names in place of headlines: tooltip, search, manual series and version, manual name and its reset."""
+    headline = "Lotus Elise Early *** SUPERB, garaged ***"
+    rows[3]["title"] = headline
+    page.reload()
+    load_font(page)
+    card = card_of(cards, "Lotus Elise Early")
+    name, editor = card.locator(".title"), card.locator(".listing-editor")
+    title = editor.locator('[name="title"]')
+
+    def save():
+        count = len(writes)
+        editor.locator('[type="submit"]').click()
+        expect(editor).to_have_count(0)
+        assert len(writes) == count + 1, "one save should be one write"
+        return writes[-1]["listing_overrides"]["1"].get("one:13", {})
+
+    expect(name).to_have_text("Lotus Elise S1")
+    expect(name).to_have_attribute("title", headline)
+    total = cards.count()
+    page.locator("#find").fill("superb")
+    expect(cards).to_have_count(1)
+    expect(name).to_have_text("Lotus Elise S1")
+    page.locator("#find").fill("")
+    expect(cards).to_have_count(total)
+
+    card.locator(".edit-listing").click()
+    expect(title).to_have_value("Lotus Elise S1")
+    editor.locator('[name="series"]').select_option("S2")
+    editor.locator('[name="group"]').select_option("s2-toy-r")
+    assert "title" not in save(), "an untouched name was stored"
+    expect(name).to_have_text("Lotus Elise S2 111R")
+
+    card.locator(".edit-listing").click()
+    expect(title).to_have_value("Lotus Elise S2 111R")
+    editor.locator('[name="year"]').fill("2005")
+    assert "title" not in save(), "saving another field stored a name"
+
+    card.locator(".edit-listing").click()
+    title.fill("Weekend car")
+    assert save()["title"] == "Weekend car"
+    expect(name).to_have_text("Weekend car")
+    expect(name).to_have_attribute("title", headline)
+    for word in ("weekend", "superb"):
+        page.locator("#find").fill(word)
+        expect(cards).to_have_count(1)
+    page.locator("#find").fill("")
+
+    card.locator(".edit-listing").click()
+    editor.locator('[data-restore="title"]').click()
+    expect(title).to_have_value("Lotus Elise S2 111R")
+    assert "title" not in save()
+    expect(name).to_have_text("Lotus Elise S2 111R")
 
 
 if __name__ == "__main__":
