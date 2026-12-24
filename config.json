@@ -53,6 +53,12 @@
         "fuel": [],
         "gear": []
       }
+    },
+    {
+      "id": 1798140631506,
+      "make": "Lotus",
+      "model": "Exige",
+      "label": ""
     }
   ],
   "color_overrides": {
