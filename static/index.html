@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Occasions">
-<link rel="stylesheet" href="style.css?v=19476deb">
+<link rel="stylesheet" href="style.css?v=186144c7">
 <script>document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";</script>
 </head>
 <body>
@@ -171,7 +171,12 @@
     </div>
     <div data-alerts-state="on" hidden>
       <p>Alerts are on for this device. They follow the tracker’s existing scan schedule.</p>
-      <button type="button" class="btn btn-secondary" data-alerts-action="disable">Turn off alerts</button>
+      <fieldset id="alerts-cars" hidden>
+        <legend class="muted small">Send alerts for</legend>
+        <div class="alerts-car-list"></div>
+        <p id="alerts-cars-hint" class="muted small" hidden>Add a GitHub token in Settings to change this.</p>
+      </fieldset>
+      <button type="button" class="btn btn-secondary" data-alerts-action="disable">Turn off all alerts</button>
     </div>
     <div data-alerts-state="unlinked" hidden>
       <p>If you just saved the GitHub secret, check the status after the next tracker run. If setup is still incomplete, reset alerts and turn them on again to get a new setup value.</p>
@@ -218,8 +223,8 @@
 <script src="flags.js"></script>
 <script src="grouping.js?v=846b1cc5"></script>
 <script src="app.js?v=7437586b"></script>
-<script src="push-client.js"></script>
-<script src="alerts.js"></script>
+<script src="push-client.js?v=32c2a59c"></script>
+<script src="alerts.js?v=af35b610"></script>
 <script src="pull-refresh.js?v=8a263182"></script>
 </body>
 </html>

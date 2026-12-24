@@ -437,7 +437,16 @@ button.pop-row:disabled { opacity: .5; cursor: default; }
 #alerts-message { margin: 12px 0 0; color: var(--muted); }
 #alerts-message:empty { margin: 0; }
 #alerts-message.error { color: var(--bad); }
+#alerts-cars { border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
+#alerts-cars legend { padding: 0; margin-bottom: 2px; }
+#alerts-cars .switch { display: flex; justify-content: space-between; gap: 12px; min-height: 40px; font-size: 14px; color: var(--text); white-space: normal; }
+#alerts-cars .switch > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+#alerts-cars input[aria-disabled="true"] { opacity: 0; }
+#alerts-cars input[aria-disabled="true"] + .track, #alerts-cars input:disabled + .track { opacity: .6; }
+#alerts-cars .switch:has(input:disabled) { cursor: default; }
+#alerts-cars-hint { margin: 4px 0 0; }
 @media (pointer: coarse) {
+  #alerts-cars .switch { min-height: 44px; }
   .alerts-panel .btn, .alerts-panel .dialog-head .icon-btn { min-height: 44px; }
   .alerts-panel .dialog-head .icon-btn { min-width: 44px; }
 }

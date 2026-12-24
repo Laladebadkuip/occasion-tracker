@@ -1,8 +1,8 @@
 import { sendNotification } from "web-push";
 import { buildNotifications } from "./listings.cjs";
 
-// The only inputs from the public data branch are listings and a non-secret
-// delivery checkpoint. In particular, never accept a push endpoint from there.
+// The only inputs from the public data branch are listings, muted search ids and
+// a non-secret delivery checkpoint. In particular, never accept a push endpoint from there.
 export function readPairing(value) {
   const pair = JSON.parse(Buffer.from(value.trim(), "base64url").toString("utf8"));
   const url = new URL(pair.subscription.endpoint);
@@ -21,7 +21,7 @@ const welcome = {
   tag: "occasion-welcome", url: "./",
 };
 
-export async function notify({ pair, state, previous, save, send = sendNotification, subject }) {
+export async function notify({ pair, state, previous, save, send = sendNotification, subject, alertsOff }) {
   const { id, since, publicKey, privateKey, subscription } = pair;
   const linked = previous?.id === id;
   if (linked && previous.expired) return;
@@ -29,7 +29,7 @@ export async function notify({ pair, state, previous, save, send = sendNotificat
   const through = linked ? Math.max(since, previous.through) : since;
   if (linked && state.generated <= through) return;
   const delivered = new Set(linked ? previous.sent : []);
-  const messages = buildNotifications(state, through).filter((message) => !delivered.has(message.tag));
+  const messages = buildNotifications(state, through, alertsOff).filter((message) => !delivered.has(message.tag));
   if (!linked) messages.unshift(welcome);
 
   for (const message of messages) {
@@ -71,8 +71,13 @@ export async function run(env, request = fetch, send = sendNotification) {
     headers: { ...headers, Accept: "application/vnd.github.raw+json" },
   });
   if (!snapshot.ok) throw new Error("Could not read scan");
+  const config = await request(contents + "config.json?ref=data", {
+    headers: { ...headers, Accept: "application/vnd.github.raw+json" },
+  });
+  if (!config.ok && config.status !== 404) throw new Error("Could not read alert settings");
+  const alertsOff = config.ok ? (await config.json())?.alerts_off : [];
   await notify({
-    pair, previous, state: await snapshot.json(), send, subject: "https://github.com/" + repo,
+    pair, previous, alertsOff, state: await snapshot.json(), send, subject: "https://github.com/" + repo,
     async save(checkpoint) {
       const result = await request(statusPath, {
         method: "PUT", headers: { ...headers, "Content-Type": "application/json" },

@@ -91,8 +91,25 @@ window.occasionPush = (() => {
     return "off";
   }
 
+  async function searches() {
+    const cfg = GH.config || await ghRead("config.json");
+    const off = new Set(cfg?.alerts_off);
+    return (cfg?.cars || []).map((c) => ({ id: c.id, name: c.label || [c.make, c.model].filter(Boolean).join(" ") || "Car", on: !off.has(c.id) }));
+  }
+
+  async function setSearch(id, on) {
+    await ghUpdateConfig((cfg) => {
+      const off = new Set(cfg.alerts_off);
+      if (on) off.delete(id);
+      else off.add(id);
+      // Rebuilt from the saved cars, so deleted ones drop out.
+      cfg.alerts_off = cfg.cars.map((c) => c.id).filter((car) => off.has(car));
+    });
+  }
+
   return {
-    status, enable, copy, disable,
+    status, enable, copy, disable, searches, setSearch,
+    get readOnly() { return readOnly(); },
     get manageUrl() { return base(); },
     get secretUrl() { return base() ? base() + "/new" : ""; },
   };
