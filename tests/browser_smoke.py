@@ -959,14 +959,15 @@ LABEL_ROWS = [
 
 
 def check_labels(browser, width):
-    """Label a car by hand: tabs, filters, every ad of the same car, ads found later, and the form's layout."""
+    """Label a car by hand and correct its price: tabs, filters, every ad of the same car, ads found later, layout."""
     touch = width < 500
     page = browser.new_page(viewport={"width": width, "height": 800}, has_touch=touch, is_mobile=touch)
     page.set_default_timeout(6000)
     page.add_init_script("localStorage.setItem('ot_token', 'fake-token')")
     config = {"cars": [CAR], "interval": "hour"}
     rows = [dict(row) for row in LABEL_ROWS]
-    car = dict(CAR, active=4, source_status=SITES, series_list=SERIES)
+    # Server figures no correction could produce, to tell them from the page's own.
+    car = dict(CAR, active=4, source_status=SITES, series_list=SERIES, median_price=99999, min_price=11111)
     writes, errors = [], []
     page.on("pageerror", lambda err: errors.append(str(err)))
 
@@ -993,7 +994,7 @@ def check_labels(browser, width):
             config.update(writes[-1])
             return r.fulfill(json={}, headers=headers)
         if req.method == "GET" and name in ("config.json", "state.json", "1.json"):
-            data = {"config.json": config, "state.json": dict(STATE, cars=[car], listings={"1": rows}),
+            data = {"config.json": config, "state.json": dict(STATE, cars=[car], listings={"1": rows}, rates={"GBP": 1.2}),
                     "1.json": {"prices": {}, "snapshots": []}}
             return r.fulfill(json=data[name], headers=headers)
         errors.append(f"Unexpected {req.method} {url.path}")
@@ -1041,8 +1042,8 @@ def check_labels(browser, width):
           for (const node of nodes) (rows[node.offsetTop] ||= []).push(node.dataset.field);
           return Object.values(rows);
         }""")
-        assert order == [["title"], ["series", "group"], ["year", "mileage", "bhp"], ["color", "drive"],
-                         ["gear", "fuel"], ["country"]], (width, order)
+        assert order == [["title"], ["series", "group"], ["year", "mileage", "bhp"], ["price", "color"],
+                         ["drive", "gear"], ["fuel", "country"]], (width, order)
 
     try:
         page.goto(PAGE)
@@ -1146,6 +1147,99 @@ def check_labels(browser, width):
         shared = dict(gear="semi", fuel="hybrid")
         assert saved == {"one:10": dict(shared, title="My twin"), "two:11": shared}, saved
         tabs(all=5, s1=1, s2=1, unknown=3)
+
+        # A corrected price, for a car advertised in pounds at two slightly different prices.
+        later_row = rows.pop()
+        car["active"] = 4
+        for row, price in zip(rows, (22000, 22200)):
+            row.update(currency="GBP", price=price, price_eur=round(price * 1.2), previous_price=23000)
+        for row, price in zip(rows[2:], (35000, 30000)):
+            row["price_eur"] = row["price"] = price
+        for row in rows:
+            row["car_id"] = 1  # the history dialog asks for it
+        page.reload()
+        load_font(page)
+        expect(cards).to_have_count(3)
+
+        def figures(median, lowest):
+            for box in ("#market", ".summary"):
+                expect(page.locator(f'{box} [data-figure="median_price"]')).to_have_text(median)
+                expect(page.locator(f'{box} [data-figure="min_price"]')).to_have_text(lowest)
+
+        def order(*expected):
+            expect(cards.locator(".price-row .price")).to_have_text(list(expected))
+
+        figures("€99,999", "€11,111")
+        page.locator("#sort").select_option("price_asc")
+        order("€26,400", "€30,000", "€35,000")
+        twin.locator(".edit-listing").click()
+        expect(editor.locator('label[for="edit-price"]')).to_have_text("Price (GBP)")
+        expect(field("price")).to_have_value("22000")
+        expect(field("price")).to_have_attribute("min", "100")
+        field("price").fill("30000")
+        saved = save()
+        assert {ad: (v["price"], v["price_scan"]) for ad, v in saved.items()} == {
+            "one:10": (30000, 22000), "two:11": (30000, 22200)}, saved
+        figures("€35,500", "€30,000")
+        order("€30,000", "€35,000", "€36,000")
+        expect(twin).to_have_count(1)
+        expect(twin.locator(".price-alt")).to_have_text("£30,000")
+        expect(twin.locator(".change")).to_have_count(0)
+        twin.locator(".edit-listing").click()
+        expect(field("price")).to_have_value("30000")
+        expect(editor.locator('[data-restore="price"]')).to_be_visible()
+        fits()
+        if width == 1280:
+            # A number input reads "25.000" as 25, which the browser refuses.
+            count = len(writes)
+            field("price").fill("25.000")
+            editor.locator('[type="submit"]').click()
+            assert field("price").evaluate("node => node.validity.rangeUnderflow")
+            expect(editor).to_be_visible()
+            assert len(writes) == count
+            editor.locator(".edit-cancel").click()
+
+            page.locator("#filter-toggle").click()
+            page.locator('[name="price-min"]').fill("35500")
+            expect(cards).to_have_count(1)
+            expect(twin).to_have_count(1)
+            page.locator("#filter-reset").click()
+            twin.locator(".more-ads").click()
+            expect(page.locator(".other-ads a")).to_have_count(1)
+            expect(page.locator(".other-ads a")).not_to_contain_text("£")
+            page.keyboard.press("Escape")
+
+            twin.locator(".edit-listing").click()
+            editor.locator('[data-restore="price"]').click()
+            expect(field("price")).to_have_value("22000")
+            saved = save()
+            assert not any("price" in v or "price_scan" in v for v in saved.values()), saved
+            figures("€99,999", "€11,111")
+            order("€26,400", "€30,000", "€35,000")
+            expect(twin.locator(".change")).to_have_count(1)
+            twin.locator(".edit-listing").click()
+            field("price").fill("30000")
+            save()
+            figures("€35,500", "€30,000")
+
+            # An ad found later takes the corrected price, until the seller changes the price of one ad.
+            count = len(writes)
+            rows.append(dict(later_row, currency="GBP", price=22100, price_eur=26520))
+            car["active"] = 5
+            page.reload()
+            load_font(page)
+            figures("€36,000", "€30,000")
+            page.locator("#group-matches").click()
+            expect(twin.locator(".price-alt")).to_have_text(["£30,000"] * 3)
+            rows[1].update(price=21000, price_eur=25200)
+            page.reload()
+            load_font(page)
+            figures("€99,999", "€11,111")
+            expect(twin.locator(".price-alt")).to_have_count(3)
+            assert sorted(twin.locator(".price-alt").all_text_contents()) == ["£21,000", "£22,000", "£22,100"]
+            twin.first.locator(".edit-listing").click()
+            expect(twin.locator('[data-restore="price"]')).to_have_count(0)
+            assert len(writes) == count, "checking a price should not write"
         assert not errors, errors
         print(f"Verified manual labels at {width}px")
     finally:

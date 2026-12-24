@@ -539,6 +539,25 @@ async function loadCarData(entering = false) {
 }
 
 /* ------------------------------------------------------------------ main */
+// The scanner's median and lowest price know nothing of corrected prices, so work those out here.
+function marketPrices(c) {
+  if (c.id !== S.carId || !S.state.listing_overrides?.[c.id]) return c;
+  const rows = S.listings.filter((l) => l.active && !l.auction);
+  if (!rows.some((l) => manualFields(l).price != null)) return c;
+  const prices = rows.map((l) => correctedListing(l).price_eur).filter(Boolean).sort((a, b) => a - b);
+  const mid = prices.length >> 1;
+  return {
+    median_price: !prices.length ? null : prices.length % 2 ? prices[mid] : Math.round((prices[mid - 1] + prices[mid]) / 2),
+    min_price: prices[0] ?? null,
+  };
+}
+
+// Sidebar and header show the same two figures.
+function showPrices(c) {
+  const figures = marketPrices(c);
+  for (const node of document.querySelectorAll("[data-figure]")) node.textContent = eur(figures[node.dataset.figure]);
+}
+
 function renderMarket(c) {
   const box = $("#market");
   if (!c?.active) { box.innerHTML = ""; return; }
@@ -549,13 +568,13 @@ function renderMarket(c) {
   box.innerHTML = `
     <div class="eyebrow">Market overview</div>
     <div class="market-card">
-      <span title="Asking prices. Auction bids and estimates are left out.">Median price</span><strong>${eur(c.median_price)}</strong>
+      <span title="Asking prices. Auction bids and estimates are left out.">Median price</span><strong data-figure="median_price">${eur(c.median_price)}</strong>
       ${prices.length > 1 ? `<svg viewBox="0 0 180 52" preserveAspectRatio="none" role="img" aria-label="Median asking price over the last ${prices.length} scans">
         <defs><linearGradient id="trend" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".36"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
         <polygon points="0,52 ${points} 180,52" fill="url(#trend)" stroke="none"/>
         <polyline points="${points}" stroke-width="2" vector-effect="non-scaling-stroke"/>
       </svg>` : ""}
-      <div>Lowest price <b>${eur(c.min_price)}</b></div>
+      <div>Lowest price <b data-figure="min_price">${eur(c.min_price)}</b></div>
       <div>For sale <b>${nf.format(c.active)}</b></div>
     </div>`;
 }
@@ -580,7 +599,7 @@ function renderMain() {
   const summary = c.waiting
     ? `<span>Waiting for the first scan, usually a few minutes</span>`
     : c.active
-      ? `<span><b>${nf.format(c.active)}</b> for sale</span><span class="sep">·</span><span>median <b>${esc(eur(c.median_price))}</b></span><span class="sep">·</span><span>from <b>${esc(eur(c.min_price))}</b></span>`
+      ? `<span><b>${nf.format(c.active)}</b> for sale</span><span class="sep">·</span><span>median <b data-figure="median_price">${esc(eur(c.median_price))}</b></span><span class="sep">·</span><span>from <b data-figure="min_price">${esc(eur(c.min_price))}</b></span>`
       : `<span>Nothing for sale right now</span>`;
   main.innerHTML = `
     <div class="car-head">
@@ -885,6 +904,13 @@ function manualFields(row) {
       if (key !== "title" && !Object.hasOwn(fields, key)) fields[key] = value;
     }
   }
+  // A corrected price holds only while each ad it was saved on still has the scanned price of that day.
+  delete fields.price;
+  delete fields.price_scan;
+  const priced = (sameCar(row.id) || [row]).filter((ad) => byAd[ad.id]?.price != null);
+  if (priced.length && priced.every((ad) => (ad.price ?? null) === (byAd[ad.id].price_scan ?? null))) {
+    fields.price = byAd[row.id]?.price ?? byAd[priced[0].id].price;
+  }
   return fields;
 }
 
@@ -894,7 +920,7 @@ function scannedListing(row) {
   return Object.keys(facts).length ? { ...row, ...facts } : row;
 }
 
-// Apply only display fields. The scan, original ad ID, price and history stay untouched.
+// Apply only display fields. The scan, original ad ID and history stay untouched.
 function correctedListing(row) {
   const scanned = scannedListing(row), fields = manualFields(row);
   if (!Object.keys(fields).length) return scanned;
@@ -903,6 +929,16 @@ function correctedListing(row) {
     listing.bhp = powerBhp(row); // A display name should not change power inferred from the original ad.
     listing.title = fields.title;
     listing.version = "";
+  }
+  if (fields.price != null) {
+    // Without a known rate, the ad's own conversion gives one.
+    const rate = (row.currency || "EUR") === "EUR" ? 1 : S.state.rates?.[row.currency] || row.price_eur / row.price;
+    listing.price = fields.price;
+    listing.price_eur = rate > 0 && rate < Infinity ? Math.round(fields.price * rate) : null;
+    // Earlier asking prices say nothing about a corrected one.
+    delete listing.previous_price;
+    delete listing.first_price;
+    delete listing.first_price_eur;
   }
   if (fields.bhp != null) {
     listing.bhp = fields.bhp;
@@ -936,6 +972,7 @@ function correctedListing(row) {
 // ids are all ads of the car, the edited one first. Only that one takes the name.
 async function saveCorrections(carId, ids, changes) {
   if (changes.color != null && !Object.hasOwn(FILTER_OPTIONS.color, changes.color)) throw new Error("Choose an exterior color.");
+  const scans = new Map(S.listings.map((l) => [l.id, l.price ?? null]));
   function update(cfg) {
     const { color, ...details } = changes;
     for (const listingId of ids) {
@@ -957,6 +994,9 @@ async function saveCorrections(carId, ids, changes) {
         if (value === null) delete values[key];
         else values[key] = value;
       }
+      // Each ad keeps its own scanned price, to notice when the seller changes it.
+      if (details.price === null) delete values.price_scan;
+      else if (details.price !== undefined) values.price_scan = scans.get(listingId) ?? null;
       if (!Object.keys(values).length) delete ads[listingId];
       if (!Object.keys(ads).length) delete byCar[carId];
     }
@@ -1141,6 +1181,7 @@ function renderTab() {
   const c = car();
   if (!body || !c) return;
   $("#listing-filters").hidden = S.tab !== "listings";
+  showPrices(c);
   if (S.tab === "history") return renderHistory(body);
 
   const P = presetFor(c.make, c.model);
@@ -1373,7 +1414,7 @@ function listingTitle(l) {
 let activeEditor = null;
 const EDIT_FIELDS = {
   title: "Car name", series: "Series", group: "Version", year: "Build year", mileage: "Mileage (km)",
-  bhp: "Bhp", color: "Color", drive: "Steering", gear: "Transmission", fuel: "Fuel", country: "Country",
+  bhp: "Bhp", price: "Price", color: "Color", drive: "Steering", gear: "Transmission", fuel: "Fuel", country: "Country",
 };
 
 // The opaque form covers the card, so its content only has to be out of reach. Never hide it with a CSS :has() rule:
@@ -1407,9 +1448,10 @@ function openListingEditor(card, listing) {
     title: listingTitle(original), series: scanned.series || "", group: scanned.group || "", year: original.year,
     mileage: original.mileage, bhp: powerBhp(original), color: listingChoice(original, "color", true),
     drive: listingChoice(scanned, "drive"), gear: listingChoice(scanned, "gear"), fuel: listingChoice(scanned, "fuel"),
-    country: scanned.country,
+    country: scanned.country, price: original.price,
   };
-  const saved = { ...manualFields(listing), color: paintOverride(listing) };
+  // The price check needs the scanned row, not the corrected card.
+  const saved = { ...manualFields(original), color: paintOverride(listing) };
   const ids = carAdIds(listing), sites = otherSites(ids);
   const list = car()?.series_list || [];
   const groupsOf = (key) => list.find((x) => x.key === key)?.groups || [];
@@ -1436,6 +1478,9 @@ function openListingEditor(card, listing) {
     series, group: savedGroup(series) ?? automaticGroup(series),
   };
   for (const key of ["drive", "gear", "fuel"]) if (!Object.hasOwn(FILTER_OPTIONS[key], values[key])) values[key] = automatic[key];
+  const currency = original.currency || "EUR";
+  // A phone reads a typed "25.000" as 25, so only a car that cheap may take such a number.
+  const minPrice = [automatic.price, values.price].some((price) => price != null && price < 100) ? 1 : 100;
   const absent = { series: !list.length, group: !list.some((x) => x.groups?.length) };
   // "Series 1 (estimated)" does not fit beside the version.
   const wide = { series: absent.group || scanned.series_estimated, group: scanned.series_estimated };
@@ -1450,12 +1495,13 @@ function openListingEditor(card, listing) {
     <div class="edit-fields">${Object.entries(EDIT_FIELDS).filter(([key]) => !absent[key]).map(([key, label]) => {
       const value = values[key] ?? "";
       const attrs = key === "title" ? 'type="text"' : 'type="number" inputmode="numeric" step="1" ' +
-        (key === "year" ? 'min="1000" max="9999"' : key === "bhp" ? 'min="1"' : 'min="0"');
+        (key === "year" ? 'min="1000" max="9999"' : key === "bhp" ? 'min="1"' : key === "price" ? `min="${minPrice}"` : 'min="0"');
+      const shown = key !== "price" ? label : `${label} (${currency === "EUR" ? "€" : esc(currency)})`;
       const control = choices[key]
         ? `<select class="select" id="edit-${key}" name="${key}">${optionsHtml(choices[key], value)}</select>`
         : `<input id="edit-${key}" name="${key}" ${attrs} value="${esc(value)}" placeholder="–" autocomplete="off">`;
       return `<div class="edit-field${wide[key] ? " wide" : ""}" data-field="${key}">
-        <div><label for="edit-${key}">${label}</label>
+        <div><label for="edit-${key}">${shown}</label>
           ${!locked && saved[key] != null ? `<button type="button" data-restore="${key}" aria-label="Restore automatic ${label.toLowerCase()}"
             title="Use ${esc(shownAutomatic(key) || "Unknown")} from the latest scan">${ICON.restore}</button>` : ""}
         </div>${control}
@@ -1891,7 +1937,7 @@ async function refreshState() {
     } else if (car()) {
       if (!document.querySelector("dialog[open]")) renderSourceStatus(car());
       const corrections = (st) => JSON.stringify([st.color_overrides?.[S.carId], st.listing_overrides?.[S.carId]]);
-      if (S.tab === "listings" && corrections(prev) !== corrections(S.state)) renderTab();
+      if (corrections(prev) !== corrections(S.state)) S.tab === "listings" ? renderTab() : showPrices(car());
     }
   } catch (e) {
     console.error(e);
