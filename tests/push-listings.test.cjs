@@ -42,6 +42,18 @@ test("formats a new listing with an HTTPS link and a stable tag", () => {
   assert.deepEqual(buildNotifications(exported, SINCE), [message]);
 });
 
+test("replaces a messy headline with the car's short name in single and summary alerts", () => {
+  const search = car(1, { make: "Lotus", model: "Elise" });
+  const messy = (id, fields) => listing(id, { title: "*** STUNNING!! 2005 ELISE 111 R *** MUST SEE",
+    series: "S2", group: "s2-toy-r", ...fields });
+  const [message] = buildNotifications(state({ 1: [messy("a")] }, [search]), SINCE);
+  assert.equal(message.title, "Lotus Elise S2 111R");
+  assert.equal(message.tag, buildNotifications(state({ 1: [listing("a")] }, [search]), SINCE)[0].tag);
+  const many = [1, 2, 3, 4].map((n) => messy(`a${n}`, { first_seen: SINCE + n, mileage: n * 10000 }));
+  const [digest] = buildNotifications(state({ 1: many }, [search]), SINCE);
+  assert.equal(digest.body, "Lotus Elise S2 111R · Lotus Elise S2 111R · +2 more");
+});
+
 test("ignores prior stock, price changes, sold cars, inactive ads and records newer than the export", () => {
   const old = listing("old", { first_seen: SINCE, first_price: 24000 });
   const sold = listing("sold", { sale_state: "sold" });

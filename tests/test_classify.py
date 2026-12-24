@@ -25,6 +25,10 @@ class T(unittest.TestCase):
         self.assertEqual(c("Lotus Elise", "", 2005, "")["series"], "S2")
         self.assertNotEqual(c("Lotus Elise S1", "111S", 2000, "160 hp")["series"], "S1")
 
+    def test_sprint_is_also_a_race(self):
+        self.assertEqual(c("Lotus Elise Series One 1.8 Yellow Sprint Track Day", "", None, "")["series"], "S1")
+        self.assertEqual(c("Lotus Elise Sprint 220", "", None, "")["series"], "S3")
+
     def test_111s_power(self):
         ad = dict(title="Lotus Elise", version="Lotus Elise 111 S", year=2000, power="118 kW (160 hp)")
         self.assertEqual(c(**ad)["group"], "s2-rover-111s")

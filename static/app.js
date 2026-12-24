@@ -934,8 +934,9 @@ function correctedListing(row) {
   const listing = { ...scanned };
   if (fields.title) {
     listing.bhp = powerBhp(row); // A display name should not change power inferred from the original ad.
-    listing.title = fields.title;
+    listing.title = listing.name = fields.title;
     listing.version = "";
+    listing.ad_text = adText(row); // The seller's words stay in the tooltip and the search.
   }
   if (fields.price != null) {
     // Without a known rate, the ad's own conversion gives one.
@@ -964,7 +965,7 @@ function correctedListing(row) {
   if (series || fields.group) {
     // A version belongs to one series. The scanned one only survives in the scanned series.
     const group = list.find((x) => x.key === listing.series)?.groups?.find((g) => g.key === fields.group);
-    if (group) Object.assign(listing, { group: group.key, group_label: group.label });
+    if (group) Object.assign(listing, { group: group.key, group_label: group.label, group_manual: !!fields.group });
     else if (listing.series !== scanned.series) Object.assign(listing, { group: null, group_label: null });
   }
   // The readable label also reads back as its key in listingChoice.
@@ -1263,7 +1264,7 @@ function renderTab() {
     if (q.group && l.group !== q.group) return false;
     if (!passes(l)) return false;
     if (!terms.length) return true;
-    const text = [l.title, l.version, l.year, l.mileage, powerBhp(l), l.source_name, l.city, S.state.countries?.[l.country],
+    const text = [listingTitle(l), l.ad_text, l.title, l.version, l.year, l.mileage, powerBhp(l), l.source_name, l.city, S.state.countries?.[l.country],
       l.country, l.series, l.group_label, l.seller, listingChoice(l, "color"), l.fuel, l.auction ? "auction" : ""].join(" ").toLowerCase();
     return terms.every((term) => text.includes(term));
   });
@@ -1467,10 +1468,11 @@ function priceArrow(l) {
     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"/></svg></span>`;
 }
 
+/** The name to show: the one set by hand, else a short one built from the ad. */
 function listingTitle(l) {
-  // Older sources repeat the sale type in the version. The tag already says it.
-  const version = l.auction ? String(l.version || "").replace(/^Auction\b(?: \([^)]*\)|, ends \d+ \w+)?[\s·,]*/, "") : l.version;
-  return [l.title, version].filter(Boolean).join(" ").replace(/\s+/g, " ") || "Listing";
+  if (l.name) return l.name;
+  const c = car();
+  return carName(l, c?.make, c?.model, presetFor(c?.make, c?.model)?.exclude_match);
 }
 
 // The form covers its card in the grid. Keep it alive through sorting, filtering, background updates and the other views.
@@ -1507,8 +1509,12 @@ function openListingEditor(card, listing) {
   const carId = S.carId, id = listing.id, locked = readOnly();
   const original = S.listings.find((row) => row.id === id);
   const scanned = scannedListing(original);
+  // The name the card would have without a manual one: it follows the manual series, version and figures.
+  const shown = correctedListing(original);
+  const unnamed = !shown.name ? shown : { ...shown, name: "", title: original.title, version: original.version,
+    bhp: manualFields(original).bhp ?? original.bhp };
   const automatic = {
-    title: listingTitle(original), series: scanned.series || "", group: scanned.group || "", year: original.year,
+    title: listingTitle(unnamed), series: scanned.series || "", group: scanned.group || "", year: original.year,
     mileage: original.mileage, bhp: powerBhp(original), color: listingChoice(original, "color", true),
     fuel: listingChoice(scanned, "fuel"),
     country: scanned.country, price: original.price,
@@ -1706,7 +1712,7 @@ function listingCard(l, P, now, firstScan = 0) {
       <button type="button" data-listing="${esc(l.id)}" aria-haspopup="dialog" aria-label="Edit exterior color for ${esc(title)}, ${esc(paintLabel)}"></button>
     </div>
     <div class="listing-heading">
-      <span class="title clamp1" title="${esc(title)}">${esc(title)}</span>
+      <span class="title clamp1" title="${esc(l.ad_text || adText(l) || title)}">${esc(title)}</span>
       <button type="button" class="icon-btn sm edit-listing" title="Edit listing"
         aria-label="Edit listing for ${esc(title)}">${ICON.edit}</button>
     </div>
