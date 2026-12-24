@@ -1,0 +1,46 @@
+name: Temporary eBay key check
+on:
+  push:
+    branches: [claude/project-thread-trqis7]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Report the shape of the keys, never the keys
+        continue-on-error: true
+        env:
+          I: ${{ secrets.EBAY_CLIENT_ID }}
+          S: ${{ secrets.EBAY_CLIENT_SECRET }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, re, urllib.error, urllib.parse, urllib.request
+          raw = {"id": os.environ["I"], "secret": os.environ["S"]}
+          for name, v in raw.items():
+              s = v.strip()
+              print(name, "| set", bool(v), "| outer spaces", v != s, "| inner spaces", bool(re.search(r"\s", s)),
+                    "| quotes", bool(re.search("[\"'`]", s)), "| non-ascii", not s.isascii(),
+                    "| looks like App ID", bool(re.fullmatch(r"[^-]+-.+-(PRD|SBX)-[0-9a-f]+-[0-9a-f]+", s)),
+                    "| looks like Cert ID", bool(re.fullmatch(r"(PRD|SBX)-[0-9a-f]+(-[0-9a-f]+){4}", s)),
+                    "| looks like Dev ID", bool(re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", s)),
+                    "| looks like token", s.startswith("v^1"), "| PRD", "PRD-" in s, "| SBX", "SBX-" in s)
+          def ask(host, i, s):
+              body = urllib.parse.urlencode({"grant_type": "client_credentials", "scope": "https://api.ebay.com/oauth/api_scope"}).encode()
+              auth = base64.b64encode(f"{i}:{s}".encode()).decode()
+              req = urllib.request.Request(f"https://{host}/identity/v1/oauth2/token", body, {
+                  "Content-Type": "application/x-www-form-urlencoded", "Authorization": "Basic " + auth})
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      return r.status, "token received" if json.load(r).get("access_token") else "no token"
+              except urllib.error.HTTPError as e:
+                  try:
+                      d = json.load(e)
+                      return e.code, d.get("error"), d.get("error_description")
+                  except ValueError:
+                      return e.code, "no details"
+          i, s = raw["id"].strip(), raw["secret"].strip()
+          print("production", ask("api.ebay.com", i, s))
+          print("production, swapped", ask("api.ebay.com", s, i))
+          print("sandbox", ask("api.sandbox.ebay.com", i, s))
+          PY
