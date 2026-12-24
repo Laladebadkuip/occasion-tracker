@@ -502,6 +502,39 @@
    "default_on": true
   },
   {
+   "key": "leparking",
+   "name": "Leparking",
+   "countries": [
+    "NL",
+    "BE",
+    "DE",
+    "LU",
+    "FR",
+    "AT",
+    "CH",
+    "IT",
+    "ES",
+    "GB",
+    "IE",
+    "DK",
+    "SE",
+    "PL",
+    "PT",
+    "HU",
+    "RO",
+    "BG",
+    "SK",
+    "SI",
+    "EE",
+    "LT"
+   ],
+   "kind": "aggregator",
+   "notes": "Prices outside the euro area are converted to euros by Leparking; searched twice a day.",
+   "link": "https://www.leparking.fr/voiture-occasion/lotus-elise.html",
+   "domain": "leparking.fr",
+   "default_on": true
+  },
+  {
    "key": "lesanciennes",
    "name": "lesAnciennes",
    "countries": [
