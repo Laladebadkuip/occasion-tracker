@@ -62,10 +62,18 @@ class T(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(src._price(text)[0], price)
 
-    def test_auction_is_a_whole_word(self):
-        self.assertFalse(src._price("Pastazzurro, never auctioneered € 1.000")[1])
-        for text in ("Asta", "Route 66 Auctions", "Veilinghuis", "Enchères"):
+    def test_page_links_are_no_auction(self):
+        for text in ("Verkoper € 1.000 Veilingen", "Pastazzurro, never auctioneered € 1.000", "Bekijk alle auctions"):
+            self.assertFalse(src._price(text)[1], text)
+        for text in ("Veilinghuis", "For sale by auction", "Auction house"):
             self.assertTrue(src._price(text)[1], text)
+
+    def test_false_price_is_unknown(self):
+        page = card("/nl/oldtimer/advertentie/lotus/exige/exige/2004/473903", "b01026a6", "fr",
+                    ["2004 | Lotus Exige", "LHD", "€ 55", "Verkoper"]) + "<footer>Veilingen</footer>"
+        (row,), _ = src.parse_page(page)
+        self.assertIsNone(row["price"])
+        self.assertNotIn("auction", row)
 
     def test_url(self):
         self.assertEqual(src.build_search_url({"make": "Lotus", "model": "Elise"}, 2),

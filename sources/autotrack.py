@@ -1,5 +1,6 @@
 """Read the Dutch AutoTrack brand inventory and match the requested model locally."""
 import re
+import time
 import urllib.parse
 
 from bs4 import BeautifulSoup
@@ -21,6 +22,8 @@ DEFAULT_ON = False
 BASE = "https://www.autotrack.nl"
 CDN = "https://cdn.autotrack.nl"
 PAGE_SIZE = 30
+REUSE = 600  # seconds
+_pages = {}  # url -> (time, html). Every saved car of a make reads the same pages.
 
 
 def build_search_url(car, countries=None, page=1):
@@ -139,10 +142,15 @@ def parse_page(html):
 def search(car, countries, max_pages=10):
     out, seen = [], set()
     for page in range(1, max_pages + 1):
-        if page > 1:
-            polite_sleep()
-        html = public_text(build_search_url(car, countries, page), NAME)
+        url = build_search_url(car, countries, page)
+        at, html = _pages.get(url, (0, None))
+        if time.time() - at > REUSE:
+            # A second visit within a minute often gets a page without ads.
+            if page > 1:
+                polite_sleep()
+            at, html = time.time(), public_text(url, NAME)
         items, total = parse_page(html)
+        _pages[url] = at, html
         before = len(seen)
         for it in items:
             if it["id"] in seen:
