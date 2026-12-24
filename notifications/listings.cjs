@@ -69,7 +69,7 @@ function listingNotification(ad, countries) {
   };
 }
 
-function buildNotifications(state, since) {
+function buildNotifications(state, since, alertsOff = []) {
   if (!isTimestamp(since)) throw new TypeError("Notification cutoff must be a positive timestamp in seconds");
   if (!isRecord(state) || !Array.isArray(state.cars) || !isRecord(state.listings)) {
     throw new TypeError("Expected exported cars and listings");
@@ -79,7 +79,10 @@ function buildNotifications(state, since) {
   const newlySeen = new Set();
   const active = new Map();
   const generated = isTimestamp(state.generated) ? state.generated : Infinity;
-  const cars = state.cars.filter((car) => isRecord(car) && (typeof car.id === "string" || Number.isSafeInteger(car.id)))
+  // A muted search counts as not saved at all.
+  const muted = new Set(Array.isArray(alertsOff) ? alertsOff.map(String) : []);
+  const cars = state.cars.filter((car) => isRecord(car) && (typeof car.id === "string" || Number.isSafeInteger(car.id)) &&
+      !muted.has(String(car.id)))
     .sort((a, b) => compareIds(String(a.id), String(b.id)));
 
   for (const car of cars) {

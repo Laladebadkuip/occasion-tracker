@@ -131,6 +131,27 @@ test("sends a single dashboard digest for more than three unique cars", () => {
   assert.deepEqual(buildNotifications(state({ 1: [d, c, b, a], 2: [a] }, [car(2), car(1)]), SINCE), messages);
 });
 
+test("treats a muted search as not saved", () => {
+  const a = listing("a", { title: "Lotus Elise" });
+  const b = listing("b", { title: "Lotus Exige", first_seen: SINCE + 2 });
+  const cars = [car(1), car("2")];
+  const urls = (listings, off) => buildNotifications(state(listings, cars), SINCE, off).map((m) => m.url);
+  assert.deepEqual(urls({ 1: [a], 2: [b] }, [1]), [b.url]);
+  assert.deepEqual(urls({ 1: [a], 2: [b] }, [2]), [a.url]);
+  assert.deepEqual(urls({ 1: [a], 2: [a] }, [1]), [a.url]);
+  assert.deepEqual(urls({ 1: [a], 2: [b] }, [1, 2]), []);
+  assert.equal(urls({ 1: [a], 2: [b] }, "1").length, 2);
+});
+
+test("leaves muted ads out of the digest and its number", () => {
+  const ads = ["Elise", "Exige", "Evora", "Emira", "Esprit"].map((name, i) =>
+    listing(name, { title: "Lotus " + name, first_seen: SINCE + i + 1 }));
+  const exported = state({ 1: ads.slice(0, 4), 2: ads.slice(4) }, [car(1), car(2)]);
+  const [digest] = buildNotifications(exported, SINCE, [2]);
+  assert.equal(digest.title, "4 new car listings");
+  assert.doesNotMatch(digest.body, /Esprit/);
+});
+
 test("rejects malformed state and cutoffs while skipping malformed rows", () => {
   assert.throws(() => buildNotifications(null, SINCE), TypeError);
   assert.throws(() => buildNotifications({ cars: [], listings: [] }, SINCE), TypeError);

@@ -997,6 +997,111 @@ def check_github_edits(browser, width, *, listing_edits=False):
         page.close()
 
 
+def check_alert_switches(browser, width):
+    """Alerts per saved car: state from config, saving, a rejected write, read-only and layout."""
+    touch = width < 500
+    long_name = "Lotus Exige " + "Sport Touring " * 6
+    config = {"cars": [CAR, dict(id=2, make="Lotus", model="Exige", label="")], "interval": "day",
+              "alerts_off": [2, 99], "color_overrides": {"1": {"one:3": "White"}}}
+    kept = {key: copy.deepcopy(value) for key, value in config.items() if key != "alerts_off"}
+    writes, errors, reject = [], [], []
+    repo = "https://github.com/demo/occasion-tracker/settings/secrets/actions"
+    stub = f"""
+      localStorage.setItem('occasion-push:{repo}', 'device');
+      Object.defineProperty(window, 'Notification', {{value: {{permission: 'granted'}}}});
+      window.PushManager ||= function () {{}};
+      navigator.serviceWorker.getRegistration = async () => ({{scope: '{PAGE}',
+        pushManager: {{getSubscription: async () => ({{endpoint: 'x'}})}}}});
+    """
+
+    def route(r):
+        req = r.request
+        url = urlsplit(req.url)
+        name = Path(url.path).name
+        if url.hostname == "demo.github.io" and req.method == "GET":
+            return serve(r, url.path)
+        headers = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, PUT",
+                   "Access-Control-Allow-Headers": "authorization, content-type, x-github-api-version"}
+        data = {"config.json": config, "state.json": STATE, "1.json": {"prices": {}, "snapshots": []},
+                "push-status.json": {"id": "device", "through": 1}}
+        if url.hostname not in ("api.github.com", "raw.githubusercontent.com"):
+            return r.abort()
+        if req.method == "OPTIONS":
+            return r.fulfill(status=204, headers=headers)
+        if name == "runs":
+            return r.fulfill(json={"total_count": 0}, headers=headers)
+        if req.method == "GET" and name == "config.json" and req.headers.get("accept") == "application/vnd.github+json":
+            content = base64.b64encode(json.dumps(config).encode()).decode()
+            return r.fulfill(json={"sha": "1", "content": content}, headers=headers)
+        if req.method == "PUT" and name == "config.json":
+            if reject:
+                return r.fulfill(status=403, json={"message": "Write denied"}, headers=headers)
+            writes.append(json.loads(base64.b64decode(req.post_data_json["content"])))
+            config.clear()
+            config.update(writes[-1])
+            return r.fulfill(json={}, headers=headers)
+        if req.method == "GET" and name in data:
+            return r.fulfill(json=data[name], headers=headers)
+        errors.append(f"Unexpected {req.method} {url.path}")
+        return r.abort()
+
+    first = copy.deepcopy(config)
+    for token in (True, False):
+        config.clear()
+        config.update(copy.deepcopy(first))
+        page = browser.new_page(viewport={"width": width, "height": 800}, has_touch=touch, is_mobile=touch)
+        page.set_default_timeout(6000)
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        page.add_init_script(stub + ("localStorage.setItem('ot_token', 'fake-token');" if token else ""))
+        page.route("**/*", route)
+        try:
+            page.goto(PAGE)
+            load_font(page)
+            page.locator("#alerts").click()
+            dialog = page.locator("#alerts-dialog")
+            switches = dialog.get_by_role("switch")
+            elise, exige = switches.nth(0), switches.nth(1)
+            expect(switches).to_have_count(2)
+            expect(dialog.locator("#alerts-cars .switch")).to_have_text(["Elise", "Lotus Exige"])
+            expect(elise).to_be_checked()
+            expect(exige).not_to_be_checked()
+            message = page.locator("#alerts-message")
+            if not token:
+                expect(elise).to_be_disabled()
+                expect(exige).to_be_disabled()
+                expect(page.locator("#alerts-cars-hint")).to_be_visible()
+                continue
+            expect(page.locator("#alerts-cars-hint")).to_be_hidden()
+            elise.focus()
+            page.keyboard.press("Space")
+            expect(message).to_have_text("Elise alerts are off.")
+            expect(elise).to_be_focused()
+            assert writes[-1] == dict(kept, alerts_off=[1, 2]), "other keys stay, the deleted car goes"
+            exige.locator("xpath=..").click()
+            expect(message).to_have_text("Lotus Exige alerts are on.")
+            elise.locator("xpath=..").click()
+            expect(message).to_have_text("Elise alerts are on.")
+            assert len(writes) == 3 and writes[-1] == dict(kept, alerts_off=[])
+            reject.append(True)
+            elise.locator("xpath=..").click()
+            expect(message).to_have_text("Couldn’t save the change. Try again.")
+            expect(message).to_have_class(re.compile("error"))
+            expect(elise).to_be_checked()
+            expect(elise).not_to_have_attribute("aria-disabled", "true")
+            config["cars"][1]["label"] = long_name
+            page.reload()
+            load_font(page)
+            page.locator("#alerts").click()
+            expect(switches).to_have_count(2)
+            assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth"), (width, "dialog overflows")
+            track = dialog.locator(".switch .track").nth(1).bounding_box()
+            assert round(track["width"]) == 28 and track["x"] + track["width"] <= width, (width, track)
+        finally:
+            page.close()
+    assert not errors, errors
+    print(f"Verified alert switches at {width}px")
+
+
 SERIES = [dict(key=key, label=f"Series {key[1]}", groups=[dict(key=g, label=name) for g, name in groups]) for key, groups in (
     ("S1", [("s1-std", "Standard 1.8"), ("s1-111s", "111S / VVC")]),
     ("S2", [("s2-rover", "Rover 1.8"), ("s2-toy-r", "Toyota 111R / R")]),
@@ -1315,5 +1420,7 @@ if __name__ == "__main__":
             check_github_edits(browser, width)
         for width in (1280, 390, 375, 320):
             check_labels(browser, width)
+        for width in (390, 320):
+            check_alert_switches(browser, width)
         check_pull_refresh(browser)
         browser.close()

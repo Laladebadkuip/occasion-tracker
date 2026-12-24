@@ -84,6 +84,7 @@ test("the browser bundle produces a signed encrypted request and only a public c
     if (url.endsWith("push-status.json?ref=data")) return saved
       ? Response.json({ content: saved.content, sha: "status-version" }) : new Response(null, { status: 404 });
     if (url.endsWith("state.json?ref=data")) return Response.json(sample(pair.since - 10, [pair.since - 11]));
+    if (url.endsWith("config.json?ref=data")) return new Response(null, { status: 404 });
     assert.ok(url.endsWith("/push-status.json"));
     assert.equal(opts.method, "PUT");
     saved = JSON.parse(opts.body);
@@ -124,6 +125,44 @@ test("a failed batch retries only the unaccepted listing and can advance on succ
   await attempt();
   assert.deepEqual(messages, ["./", "https://example.com/" + (pair.since + 2), "https://example.com/" + (pair.since + 1), "https://example.com/" + (pair.since + 1)]);
   assert.deepEqual(previous, { id: pair.id, through: state.generated });
+});
+
+test("muting everything advances the checkpoint, so unmuting does not replay", async () => {
+  const { pair } = await setup();
+  let previous = { id: pair.id, through: pair.since, sent: [] };
+  const state = sample(pair.since + 30, [pair.since + 1]);
+  const attempt = (alertsOff) => notify({ pair, state, previous, alertsOff,
+    save: async v => { previous = v; }, send: async () => assert.fail("nothing to send") });
+  await attempt([1]);
+  assert.deepEqual(previous, { id: pair.id, through: state.generated });
+  state.generated += 30;
+  await attempt([]);
+  assert.deepEqual(previous, { id: pair.id, through: state.generated });
+});
+
+test("run reads muted searches from config.json, and a missing file mutes nothing", async () => {
+  const d = await setup();
+  const { pair } = d;
+  const env = { WEB_PUSH: d.copy(), GH_TOKEN: "mock", GITHUB_REPOSITORY: "example/occasion-tracker" };
+  const checkpoint = Buffer.from(JSON.stringify({ id: pair.id, through: pair.since })).toString("base64");
+  const count = async (config) => {
+    let sent = 0;
+    await run(env, async (url, opts) => {
+      if (url.endsWith("push-status.json?ref=data")) return Response.json({ content: checkpoint });
+      if (url.endsWith("state.json?ref=data")) return Response.json(sample(pair.since + 30, [pair.since + 1]));
+      if (url.endsWith("config.json?ref=data")) {
+        assert.equal(opts.headers.Accept, "application/vnd.github.raw+json");
+        return config();
+      }
+      assert.equal(opts.method, "PUT");
+      return Response.json({});
+    }, async () => { sent++; });
+    return sent;
+  };
+  assert.equal(await count(() => Response.json({ alerts_off: [1] })), 0);
+  assert.equal(await count(() => Response.json({})), 1);
+  assert.equal(await count(() => new Response(null, { status: 404 })), 1);
+  await assert.rejects(count(() => new Response(null, { status: 500 })), /Could not read alert settings/);
 });
 
 test("expired phones stop retries, and a replacement gets its own welcome", async () => {
