@@ -724,9 +724,9 @@ option { background: var(--surface); color: var(--text); }
     linear-gradient(transparent, var(--surface) 70%) bottom / 100% 32px no-repeat local,
     linear-gradient(transparent, color-mix(in srgb, var(--text) 22%, transparent)) bottom / 100% 16px no-repeat scroll;
 }
-/* Rows: name; series, version; year, mileage, bhp; color, steering; transmission, fuel; country. */
+/* Rows: name; series, version; year, mileage, bhp; price, color; steering, transmission; fuel, country. */
 .edit-field { grid-column: span 6; min-width: 0; }
-.edit-field:is([data-field=title], [data-field=country]), .edit-fields p { grid-column: 1 / -1; }
+.edit-field[data-field=title], .edit-fields p { grid-column: 1 / -1; }
 .edit-field[data-field=year] { grid-column: span 4; }
 .edit-field[data-field=mileage] { grid-column: span 5; }
 .edit-field[data-field=bhp] { grid-column: span 3; }
