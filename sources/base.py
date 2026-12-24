@@ -12,6 +12,11 @@ A source module lives in sources/<key>.py and defines:
     LINK      = "https://..."                 # optional; search page a person can open
     DETAILS   = False                         # optional; never read this site's advert pages
     CRAWL_DELAY = 10                          # optional; seconds between two advert pages, when robots.txt asks
+    EVERY = 11.5 * 3600                       # optional; seconds between searches of this site
+
+With EVERY set, a car is searched again only that long after its last successful search, on forced scans too,
+and only on full scans. Until then its listings and status stay as they are. A failed search is retried on the
+next full scan.
 
     def search(car: dict, countries: list[str], max_pages: int) -> SearchResult
 

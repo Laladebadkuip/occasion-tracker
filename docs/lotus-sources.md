@@ -96,7 +96,7 @@ First check from GitHub Actions on 19 December 2026, for the saved Elise search.
 | Brightwells (`brightwells`) | GB | Auction | Works, no Elise |
 | Otomoto, Standvirtual, Autovit, DBA, Bilweb, Autobazar.EU | PL, PT, RO, DK, SE, SK | Marketplaces | Work, no Elise |
 | LotusElan.net (`lotuselan`) | GB | Forum | Elan only, so nothing for the Elise search |
-| eBay (`ebay`) | GB, DE, FR, IT, ES, NL, BE, AT, CH, IE, PL | Marketplace and auction | Works with a free API key (one covers all). On 24 December 2026: 36 Elises in GB, none in the other countries |
+| eBay (`ebay`) | GB, DE, FR, IT, ES, NL, BE, AT, CH, IE, PL; LU via FR, PT via ES, DK, SE, HU, RO, BG, SK, SI, EE, LT via DE | Marketplace and auction | Works with a free API key (one covers all), searched twice a day. On 24 December 2026: 36 Elises in GB, none in the other ten countries then searched |
 | Wallapop, DoneDeal, Bilbasen, Auto24, Autoplius, Avto.net, Használtautó | ES, IE, DK, EE, LT, SI, HU | Marketplaces | Refuse GitHub's servers |
 | Mathewsons, Historics, Manor Park Classics, H&H Classics | GB | Auctions | Show a bot check to GitHub's servers |
 
@@ -123,6 +123,10 @@ Not built, because the site's own rules do not allow it:
 | mobile.de | Refused directly. Some of its ads arrive through AutoUncle when AutoUncle Germany answers. |
 | Auto24, Autoplius, Avto.net, Használtautó | No official feed or API found. |
 | H&H Classics, Historics, Manor Park Classics, Mathewsons | No official feed or API found. |
+
+**Vertar** (`vertar`, GB dealer marketplace) is read through its public connection for apps, not its web pages, because its terms forbid scraping. Reserved and price-on-request cars are left out. First live check on 24 December 2026: 28 Exiges and 41 Elises.
+
+**Leparking / TheParking** (FR and Europe, aggregator) is not built: its [terms](https://www.leparking.fr/mentions.html) forbid robots without written permission from its publisher, ADS4ALL.
 
 ### Auction lots
 
