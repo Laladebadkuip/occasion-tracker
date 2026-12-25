@@ -83,6 +83,15 @@
       "leparking:9666175493": {
         "series": "S2",
         "group": "s2-rover-111s"
+      },
+      "leparking:9606907494": {
+        "title": "Lotus Elise S1",
+        "series": "S1",
+        "group": "s1-std"
+      },
+      "autouncle:ch-6984467": {
+        "series": "S1",
+        "group": "s1-std"
       }
     }
   }
