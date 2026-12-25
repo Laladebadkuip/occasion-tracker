@@ -486,11 +486,84 @@ def check_motion(page):
         page.locator('[data-tab="listings"]').click()
         expect(page.locator("#show-sold")).not_to_be_checked()
         expect(page.locator("article.card")).to_have_count(3)
-    page.emulate_media(reduced_motion="no-preference")
+    for preference in ("no-preference", "reduce"):
+        check_interactions(page, preference)
+    page.emulate_media(reduced_motion="reduce")
+
+
+# Runs one action and reports, before any frame, which effects it started and what is still fading out.
+ACT = """([action, target]) => {
+  const node = target && document.querySelector(target);
+  if (action === 'click') node.click();
+  else { node.value = action; node.dispatchEvent(new Event(node.tagName === 'SELECT' ? 'change' : 'input')); }
+  const effects = document.getAnimations();
+  return {
+    all: effects.length,
+    moves: effects.filter(a => a.id === 'reveal').some(a => !['none', 'translate(0px)', 'translate(0px, 0px)', undefined]
+      .includes(a.effect.getKeyframes()[0].transform)),
+    highlight: effects.filter(a => a.id === 'highlight' && a.effect.target === document.querySelector(target)).map(a => a.effect.pseudoElement),
+    leaving: document.querySelectorAll('.leaving').length,
+  };
+}"""
+
+
+def check_interactions(page, preference):
+    """Motion decorates a change that has already happened, and there is none of it under "reduce"."""
+    page.emulate_media(reduced_motion=preference)
+    moving = preference == "no-preference"
+
+    def act(target, action="click"):
+        result = page.evaluate(ACT, [action, target])
+        assert moving or not result["all"], (preference, target, action, result)
+        return result
+
+    def settled():
+        expect(page.locator(".leaving")).to_have_count(0)
+
+    assert act("#sort", "price_asc")["moves"] == moving, (preference, "sort")
+    assert not act("#find", "Lotus")["moves"], (preference, "typing")
+    act("#find", "")
+    act("#sort", "newest")
+    for view in ("list", "grid"):
+        assert act(f'[data-view="{view}"]')["highlight"] == ["::before"] * moving, (preference, view)
+        expect(page.locator("#results")).to_have_attribute("data-layout", view)
+    for tab in ("history", "listings"):
+        assert act(f'[data-tab="{tab}"]')["highlight"] == ["::after"] * moving, (preference, tab)
+
+    dialog, pop, pill = page.locator("#settings-dialog"), page.locator("#src-wrap .popover"), "#src-wrap .pill"
+    act("#settings")
+    assert act("#settings-dialog [data-close]")["leaving"] == moving
+    assert dialog.evaluate("d => !d.open && d.inert === d.classList.contains('leaving')")
+    act("#settings")  # again, while it is still fading
+    assert dialog.evaluate("d => d.open && !d.inert && !d.classList.contains('leaving')")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    settled()
+
+    act(pill)
+    assert act(pill)["leaving"] == moving
+    assert pop.evaluate("p => p.hidden")
+    act(pill)
+    assert pop.evaluate("p => !p.hidden && !p.inert && !p.classList.contains('leaving')")
+    act(pill)
+    settled()
+    expect(pop).to_be_hidden()
+
+    pencil, cancel = "article.card .edit-listing", "article.card .listing-editor:not(.leaving) .edit-cancel"
+    forms = page.locator(".listing-editor")
+    act(pencil)
+    assert act(cancel)["leaving"] == moving
+    assert page.evaluate("!document.querySelector('.card.editing, .card > [inert]:not(.listing-editor)')")
+    act(pencil)
+    expect(forms).to_have_count(1)
+    assert forms.evaluate("form => !form.inert && !form.classList.contains('leaving')")
+    act(cancel)
+    expect(forms).to_have_count(0)
 
 
 def check(browser, width, state=STATE):
-    page = browser.new_page(viewport={"width": width, "height": 850}, timezone_id="UTC")
+    # The geometry checks measure resting layouts, so no motion; check_motion switches it on itself.
+    page = browser.new_page(viewport={"width": width, "height": 850}, timezone_id="UTC", reduced_motion="reduce")
     page.set_default_timeout(6000)
     requests, errors = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -525,7 +598,7 @@ def check(browser, width, state=STATE):
             expect(card.locator(".source a")).to_have_attribute("href", card.locator(".visit").get_attribute("href"))
         for name, href in SITE_LINKS.items():
             expect(page.locator("#src-wrap .pop-row .nm a", has_text=name)).to_have_attribute("href", href)
-        if width == 1280:
+        if width in (1280, 375):
             check_motion(page)
         if width == 375:
             cards.first.locator(".photo-paint").click()
@@ -964,7 +1037,8 @@ def check_listing_edits(page, cards, width, writes):
 def check_github_edits(browser, width, *, listing_edits=False):
     """Mock the GitHub Contents API, including an edit made by another device."""
     touch = listing_edits and width == 320  # taller fields
-    page = browser.new_page(viewport={"width": width, "height": 800}, has_touch=touch, is_mobile=touch)
+    # reduced_motion: these measure resting layouts.
+    page = browser.new_page(viewport={"width": width, "height": 800}, has_touch=touch, is_mobile=touch, reduced_motion="reduce")
     page.set_default_timeout(6000)
     page.add_init_script("localStorage.setItem('ot_token', 'fake-token')")
     config = {"cars": [CAR], "interval": "hour"}
@@ -1196,7 +1270,8 @@ LABEL_ROWS = [
 def check_labels(browser, width):
     """Label a car by hand and correct its price: tabs, filters, every ad of the same car, ads found later, layout."""
     touch = width < 500
-    page = browser.new_page(viewport={"width": width, "height": 800}, has_touch=touch, is_mobile=touch)
+    # reduced_motion: these measure resting layouts.
+    page = browser.new_page(viewport={"width": width, "height": 800}, has_touch=touch, is_mobile=touch, reduced_motion="reduce")
     page.set_default_timeout(6000)
     page.add_init_script("localStorage.setItem('ot_token', 'fake-token')")
     config = {"cars": [CAR], "interval": "hour"}
