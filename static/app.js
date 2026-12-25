@@ -33,6 +33,8 @@ const GH = {
   },
   get repo() { return localStorage.getItem("ot_repo") || location.pathname.split("/")[1] || ""; },
 };
+/** What you set on listings yourself, each stored per saved search. */
+const SAVED = ["color_overrides", "listing_overrides", "favorites", "pins"];
 const readOnly = () => GH.on && !GH.token;
 
 const modeReady = (async () => {
@@ -171,6 +173,8 @@ async function ghState() {
     interval: GH.config.interval === "minute" ? "15min" : GH.config.interval || "hour",
     color_overrides: GH.config.color_overrides,
     listing_overrides: GH.config.listing_overrides,
+    favorites: GH.config.favorites,
+    pins: GH.config.pins,
     last_refresh: st?.last_refresh ?? null,
     generated: st?.generated || null,
     refreshing, cars,
@@ -215,8 +219,7 @@ async function ghApi(path, opts) {
     const id = Number(seg[1]);
     await ghUpdateConfig((cfg) => {
       cfg.cars = cfg.cars.filter((c) => c.id !== id);
-      if (cfg.color_overrides) delete cfg.color_overrides[id];
-      if (cfg.listing_overrides) delete cfg.listing_overrides[id];
+      for (const key of SAVED) if (cfg[key]) delete cfg[key][id];
     });
     return { ok: true };
   }
@@ -319,6 +322,8 @@ const ICON = {
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
   filter: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg>',
   gavel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 5 6 6M9 9l6 6M14.5 3.5l6 6M7.5 10.5l6 6M11.5 12.5 4 20M13 21h8"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2 4.6 12.9a4.7 4.7 0 0 1 6.6-6.7l.8.8.8-.8a4.7 4.7 0 0 1 6.6 6.7z"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5h7M9.5 3.5v6L6 13.5v1.5h12v-1.5l-3.5-4v-6M12 15v6"/></svg>',
   photo: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 16l-5-5-8 8"/></svg>',
 };
 
@@ -872,7 +877,7 @@ const adTime = (l) => (isResult(l) && l.sale_at) || l.first_seen;
 
 const QF = new Map(); // Per-car view filters live in memory until the page reloads.
 function quickFilters() {
-  if (!QF.has(S.carId)) QF.set(S.carId, { series: "", group: "", hide: true, open: false, list: "", choices: startChoices(), ranges: {} });
+  if (!QF.has(S.carId)) QF.set(S.carId, { series: "", group: "", hide: true, favorites: false, open: false, list: "", choices: startChoices(), ranges: {} });
   return QF.get(S.carId);
 }
 
@@ -1011,7 +1016,7 @@ function localCorrections() {
   // Older installations saved just the color map. Keep those corrections on upgrade.
   try {
     const saved = JSON.parse(localStorage.getItem("listing-corrections") || "null");
-    if (saved) return { color_overrides: saved.color_overrides, listing_overrides: saved.listing_overrides };
+    if (saved) return Object.fromEntries(SAVED.map((key) => [key, saved[key]]));
     return { color_overrides: JSON.parse(localStorage.getItem("listing-colors") || "{}") };
   } catch { return {}; }
 }
@@ -1121,21 +1126,135 @@ async function saveCorrections(carId, ids, changes) {
       if (!Object.keys(ads).length) delete byCar[carId];
     }
   }
+  await editSaved((cfg) => {
+    if (GH.on && !cfg.cars.some((c) => c.id === carId)) throw new Error("This saved search no longer exists.");
+    update(cfg);
+  });
+}
+
+/** Change what is saved for listings: in config.json on GitHub, or in this browser with the local server. */
+async function editSaved(update) {
   let cfg;
   if (GH.on) {
     if (!GH.token) throw new Error("Add a GitHub token in Settings to edit a listing.");
-    await ghUpdateConfig((current) => {
-      if (!current.cars.some((c) => c.id === carId)) throw new Error("This saved search no longer exists.");
-      update(current);
-    });
+    await ghUpdateConfig(update);
     cfg = GH.config;
   } else {
     cfg = localCorrections();
     update(cfg);
     localStorage.setItem("listing-corrections", JSON.stringify(cfg));
   }
-  S.state.color_overrides = cfg.color_overrides;
-  S.state.listing_overrides = cfg.listing_overrides;
+  for (const key of SAVED) S.state[key] = cfg[key];
+}
+
+/* favorites and pins: lists of ad ids per saved search. A mark counts for every ad of the same car. */
+const MARKS = {
+  favorites: { icon: ICON.heart, name: "Favorite", add: "Add to favorites", remove: "Remove from favorites" },
+  pins: { icon: ICON.pin, name: "Pin to the top", add: "Pin to the top", remove: "Unpin" },
+};
+const unsavedMarks = new Map(); // Shown at once, saved in the background.
+let savingMarks = false;
+
+/** A test for one kind of mark, for the search on screen. */
+function marked(kind) {
+  const ids = new Set(S.state[kind]?.[S.carId]);
+  for (const mark of unsavedMarks.values()) {
+    if (mark.kind === kind && mark.carId === S.carId) mark.on ? ids.add(mark.id) : ids.delete(mark.id);
+  }
+  return (l) => ids.size > 0 && carAdIds(l).some((id) => ids.has(id));
+}
+
+/** Pinned cars first. Both parts keep their order. */
+function pinsFirst(rows) {
+  const isPinned = marked("pins"), pinned = new Set(rows.filter(isPinned));
+  return pinned.size ? [...pinned, ...rows.filter((l) => !pinned.has(l))] : rows;
+}
+
+function markButton(kind, title) {
+  const { icon, name } = MARKS[kind];
+  return `<button type="button" class="icon-btn sm mark" data-mark="${kind}" aria-label="${name}: ${esc(title)}">${icon}</button>`;
+}
+
+function paintMark(card, kind, on) {
+  const button = $(`[data-mark="${kind}"]`, card);
+  button.setAttribute("aria-pressed", String(on));
+  button.title = on ? MARKS[kind].remove : MARKS[kind].add;
+}
+
+let onScreen = { base: [], unpinned: [], cards: [] }; // The listings behind the last render: before filtering, and the cards without and with pins.
+
+function renderFavoriteCount() {
+  const favorites = onScreen.base.filter(marked("favorites"));
+  const n = S.groupMatches ? groupListings(favorites, paintOverride).length : favorites.length;
+  const count = $("#favorite-count");
+  count.textContent = nf.format(n);
+  count.hidden = !n;
+}
+
+/** Update the cards in place. Building them again would shift the page under a finger halfway down the list. */
+function showMarks(kind) {
+  const grid = $("#results .grid");
+  if (S.tab !== "listings" || !grid) return;
+  if (kind === "favorites" && quickFilters().favorites) return updateResults();
+  const test = marked(kind);
+  const nodes = new Map([...grid.children].map((card) => [card.dataset.id, card]));
+  const changed = new Set();
+  for (const l of onScreen.cards) {
+    const card = nodes.get(l.id), on = test(l);
+    if (!card || ($(`[data-mark="${kind}"]`, card).getAttribute("aria-pressed") === "true") === on) continue;
+    paintMark(card, kind, on);
+    changed.add(card);
+  }
+  if (kind === "favorites") return renderFavoriteCount();
+  if (!changed.size) return;
+  const before = cardRects();
+  onScreen.cards = pinsFirst(onScreen.unpinned);
+  // Move only the cards that changed, from the end so that the one after it is always in place.
+  let next = null;
+  for (const l of [...onScreen.cards].reverse()) {
+    const card = nodes.get(l.id);
+    if (changed.has(card)) grid.insertBefore(card, next);
+    next = card;
+  }
+  if (!reduceMotion.matches) moveCards(grid, before);
+}
+
+function toggleMark(kind, listing) {
+  if (needToken()) return;
+  const on = !marked(kind)(listing), carId = S.carId;
+  for (const id of carAdIds(listing)) unsavedMarks.set(`${kind} ${carId} ${id}`, { kind, carId, id, on });
+  showMarks(kind);
+  const button = $(`#results .card[data-id="${CSS.escape(listing.id)}"] [data-mark="${kind}"]`);
+  (button || $("#favorites")).focus({ preventScroll: true });
+  if (kind === "pins") toast(on ? "Pinned to the top." : "Unpinned.");
+  saveMarks();
+}
+
+// One write at a time. Marks set during a write go together in the next one.
+async function saveMarks() {
+  if (savingMarks) return;
+  savingMarks = true;
+  while (unsavedMarks.size) {
+    const batch = [...unsavedMarks];
+    let failed = null;
+    try {
+      await editSaved((cfg) => {
+        for (const [, { kind, carId, id, on }] of batch) {
+          if (GH.on && !cfg.cars.some((c) => c.id === carId)) continue;
+          const all = (cfg[kind] ||= {}), ids = new Set(all[carId]);
+          on ? ids.add(id) : ids.delete(id);
+          if (ids.size) all[carId] = [...ids];
+          else delete all[carId];
+        }
+      });
+    } catch (err) { failed = err; }
+    for (const [key, mark] of batch) if (unsavedMarks.get(key) === mark) unsavedMarks.delete(key);
+    if (failed) {
+      for (const kind of Object.keys(MARKS)) showMarks(kind);
+      toast(failed.message);
+    }
+  }
+  savingMarks = false;
 }
 
 function openPaintDialog(listing, title, source) {
@@ -1195,7 +1314,10 @@ function mountListingFilters() {
       <button type="button" id="filter-toggle" class="pill" aria-controls="filter-panel" aria-expanded="${q.open}">
         ${ICON.filter} Filters <span id="filter-count" class="num" hidden></span>${ICON.chev}
       </button>
-      <button type="button" id="filter-reset" class="btn btn-ghost sm" hidden>Clear filters</button>
+      <button type="button" id="favorites" class="pill" aria-pressed="${q.favorites}" title="Show only favorites">
+        ${ICON.heart} Favorites <span id="favorite-count" class="num" hidden></span>
+      </button>
+      <button type="button" id="filter-reset" class="btn btn-ghost sm" aria-label="Clear filters" hidden>Clear<span class="long-label">filters</span></button>
     </div>
     <div class="filter-drawer"><div>
     <form id="filter-panel" class="filter-panel" ${q.open ? "" : "inert"}>
@@ -1224,6 +1346,7 @@ function mountListingFilters() {
     panel.inert = !q.open;
     if (q.open) renderFilterPanel(panel, q);
   };
+  $("#favorites", root).onclick = () => { q.favorites = !q.favorites; updateResults(); };
   $("#filter-reset", root).onclick = clearViewFilters;
   panel.onsubmit = (event) => event.preventDefault();
   panel.onclick = (event) => {
@@ -1331,6 +1454,7 @@ function clearViewFilters() {
   findListings.value = q.series = q.group = "";
   q.choices = startChoices();
   q.ranges = {};
+  q.favorites = false;
   const panel = $("#filter-panel");
   for (const input of panel.querySelectorAll("[data-range]")) input.value = "";
   $("#filter-toggle").focus({ preventScroll: true });
@@ -1380,7 +1504,11 @@ function renderTab() {
   if (q.group && !groups.some((g) => g.key === q.group)) q.group = "";
   const terms = findListings.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const filterCount = Object.entries(q.choices).filter(([field, choice]) => !isStartChoice(field, choice)).length + Object.keys(q.ranges).length;
-  const passes = (l) => matchesViewFilters(l, q.choices, q.ranges, S.state.rates);
+  const isFavorite = marked("favorites"), isPinned = marked("pins");
+  // The country that starts unticked must not hide a car you pinned, or one of your favorites when you ask for those.
+  const { country, ...others } = q.choices;
+  const choicesFor = (l) => (isStartChoice("country", country) && (q.favorites || isPinned(l)) ? others : q.choices);
+  const passes = (l) => (!q.favorites || isFavorite(l)) && matchesViewFilters(l, choicesFor(l), q.ranges, S.state.rates);
   const rows = inSeries.filter((l) => {
     if (q.group && l.group !== q.group) return false;
     if (!passes(l)) return false;
@@ -1390,12 +1518,15 @@ function renderTab() {
     return terms.every((term) => text.includes(term));
   });
   rows.sort(SORTERS[S.sort] || SORTERS.newest);
-  const anyQf = !!(q.series || terms.length || filterCount);
+  const anyQf = !!(q.series || q.favorites || terms.length || filterCount);
   const filterMarker = $("#filter-count");
   filterMarker.textContent = filterCount;
   filterMarker.hidden = !filterCount;
   $("#filter-toggle").classList.toggle("filtered", !!filterCount);
   $("#filter-reset").hidden = !anyQf;
+  $("#favorites").setAttribute("aria-pressed", String(q.favorites));
+  onScreen = { base, unpinned: [], cards: [] };
+  renderFavoriteCount();
   if (q.open) renderFilterPanel($("#filter-panel"), q);
 
   const prevScroll = [...body.querySelectorAll(".qf")].map((e) => e.scrollLeft);
@@ -1491,10 +1622,17 @@ function renderTab() {
     out.innerHTML = `<div class="grid">${'<div class="card sk-card"><div class="photo sk"></div><div class="body"><span class="sk sk-line w40"></span><span class="sk sk-line"></span><span class="sk sk-line w60"></span></div></div>'.repeat(6)}</div>`;
     return;
   }
-  // Past results are not for sale, so they sit behind "Show sold". Say so when someone filters on auctions.
-  const past = !S.showSold && q.choices.sale?.has("auction") ? S.listings.filter((l) => isResult(l) && passes(correctedListing(l))).length : 0;
-  const pastButton = (cls = "") => past ? `<button class="${cls}" id="past-results">Show ${nf.format(past)} past auction result${past === 1 ? "" : "s"}</button>` : "";
+  // Sold cars sit behind "Show sold". Say so when someone filters on auctions, or when a favorite is sold.
+  const isPast = q.favorites ? (l) => !l.active : q.choices.sale?.has("auction") ? isResult : null;
+  const past = !S.showSold && isPast ? S.listings.filter((l) => isPast(l) && passes(correctedListing(l))).length : 0;
+  const pastName = q.favorites ? "sold favorite" : "past auction result";
+  const pastButton = (cls = "") => past ? `<button class="${cls}" id="past-results">Show ${nf.format(past)} ${pastName}${past === 1 ? "" : "s"}</button>` : "";
   const showPast = () => { if (past) $("#past-results").onclick = () => { S.showSold = true; updateResults(); }; };
+  if (!rows.length && q.favorites && !past && !S.listings.some(isFavorite)) {
+    out.innerHTML = `<div class="empty"><div class="ico">${ICON.heart}</div><h2>No favorites yet</h2><p>Tap the heart on a listing to keep it here.</p><button class="btn btn-secondary" id="qf-clear">Show all listings</button></div>`;
+    $("#qf-clear").onclick = clearViewFilters;
+    return;
+  }
   if (!rows.length) {
     const busy = S.state.refreshing || c.waiting || (c.source_status || []).some((s) => !s.pending && s.covered && srcState(s) == null);
     out.innerHTML = listings.length
@@ -1511,7 +1649,8 @@ function renderTab() {
     return;
   }
   const grouped = groupListings(rows, paintOverride).sort(SORTERS[S.sort] || SORTERS.newest);
-  const visible = S.groupMatches ? grouped : rows;
+  const unpinned = S.groupMatches ? grouped : rows, visible = pinsFirst(unpinned);
+  onScreen = { base, unpinned, cards: visible };
   const narrowed = anyQf || rows.length < base.length;
   if (narrowed || grouped.length < rows.length) {
     out.insertAdjacentHTML("beforeend", `<div class="result-note">
@@ -1532,7 +1671,12 @@ function renderTab() {
   const now = Date.now() / 1000;
   // "New" only for listings that appeared after the first scan, not for everything found on day one
   const firstScan = (S.history[0]?.ts || c.created || 0) + 3600;
-  for (const l of visible) grid.appendChild(listingCard(l, P, now, firstScan));
+  for (const l of visible) {
+    const card = listingCard(l, P, now, firstScan);
+    paintMark(card, "favorites", isFavorite(l));
+    paintMark(card, "pins", isPinned(l));
+    grid.appendChild(card);
+  }
   out.appendChild(grid);
 }
 
@@ -1857,6 +2001,7 @@ function listingCard(l, P, now, firstScan = 0) {
       <button type="button" class="icon-btn sm edit-listing" title="Edit listing"
         aria-label="Edit listing for ${esc(title)}">${ICON.edit}</button>
     </div>
+    <div class="marks">${markButton("pins", title)}${markButton("favorites", title)}</div>
     <div class="byline">
       <span class="source" title="${esc(src)}">${siteLogo(l.source)}<a class="clamp1" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing on ${esc(src)}">${esc(src)}</a>
         ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
@@ -1874,6 +2019,7 @@ function listingCard(l, P, now, firstScan = 0) {
     </div>
     <a class="btn visit" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing for ${esc(title)}"><span>View listing</span>${ICON.arrow}</a>`;
   $(".edit-listing", card).onclick = () => openListingEditor(card, l);
+  for (const btn of card.querySelectorAll("[data-mark]")) btn.onclick = () => toggleMark(btn.dataset.mark, l);
   $("[data-listing]", card).onclick = () => openPaintDialog(l, title, src);
   if (activeEditor?.carId === S.carId && activeEditor.id === l.id) attachEditor(card);
   const img = card.querySelector(".photo img");
@@ -2154,7 +2300,7 @@ async function refreshState() {
       await loadCarData(!prev);
     } else if (car()) {
       if (!document.querySelector("dialog[open]")) renderSourceStatus(car());
-      const corrections = (st) => JSON.stringify([st.color_overrides?.[S.carId], st.listing_overrides?.[S.carId]]);
+      const corrections = (st) => JSON.stringify(SAVED.map((key) => st[key]?.[S.carId]));
       if (corrections(prev) !== corrections(S.state)) S.tab === "listings" ? renderTab() : showPrices(car());
     }
   } catch (e) {

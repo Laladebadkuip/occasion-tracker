@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import time
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright, expect
@@ -1615,6 +1616,327 @@ def check_names(page, cards, rows, writes):
     expect(name).to_have_text("Lotus Elise S2 111R")
 
 
+# one:10 and two:11 are one car; two single cars, one British car and one sold car.
+MARK_ROWS = [
+    *LABEL_ROWS[:2],
+    dict(LABEL_ROWS[2], price=20000),
+    dict(LABEL_ROWS[3], price=10000),
+    dict(KNOWN, id="one:14", title="Lotus Elise British", year=2010, mileage=21000, country="GB", first_seen=700),
+    dict(KNOWN, id="one:15", title="Lotus Elise Gone", year=2008, mileage=45000, active=0, first_seen=600),
+]
+TWINS = ["one:10", "two:11"]
+# Every part of a card that a mark button could cover. Text is measured by its letters, cut off where the box ends.
+MARK_CLASHES = """card => {
+  const c = card.getBoundingClientRect(), found = [];
+  const round = b => [b.left - c.left, b.top - c.top, b.width, b.height].map(n => Math.round(n * 10) / 10);
+  const hit = (a, b) => [Math.min(a.right, b.right) - Math.max(a.left, b.left), Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)];
+  const shown = n => n.checkVisibility({visibilityProperty: true, opacityProperty: true}) && n.getBoundingClientRect().width > 0;
+  const marks = [...card.querySelectorAll('[data-mark]')];
+  if (marks.length !== 2) found.push(['buttons', marks.length]);
+  const others = [...card.querySelectorAll('.title, .badge, .hist, .photo-paint .paint-swatch, .loc, .price-row, .when')]
+    .filter(shown).map(node => {
+      let box = node.getBoundingClientRect();
+      if (node.matches('.title')) {
+        const range = document.createRange(); range.selectNodeContents(node);
+        const t = range.getBoundingClientRect();
+        box = new DOMRect(t.left, t.top, Math.min(t.right, box.right) - t.left, t.height);
+      }
+      return [node.getAttribute('class'), box];
+    });
+  for (const [i, mark] of marks.entries()) {
+    const m = mark.getBoundingClientRect(), name = mark.dataset.mark;
+    if (!shown(mark)) { found.push([name, 'hidden']); continue; }
+    if (m.left < c.left - .5 || m.top < c.top - .5 || m.right > c.right + .5 || m.bottom > c.bottom + .5)
+      found.push([name, 'leaves the card', round(m), [c.width, c.height]]);
+    for (const [other, box] of [...others, ...marks.slice(i + 1).map(n => [n.dataset.mark, n.getBoundingClientRect()])]) {
+      const [x, y] = hit(m, box);
+      if (x > .5 && y > .5) found.push([name, round(m), 'covers', other, round(box), 'by', Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+    }
+  }
+  return found;
+}"""
+
+
+def check_marks(browser, width):
+    """Favorites and pins: saved per search for every ad of a car, filtering, slow and refused writes, layout."""
+    touch = width < 500
+    config = {"cars": [CAR], "interval": "day", "alerts_off": [2], "color_overrides": {"2": {"one:3": "White"}},
+              "favorites": {"2": ["one:98"]}, "pins": {"2": ["one:99"]}}
+    kept = copy.deepcopy(config)
+    rows = [dict(row) for row in MARK_ROWS]
+    writes, errors, reject, hold, held = [], [], [], [], []
+    headers = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, PUT",
+               "Access-Control-Allow-Headers": "authorization, content-type, x-github-api-version"}
+
+    def accept(r):
+        body = r.request.post_data_json
+        assert body["branch"] == "data" and body["sha"] == str(len(writes))
+        writes.append(json.loads(base64.b64decode(body["content"])))
+        config.clear()
+        config.update(writes[-1])
+        return r.fulfill(json={}, headers=headers)
+
+    def route(r):
+        req = r.request
+        url = urlsplit(req.url)
+        name = Path(url.path).name
+        if url.hostname == "demo.github.io" and req.method == "GET":
+            return serve(r, url.path)
+        if url.hostname not in ("api.github.com", "raw.githubusercontent.com"):
+            return r.abort()
+        if req.method == "OPTIONS":
+            return r.fulfill(status=204, headers=headers)
+        if req.method == "GET" and name == "runs":
+            return r.fulfill(json={"total_count": 0}, headers=headers)
+        if req.method == "GET" and name == "config.json" and req.headers.get("accept") == "application/vnd.github+json":
+            content = base64.b64encode(json.dumps(config).encode()).decode()
+            return r.fulfill(json={"sha": str(len(writes)), "content": content}, headers=headers)
+        if req.method == "PUT" and name == "config.json":
+            if reject:
+                return r.fulfill(status=403, json={"message": "Write denied"}, headers=headers)
+            if hold:
+                hold.clear()
+                return held.append(r)  # answered later
+            return accept(r)
+        if req.method == "GET" and name in ("config.json", "state.json", "1.json"):
+            data = {"config.json": config, "state.json": dict(STATE, listings={"1": rows}),
+                    "1.json": {"prices": {}, "snapshots": []}}
+            return r.fulfill(json=data[name], headers=headers)
+        errors.append(f"Unexpected {req.method} {url.path}")
+        return r.abort()
+
+    def open_page(token):
+        # reduced_motion: this measures resting layouts.
+        page = browser.new_page(viewport={"width": width, "height": 800}, has_touch=touch, is_mobile=touch, reduced_motion="reduce")
+        page.set_default_timeout(6000)
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        if token:
+            page.add_init_script("localStorage.setItem('ot_token', 'fake-token')")
+        page.route("**/*", route)
+        page.goto(PAGE)
+        load_font(page)
+        return page
+
+    page = open_page(True)
+    cards = page.locator("article.card")
+    favorites, count = page.locator("#favorites"), page.locator("#favorite-count")
+
+    def card(ident):
+        return page.locator(f'article.card[data-id="{ident}"]')
+
+    def mark(ident, kind):
+        return card(ident).locator(f'[data-mark="{kind}"]')
+
+    def tap(button):
+        button.tap() if touch else button.click()
+
+    def order():
+        return cards.evaluate_all("cards => cards.map(card => card.dataset.id)")
+
+    def saved(total):
+        """Wait for the write, and check that it left everything else alone."""
+        for _ in range(100):
+            if len(writes) >= total:
+                break
+            page.wait_for_timeout(20)
+        assert len(writes) == total, (width, total, len(writes))
+        for key, value in kept.items():
+            if key in ("favorites", "pins"):
+                assert config[key]["2"] == value["2"], (width, key, config[key])
+            else:
+                assert config[key] == value, (width, key, config.get(key))
+
+    def reload():
+        page.reload()
+        load_font(page)
+
+    try:
+        expect(cards).to_have_count(3)
+        start = order()
+        twin, rover, early = start
+        assert twin in TWINS and [rover, early] == ["one:12", "one:13"], start
+        for button in page.locator("[data-mark]").all():
+            expect(button).to_have_attribute("aria-pressed", "false")
+
+        # No favorites yet.
+        expect(count).to_be_hidden()
+        tap(favorites)
+        expect(favorites).to_have_attribute("aria-pressed", "true")
+        expect(cards).to_have_count(0)
+        expect(page.locator("#results .empty h2")).to_have_text("No favorites yet")
+        page.locator("#filter-reset").click()
+        expect(cards).to_have_count(3)
+
+        # A pin moves the card to the front, whatever the order.
+        pin = mark(early, "pins")
+        tap(pin)
+        expect(pin).to_have_attribute("aria-pressed", "true")
+        expect(pin).to_be_focused()
+        assert order() == [early, twin, rover], order()
+        saved(1)
+        assert config["pins"] == {"1": [early], "2": ["one:99"]}, config["pins"]
+        for sort in ("price_desc", "year", "price_asc", "mileage", "newest"):
+            page.locator("#sort").select_option(sort)
+            expect(cards).to_have_count(3)
+            assert order()[0] == early, (sort, order())
+        tap(pin)
+        expect(pin).to_have_attribute("aria-pressed", "false")
+        expect(pin).to_be_focused()
+        assert order() == start, order()
+        saved(2)
+        assert config["pins"] == {"2": ["one:99"]}, config["pins"]
+
+        # A favorite counts for every ad of the car, and counts as one car.
+        heart = mark(twin, "favorites")
+        tap(heart)
+        expect(heart).to_have_attribute("aria-pressed", "true")
+        expect(heart).to_be_focused()
+        expect(count).to_have_text("1")
+        saved(3)
+        assert sorted(config["favorites"]["1"]) == TWINS, config["favorites"]
+        tap(favorites)
+        expect(cards).to_have_count(1)
+        expect(card(twin)).to_have_count(1)
+        page.locator("#filter-reset").click()
+        expect(favorites).to_have_attribute("aria-pressed", "false")
+        expect(cards).to_have_count(3)
+        # Removing the last favorite while only favorites show leaves the empty state.
+        tap(favorites)
+        tap(heart)
+        expect(cards).to_have_count(0)
+        expect(page.locator("#results .empty h2")).to_have_text("No favorites yet")
+        expect(favorites).to_be_focused()
+        expect(count).to_be_hidden()
+        saved(4)
+        assert config["favorites"] == {"2": ["one:98"]}, config["favorites"]
+        page.locator("#filter-reset").click()
+
+        # A second tap during a slow write: both are saved, and neither mark flickers.
+        hold.append(True)
+        first, second = mark(rover, "favorites"), mark(early, "favorites")
+        tap(first)
+        tap(second)
+        page.evaluate("""ids => {
+          window.flicker = [];
+          const look = () => ids.forEach(id => {
+            const button = document.querySelector(`.card[data-id="${id}"] [data-mark="favorites"]`);
+            if (button?.getAttribute('aria-pressed') !== 'true') window.flicker.push(id);
+          });
+          new MutationObserver(look).observe(document.querySelector('#results'), {subtree: true, childList: true, attributes: true});
+          look();
+        }""", [rover, early])
+        expect(count).to_have_text("2")
+        page.evaluate("refreshState()")  # a poll that still reads the old file
+        for button in (first, second):
+            expect(button).to_have_attribute("aria-pressed", "true")
+        assert len(held) == 1 and len(writes) == 4, (len(held), len(writes))
+        accept(held.pop())
+        saved(6)
+        assert sorted(config["favorites"]["1"]) == [rover, early], config["favorites"]
+        page.evaluate("refreshState()")
+        expect(count).to_have_text("2")
+        assert page.evaluate("window.flicker") == [], page.evaluate("window.flicker")
+
+        # A refused write puts the mark back.
+        reject.append(True)
+        for kind in ("favorites", "pins"):
+            if page.locator("#toast").count():
+                page.locator("#toast").evaluate("t => t.textContent = ''")
+            button = mark(twin if kind == "favorites" else early, kind)
+            tap(button)
+            expect(page.locator("#toast")).to_have_text("GitHub: Write denied")
+            expect(page.locator("#toast")).to_have_class(re.compile(r"\bshow\b"))
+            expect(button).to_have_attribute("aria-pressed", "false")
+        expect(count).to_have_text("2")
+        expect(page.locator('[data-mark="pins"][aria-pressed="true"]')).to_have_count(0)
+        assert order() == start and len(writes) == 6, (order(), len(writes))
+        reject.clear()
+
+        # A pinned British car shows although the United Kingdom starts unticked. A favorite one does not.
+        config["favorites"].pop("1")
+        reload()
+        page.locator("#filter-toggle").click()
+        tick(page, "country", "GB")
+        expect(cards).to_have_count(4)
+        tap(mark("one:14", "pins"))
+        saved(7)
+        reload()
+        expect(cards).to_have_count(4)
+        assert order()[0] == "one:14", order()
+        expect(mark("one:14", "pins")).to_have_attribute("aria-pressed", "true")
+        tap(mark("one:14", "pins"))
+        saved(8)
+        tap(mark("one:14", "favorites"))
+        saved(9)
+        reload()
+        expect(cards).to_have_count(3)
+        expect(card("one:14")).to_have_count(0)
+        tap(favorites)
+        expect(cards).to_have_count(1)
+        expect(card("one:14")).to_have_count(1)
+
+        # A sold favorite stays behind "Show sold", and the page says so.
+        config["favorites"]["1"] = ["one:15"]
+        reload()
+        tap(favorites)
+        expect(cards).to_have_count(0)
+        past = page.locator("#past-results")
+        expect(past).to_have_text("Show 1 sold favorite")
+        past.click()
+        expect(cards).to_have_count(1)
+        expect(mark("one:15", "favorites")).to_have_attribute("aria-pressed", "true")
+        assert len(writes) == 9
+        page.close()
+
+        # Without a token nothing changes, and Settings opens.
+        config.clear()
+        config.update(copy.deepcopy(kept))
+        for kind in ("pins", "favorites"):
+            page = open_page(False)
+            cards = page.locator("article.card")
+            expect(cards).to_have_count(3)
+            before = order()
+            tap(mark(before[-1], kind))
+            expect(page.locator("#settings-dialog")).to_be_visible()
+            expect(mark(before[-1], kind)).to_have_attribute("aria-pressed", "false")
+            expect(page.locator('[data-mark="pins"][aria-pressed="true"]')).to_have_count(0)
+            expect(page.locator("#favorite-count")).to_be_hidden()
+            assert order() == before and len(writes) == 9 and config == kept, (order(), len(writes))
+            page.close()
+
+        # The buttons cover nothing, also next to both badges of a new auction lot and with marks set.
+        rows += [dict(AUCTIONS[0], id="house:9", title="Lotus Elise Lot", first_seen=int(time.time()) - 100),
+                 dict(ROWS[1], id="two:16", active=1)]
+        config["pins"]["1"] = ["house:9", "two:16"]
+        config["favorites"]["1"] = ["house:9"]
+        page = open_page(True)
+        cards = page.locator("article.card")
+        expect(cards).to_have_count(5)
+        expect(card("house:9").locator(".badge")).to_contain_text(["Auction", "New"])
+        clashes = []
+        for size in (width, 320) if width == 375 else (width,):
+            page.set_viewport_size({"width": size, "height": 800})
+            for layout in ("grid", "list", "compact"):
+                page.locator(f'[data-view="{layout}"]').click()
+                expect(page.locator("#results")).to_have_attribute("data-layout", layout)
+                overflow = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+                if overflow > 0:
+                    clashes.append((size, layout, "page overflows", overflow))
+                for item in cards.all():
+                    item.scroll_into_view_if_needed()
+                    page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+                    found = item.evaluate(MARK_CLASHES)
+                    if found:
+                        clashes.append((size, layout, item.get_attribute("data-id"), found))
+                if SHOTS:
+                    page.locator("#results").screenshot(path=f"{SHOTS}/marks-{size}-{layout}.png")
+        assert not clashes, "\n".join(map(str, clashes))
+        assert not errors, errors
+        print(f"Verified favorites and pins at {width}px")
+    finally:
+        page.close()
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"))
@@ -1629,6 +1951,8 @@ if __name__ == "__main__":
             check_labels(browser, width)
         for width in (1280, 375):
             check_hidden_country(browser, width)
+        for width in (1280, 375):
+            check_marks(browser, width)
         for width in (390, 320):
             check_alert_switches(browser, width)
         check_pull_refresh(browser)
