@@ -459,7 +459,7 @@ function cardRects() {
 
 // A search can have hundreds of cards, so only those in view move. Cards that stay glide from
 // their old place, others fade in. Hit targets are right again within a quarter second.
-function moveCards(grid, before, { fromSkeleton }) {
+function moveCards(grid, before) {
   const cards = [...grid.children];
   // Cards not yet painted only have a guessed height, which would put the rows below in the wrong place.
   // Say so before the first position is read, and until they are painted, to lay out only once.
@@ -467,6 +467,8 @@ function moveCards(grid, before, { fromSkeleton }) {
   for (const card of head) card.classList.add("measuring");
   requestAnimationFrame(() => requestAnimationFrame(() => head.forEach((card) => card.classList.remove("measuring"))));
   for (const effect of document.getAnimations()) if (effect.id === "reveal") effect.cancel();
+  // When no card stays, start half visible, or the whole list would blink.
+  const opacity = head.some((card) => before.has(card.dataset.id)) ? 0 : .4;
   let shown = 0, fresh = 0;
   for (const card of cards) {
     const now = card.getBoundingClientRect();
@@ -478,7 +480,7 @@ function moveCards(grid, before, { fromSkeleton }) {
       card.animate([{ transform: `translate(${old.left - now.left}px, ${old.top - now.top}px)`, offset: 0 }],
         { id: "reveal", duration: 260, easing: EASE_OUT });
     } else {
-      card.animate([{ opacity: fromSkeleton ? .4 : 0, transform: "translateY(10px)", offset: 0 }],
+      card.animate([{ opacity, transform: "translateY(10px)", offset: 0 }],
         { id: "reveal", duration: 220, delay: Math.min(fresh++, 5) * 25, fill: "backwards", easing: EASE_OUT });
     }
   }
@@ -487,7 +489,7 @@ function moveCards(grid, before, { fromSkeleton }) {
 function revealResults(before = new Map(), options = {}) {
   if (reduceMotion.matches) return;
   const grid = $("#results .grid");
-  if (grid?.querySelector(".card[data-id]")) return moveCards(grid, before, options);
+  if (grid?.querySelector(".card[data-id]")) return moveCards(grid, before);
   const items = grid || $("#results") || $("#tab-body");
   if (!items?.animate) return;
   for (let i = 0; i < Math.min(items.children.length, 8); i++) {
@@ -502,10 +504,10 @@ function revealResults(before = new Map(), options = {}) {
 }
 
 function updateResults() {
-  const before = cardRects(), fromSkeleton = !!$("#results .sk-card");
+  const before = cardRects();
   const picked = $("#qf .seg-btn.on"), key = picked?.dataset.key, from = boxOf(picked);
   renderTab();
-  revealResults(before, { fromSkeleton });
+  revealResults(before);
   const next = $("#qf .seg-btn.on");
   if (next && next.dataset.key !== key) travel(from, next);
 }
