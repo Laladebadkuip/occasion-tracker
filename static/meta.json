@@ -25,6 +25,18 @@
  },
  "sources": [
   {
+   "key": "aacars",
+   "name": "AA Cars",
+   "countries": [
+    "GB"
+   ],
+   "kind": "marketplace",
+   "notes": "UK dealer stock; only the first page of a model may be read, and advert pages are off limits.",
+   "link": "https://www.theaa.com/used-cars/lotus/elise",
+   "domain": "theaa.com",
+   "default_on": true
+  },
+  {
    "key": "allonwhite",
    "name": "Allon White",
    "countries": [
@@ -49,6 +61,19 @@
    "default_on": true
   },
   {
+   "key": "annoncesauto",
+   "name": "Annonces-Automobile",
+   "countries": [
+    "FR",
+    "BE"
+   ],
+   "kind": "marketplace",
+   "notes": "French classifieds, 25 adverts a page; no advert date or description on the result cards.",
+   "link": "https://www.annonces-automobile.com/l-bm/lotus/elise",
+   "domain": "annonces-automobile.com",
+   "default_on": true
+  },
+  {
    "key": "auto24",
    "name": "Auto24",
    "countries": [
@@ -70,6 +95,31 @@
    "notes": "Slovak classifieds with some Czech dealers. Rentals are left out; no colour or listing date.",
    "link": "https://www.autobazar.eu/vysledky/osobne-vozidla/lotus/elise/",
    "domain": "autobazar.eu",
+   "default_on": true
+  },
+  {
+   "key": "autocadre",
+   "name": "Autocadre",
+   "countries": [
+    "FR",
+    "BE"
+   ],
+   "kind": "marketplace",
+   "notes": "One page per model: robots.txt forbids the query strings further pages would need.",
+   "link": "https://www.autocadre.com/lotus-elise_0.html",
+   "domain": "autocadre.com",
+   "default_on": true
+  },
+  {
+   "key": "autoeasy",
+   "name": "AutoEasy",
+   "countries": [
+    "FR"
+   ],
+   "kind": "dealer",
+   "notes": "A small French agency stock; the cards give no colour, power or advert date.",
+   "link": "https://www.autoeasy.fr/acheter-voiture-lotus",
+   "domain": "autoeasy.fr",
    "default_on": true
   },
   {
@@ -235,6 +285,18 @@
    "link": "",
    "domain": "carandclassic.com",
    "default_on": false
+  },
+  {
+   "key": "carjager",
+   "name": "CarJager",
+   "countries": [
+    "FR"
+   ],
+   "kind": "classic",
+   "notes": "Sold cars and auction lots are skipped; the list does not state a car's country, so France is assumed.",
+   "link": "https://www.carjager.com/en/buy/lotus/elise.html",
+   "domain": "carjager.com",
+   "default_on": true
   },
   {
    "key": "classicdriver",
@@ -695,6 +757,18 @@
    "default_on": false
   },
   {
+   "key": "petitesannonces",
+   "name": "Petitesannonces.ch",
+   "countries": [
+    "CH"
+   ],
+   "kind": "marketplace",
+   "notes": "Lotus only; the table gives no fuel, gearbox or seller, and the date has no year.",
+   "link": "https://www.petitesannonces.ch/recherche/?cy=7&tid=140338",
+   "domain": "petitesannonces.ch",
+   "default_on": true
+  },
+  {
    "key": "pistonheads",
    "name": "PistonHeads",
    "countries": [
@@ -704,6 +778,30 @@
    "notes": "UK enthusiast classifieds, many Elises (all right-hand drive). Reads the server-rendered pages (~16 newest adverts per model page, the rest needs their private GraphQL API). Prices in GBP, miles converted to km.",
    "link": "",
    "domain": "pistonheads.com",
+   "default_on": true
+  },
+  {
+   "key": "pkw",
+   "name": "PKW.de",
+   "countries": [
+    "DE"
+   ],
+   "kind": "marketplace",
+   "notes": "Only the adverts on the model page are read, which may be fewer than the total it states.",
+   "link": "https://www.pkw.de/autokatalog/lotus/elise",
+   "domain": "pkw.de",
+   "default_on": true
+  },
+  {
+   "key": "premiergt",
+   "name": "Premier GT",
+   "countries": [
+    "GB"
+   ],
+   "kind": "dealer",
+   "notes": "One UK showroom; POA cars have no price, reserved and sold cars are left out.",
+   "link": "https://www.premiergt.com/vehicles/",
+   "domain": "premiergt.com",
    "default_on": true
   },
   {
@@ -737,6 +835,18 @@
    "notes": "UK Lotus owners' club classifieds (Cars section, mostly private Elise/Exige). Prices in GBP; year and mileage only when the seller puts them in the title (miles converted to km).",
    "link": "",
    "domain": "classifieds.seloc.org",
+   "default_on": true
+  },
+  {
+   "key": "simplicicar",
+   "name": "Simplicicar",
+   "countries": [
+    "FR"
+   ],
+   "kind": "dealer",
+   "notes": "Lotus only, from the one brand page; robots.txt forbids further result pages.",
+   "link": "https://www.simplicicar.com/brand/111-lotus",
+   "domain": "simplicicar.com",
    "default_on": true
   },
   {
@@ -774,6 +884,18 @@
    "link": "",
    "domain": "",
    "default_on": false
+  },
+  {
+   "key": "veitura",
+   "name": "Veitura",
+   "countries": [
+    "FR"
+   ],
+   "kind": "classic",
+   "notes": "Small classic-car stock; the cards give no town, colour or fuel.",
+   "link": "https://veitura.net/marque/lotus/",
+   "domain": "veitura.net",
+   "default_on": true
   },
   {
    "key": "vertar",

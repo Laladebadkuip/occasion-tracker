@@ -61,6 +61,7 @@ Added in December 2026:
 - Marketplaces: L’argus and LesAnciennes (FR), Automobile.it (IT), Coches.net and Wallapop (ES), Standvirtual (PT), Otomoto (PL), Autovit (RO), Mobile.bg (BG), Használtautó (HU), Autobazar.EU (SK), Avto.net (SI), Auto24 (EE), Autoplius (LT), Bilweb (SE), Bilbasen and DBA (DK), DoneDeal (IE), eBay (UK and Europe).
 - Auction houses: Iconic Auctioneers, H&H Classics, Historics, Mathewsons, Manor Park Classics, Anglia Car Auctions, Brightwells (UK) and Route 66 Auctions (BE).
 - Clubs and forums: Club Lotus (UK), Club Lotus France, Lotus-Forum.de and LotusElan.net (Elan only).
+- Sites that Leparking takes its adverts from: Annonces-Automobile, Autocadre, AutoEasy, Simplicicar, CarJager and Veitura (FR), PKW.de (DE), Petitesannonces.ch (CH), AA Cars and Premier GT (UK).
 
 The new sources make ordinary requests and follow each site's robots.txt. A site that refuses shows as Blocked, with a link to open the search yourself.
 

@@ -128,6 +128,40 @@ Not built, because the site's own rules do not allow it:
 
 **Leparking** (`leparking`, [leparking.fr](https://www.leparking.fr), French aggregator) is read twice a day. The owner reports that Leparking gave permission to search it for this tracker on 24 December 2026. Only search pages are read, never the paths its robots.txt disallows, and a bot check shows as Blocked. Prices outside the euro area are converted to euros by Leparking. Ads older than 365 days are left out, and a car repeated from several sites is kept once.
 
+### Sites behind Leparking, checked 25 December 2026
+
+Leparking's 932 Elise and Exige adverts named 85 source sites. 27 of those names were already searched directly.
+Ten more were added. Numbers are from the first live check.
+
+| Source | Country | Elise | Exige | Limits |
+| --- | --- | --- | --- | --- |
+| Annonces-Automobile (`annoncesauto`) | FR, some BE | 19 | 10 | |
+| Autocadre (`autocadre`) | FR, some BE | 18 | 9 | Same dealer stock as Annonces-Automobile. One page per model. |
+| PKW.de (`pkw`) | DE | 9 | 3 | Only the adverts on the model page. It stated 10 Elises and showed 9. |
+| Petitesannonces.ch (`petitesannonces`) | CH | 6 | 0 | Lotus only |
+| AA Cars (`aacars`) | GB | 3 | 2 | Its robots.txt closes the advert pages, so they are only linked to. |
+| Simplicicar (`simplicicar`) | FR | 1 | 3 | Lotus only |
+| AutoEasy (`autoeasy`) | FR | 1 | 0 | |
+| CarJager (`carjager`) | FR | 0 | 1 | Sold cars and auction lots are skipped. The list does not state the car's country. |
+| Veitura (`veitura`) | FR | 1 | 0 | |
+| Premier GT (`premiergt`) | GB | 0 | 1 | |
+
+81 of these 87 adverts joined a car that the tracker already showed. The gain is a direct link to the seller's own site and an
+hourly check instead of Leparking's two a day.
+
+Not built:
+
+| Reason | Sites |
+| --- | --- |
+| Their terms forbid automated reading, or taking or storing their data, without consent | CarGurus UK, Cazoo, Gumtree, Drive.co.uk, Gebrauchtwagen.at, Autokopen.nl, Okasie.be, Quattroruote, Autosupermarket.it, Automoto.it, Milanuncios, WoowMotors, Carsup, Biltorvet.dk, Sprzedajemy.pl. Subito.it, leboncoin.fr and AutoTrader UK: see above. |
+| They show a bot check or refuse the request | AutoScout24.ch, Tutti.ch, Bakeca.it, Car24.bg, Autolina.ch, Willhaben, Blocket, Bytbil, Autocasion, Gocar.be, MyCar.lu, Klassikermarkedet.dk. La Centrale: see above. |
+| Their robots.txt closes the search pages, or reserves the rights | OldCar24, Anibis.ch, Motorlegend |
+| Their terms could not be read, so permission is unknown | MotorsportMarkt.de, Exchange and Mart |
+| No page that lists a make without running scripts, or none that loads | Transakauto, CapCar, Mecanicus, Ewigo, ViaAutomobile, Carmarket.ch, Galleriauto.it |
+| On Leparking only adverts older than a year or without a price | Ricardo.ch, Friday-Ad (its terms also allow links to the home page only) |
+
+The Lotus cars of the sites that were not built still arrive through Leparking.
+
 ### Auction lots
 
 Auction modules build rows with `make_lot()` from `sources/_site.py`. `sale_state` is `upcoming`, `live`, `available`
