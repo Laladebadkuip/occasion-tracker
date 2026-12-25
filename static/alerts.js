@@ -38,7 +38,7 @@
     }
 
     if (bell.hidden) {
-      if (dialog.open) dialog.close();
+      closeDialog(dialog);
       return;
     }
     for (const link of links) {
@@ -161,7 +161,7 @@
   }
 
   bell.addEventListener("click", () => {
-    dialog.showModal();
+    openDialog(dialog);
     void run(check);
   });
   for (const control of controls) {

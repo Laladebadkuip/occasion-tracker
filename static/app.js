@@ -265,7 +265,7 @@ function openSettings() {
   f.owner.value = GH.owner;
   f.repo.value = GH.repo;
   $("#settings-msg").textContent = "";
-  $("#settings-dialog").showModal();
+  openDialog($("#settings-dialog"));
 }
 $("#settings").onclick = openSettings;
 $("#settings-form").addEventListener("submit", async (e) => {
@@ -273,7 +273,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
   const f = e.target.elements;
   const set = (k, v) => (v.trim() ? localStorage.setItem(k, v.trim()) : localStorage.removeItem(k));
   set("ot_token", f.token.value); set("ot_owner", f.owner.value); set("ot_repo", f.repo.value);
-  $("#settings-dialog").close();
+  closeDialog($("#settings-dialog"));
   GH.stateJson = null; GH.hist.clear();
   renderTop();
   await refreshState();
@@ -390,21 +390,113 @@ const S = {
 };
 const car = () => S.state?.cars.find((c) => c.id === S.carId);
 
-/* Keep typing, polling and resizes instant. Only explicit actions call these helpers. */
+/* Keep typing, polling and resizes instant. Only explicit actions call these helpers.
+   State always changes at once; the motion is only decoration on top. */
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const EASE_OUT = "cubic-bezier(.2, .75, .25, 1)"; // --ease-out
+// Safari only shows :active on touch screens once something listens for touches.
+document.addEventListener("touchstart", () => {}, { passive: true });
 
-function revealResults() {
+function enter(el, from, duration) {
+  if (reduceMotion.matches || !el?.animate) return;
+  el.animate([{ ...from, offset: 0 }], { id: "enter", duration, easing: EASE_OUT });
+}
+
+// The element is already closed. The "leaving" class keeps it painted, out of reach, while it fades.
+function stopLeaving(el) {
+  if (!el.classList.contains("leaving")) return;
+  el.classList.remove("leaving");
+  el.inert = false;
+  el.removeAttribute("aria-hidden");
+  for (const effect of el.getAnimations()) if (effect.id === "leave") effect.cancel();
+}
+function leave(el, done) {
+  stopLeaving(el);
+  if (reduceMotion.matches || !el.animate) return done?.();
+  el.classList.add("leaving");
+  el.inert = true;
+  el.setAttribute("aria-hidden", "true");
+  el.animate([{ opacity: 0, transform: "translateY(6px) scale(.985)" }], { id: "leave", duration: 150, easing: "ease-out", fill: "forwards" })
+    .onfinish = () => { stopLeaving(el); done?.(); };
+}
+
+const closedHere = new WeakSet(); // their close event needs no second fade
+function openDialog(dialog) {
+  stopLeaving(dialog);
+  dialog.showModal();
+}
+function closeDialog(dialog) {
+  if (!dialog.open) return;
+  const scroll = dialog.scrollTop;
+  closedHere.add(dialog);
+  dialog.close();
+  leave(dialog);
+  dialog.scrollTop = scroll;
+}
+
+// The selected background is a pseudo element of the button. The new one starts where the old one was.
+const boxOf = (el) => el && { left: el.offsetLeft - el.parentElement.offsetLeft, top: el.offsetTop - el.parentElement.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+function travel(from, button, pseudoElement = "::before") {
+  if (reduceMotion.matches || !from || !button?.animate) return;
+  const to = boxOf(button), base = getComputedStyle(button, pseudoElement);
+  const sides = { left: from.left - to.left, right: to.left + to.width - from.left - from.width };
+  if (pseudoElement === "::before") Object.assign(sides, { top: from.top - to.top, bottom: to.top + to.height - from.top - from.height });
+  const start = Object.fromEntries(Object.entries(sides).map(([side, by]) => [side, `${parseFloat(base[side]) + by}px`]));
+  button.animate([{ ...start, offset: 0 }], { id: "highlight", duration: 240, easing: EASE_OUT, pseudoElement });
+}
+
+/** Where the cards in view are drawn right now, by listing. */
+function cardRects() {
+  const rects = new Map();
+  if (reduceMotion.matches) return rects;
+  for (const card of document.querySelectorAll("#results .card[data-id]")) {
+    const box = card.getBoundingClientRect();
+    if (box.top >= innerHeight) break;
+    if (box.bottom > 0) rects.set(card.dataset.id, box);
+  }
+  return rects;
+}
+
+// A search can have hundreds of cards, so only those in view move. Cards that stay glide from
+// their old place, others fade in. Hit targets are right again within a quarter second.
+function moveCards(grid, before) {
+  const cards = [...grid.children];
+  // Cards not yet painted only have a guessed height, which would put the rows below in the wrong place.
+  // Say so before the first position is read, and until they are painted, to lay out only once.
+  const head = cards.slice(0, 16);
+  for (const card of head) card.classList.add("measuring");
+  requestAnimationFrame(() => requestAnimationFrame(() => head.forEach((card) => card.classList.remove("measuring"))));
+  for (const effect of document.getAnimations()) if (effect.id === "reveal") effect.cancel();
+  // When no card stays, start half visible, or the whole list would blink.
+  const opacity = head.some((card) => before.has(card.dataset.id)) ? 0 : .4;
+  let shown = 0, fresh = 0;
+  for (const card of cards) {
+    const now = card.getBoundingClientRect();
+    if (now.top >= innerHeight || shown === 12) break;
+    if (now.bottom <= 0 || card.classList.contains("editing")) continue;
+    shown++;
+    const old = before.get(card.dataset.id);
+    if (old) {
+      card.animate([{ transform: `translate(${old.left - now.left}px, ${old.top - now.top}px)`, offset: 0 }],
+        { id: "reveal", duration: 260, easing: EASE_OUT });
+    } else {
+      card.animate([{ opacity, transform: "translateY(10px)", offset: 0 }],
+        { id: "reveal", duration: 220, delay: Math.min(fresh++, 5) * 25, fill: "backwards", easing: EASE_OUT });
+    }
+  }
+}
+
+function revealResults(before = new Map(), options = {}) {
   if (reduceMotion.matches) return;
-  // A search can have hundreds of cards. Only fade the leading rows, without
-  // moving their hit targets or creating a layer for the entire results grid.
-  const items = $("#results .grid") || $("#results") || $("#tab-body");
+  const grid = $("#results .grid");
+  if (grid?.querySelector(".card[data-id]")) return moveCards(grid, before);
+  const items = grid || $("#results") || $("#tab-body");
   if (!items?.animate) return;
   for (let i = 0; i < Math.min(items.children.length, 8); i++) {
     const item = items.children[i];
-    if (item.classList.contains("editing")) continue;
     if (item.classList.contains("chart-card")) item.classList.add("arriving");
     for (const effect of item.getAnimations()) if (effect.id === "reveal") effect.cancel();
-    item.animate([{ opacity: .48, offset: 0 }], {
+    item.animate([{ opacity: .48, ...(options.rise ? { transform: "translateY(6px)" } : {}), offset: 0 }], {
       id: "reveal",
       duration: 180, delay: Math.min(i, 4) * 14, fill: "backwards", easing: "ease-out",
     });
@@ -412,8 +504,12 @@ function revealResults() {
 }
 
 function updateResults() {
+  const before = cardRects();
+  const picked = $("#qf .seg-btn.on"), key = picked?.dataset.key, from = boxOf(picked);
   renderTab();
-  revealResults();
+  revealResults(before);
+  const next = $("#qf .seg-btn.on");
+  if (next && next.dataset.key !== key) travel(from, next);
 }
 
 /* ------------------------------------------------------------------ top bar */
@@ -488,7 +584,13 @@ function renderSidebar() {
     b.className = "car-item" + (c.id === S.carId ? " active" : "");
     if (c.id === S.carId) b.setAttribute("aria-current", "page");
     b.innerHTML = `${ICON.car}<span class="name">${esc(c.name)}</span>${c.has_error ? '<span class="warn-dot" title="Some sites could not be checked"></span>' : ""}<span class="count">${c.waiting ? "…" : nf.format(c.active)}</span>`;
-    b.onclick = () => selectCar(c.id);
+    b.onclick = () => {
+      const switching = c.id !== S.carId, from = boxOf($(".car-item.active", nav));
+      selectCar(c.id); // draws the new list and heading before it first waits
+      if (!switching) return;
+      travel(from, $(".car-item.active", nav));
+      enter($(".car-head .heading"), { opacity: 0, transform: "translateY(6px)" }, 220);
+    };
     nav.appendChild(b);
   }
   const add = document.createElement("button");
@@ -507,6 +609,7 @@ async function selectCar(id) {
   S.listings = [];
   S.history = [];
   S.openPop = null;
+  S.loading = true; // the skeleton, not a flash of "nothing for sale"
   renderSidebar();
   renderMain();
   await loadCarData(true);
@@ -636,19 +739,31 @@ function renderMain() {
   renderSourceStatus(c);
   main.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
     if (S.tab === t.dataset.tab) return;
+    const from = boxOf($(".tab.active"));
     S.tab = t.dataset.tab;
     history.replaceState(null, "", S.tab === "history" ? "#history" : location.pathname + location.search);
     renderMain();
     const active = $(".tab.active");
     active.focus({ preventScroll: true });
-    active.classList.add("arriving");
-    revealResults();
+    travel(from, active, "::after");
+    revealResults(undefined, { rise: true });
   }));
   renderTab();
   if (S.tab === "listings") filterFocus?.focus({ preventScroll: true });
 }
 
 /* popovers: one open at a time, survives re-renders via S.openPop */
+function setPopover(pop, on) {
+  if (on && pop.hidden) {
+    stopLeaving(pop);
+    pop.hidden = false;
+    // A phone shows it at the bottom of the screen, a desktop under its button.
+    enter(pop, { opacity: 0, transform: `translateY(${matchMedia("(max-width: 860px)").matches ? 16 : -5}px)` }, 200);
+  } else if (!on && !pop.hidden) {
+    pop.hidden = true;
+    leave(pop);
+  }
+}
 function wirePopover(wrap, id) {
   const btn = wrap.querySelector(".pill"), pop = wrap.querySelector(".popover");
   const open = S.openPop === id;
@@ -661,7 +776,7 @@ function wirePopover(wrap, id) {
       const p = w.querySelector(".popover"), b = w.querySelector(".pill");
       if (!p) return;
       const on = S.openPop && w.dataset.pop === S.openPop;
-      p.hidden = !on; b.setAttribute("aria-expanded", String(!!on));
+      setPopover(p, on); b.setAttribute("aria-expanded", String(!!on));
     });
   };
   wrap.dataset.pop = id;
@@ -671,7 +786,7 @@ function closePopovers() {
   S.openPop = null;
   document.querySelectorAll(".pop-wrap").forEach((w) => {
     const p = w.querySelector(".popover");
-    if (p) { p.hidden = true; w.querySelector(".pill").setAttribute("aria-expanded", "false"); }
+    if (p) { setPopover(p, false); w.querySelector(".pill").setAttribute("aria-expanded", "false"); }
   });
 }
 document.addEventListener("click", (e) => { if (!e.target.closest(".pop-wrap")) closePopovers(); });
@@ -1048,7 +1163,7 @@ function openPaintDialog(listing, title, source) {
     error.textContent = "";
     try {
       await saveCorrections(carId, ids, { color });
-      dialog.close();
+      closeDialog(dialog);
       renderTab();
       const button = document.querySelector(`[data-listing="${CSS.escape(listing.id)}"]`);
       (button || $("#filter-toggle")).focus({ preventScroll: true });
@@ -1065,11 +1180,11 @@ function openPaintDialog(listing, title, source) {
   dialog.oncancel = (event) => { if (form.inert) event.preventDefault(); };
   form.onsubmit = (event) => {
     event.preventDefault();
-    if (locked) { dialog.close(); openSettings(); return; }
+    if (locked) { closeDialog(dialog); openSettings(); return; }
     apply(form.elements.paint.value);
   };
   restore.onclick = () => apply(null);
-  dialog.showModal();
+  openDialog(dialog);
   form.querySelector("input:checked")?.focus();
 }
 
@@ -1115,7 +1230,13 @@ function mountListingFilters() {
     const field = event.target.closest("[data-list]")?.dataset.list;
     if (!field) return;
     q.list = q.list === field ? "" : field;
+    const height = panel.offsetHeight;
+    for (const effect of panel.getAnimations()) effect.cancel();
     renderFilterPanel(panel, q);
+    if (reduceMotion.matches) return;
+    // The panel grows or shrinks to its new size, and takes the results below along.
+    panel.animate({ height: [`${height}px`, `${panel.offsetHeight}px`] }, { duration: 220, easing: EASE_OUT });
+    if (q.list) enter($(`#filter-${q.list}`, panel), { opacity: 0 }, 220);
   };
   panel.onchange = ({ target: input }) => {
     if (input.name === "sale") {
@@ -1298,13 +1419,15 @@ function renderTab() {
   const views = $("#tabs-end").querySelectorAll("[data-view]");
   for (const b of views) b.onclick = () => {
     if (S.view === b.dataset.view) return;
+    const from = boxOf([...views].find((btn) => btn.getAttribute("aria-pressed") === "true"));
     S.view = b.dataset.view;
     localStorage.setItem("listing-view", S.view);
     for (const btn of views) btn.setAttribute("aria-pressed", String(btn === b));
     $("#results").dataset.layout = S.view;
     const edited = activeEditor?.form.closest(".card");
     if (edited) coverCard(edited, true);
-    revealResults();
+    revealResults(); // cards of another size would slide over each other, so they fade in at their new place
+    travel(from, b);
   };
   $("#results").dataset.layout = S.view;
   const qf = $("#qf"), qf2 = $("#qf2");
@@ -1319,6 +1442,7 @@ function renderTab() {
       const b = qfBtn(`${name} <span class="count">${n}</span>`, q.series === key, pick(key));
       b.setAttribute("aria-label", `${label} ${n}`);
       b.className = "seg-btn" + (q.series === key ? " on" : "");
+      b.dataset.key = key;
       seg.appendChild(b);
     };
     add("", "All", base.length);
@@ -1491,15 +1615,19 @@ function coverCard(card, covered) {
 }
 
 function attachEditor(card) {
+  $(".listing-editor.leaving", card)?.remove();
   card.append(activeEditor.form);
   coverCard(card, true);
 }
 
 function closeListingEditor() {
-  const card = activeEditor?.form.closest(".card");
-  activeEditor?.form.remove();
+  const form = activeEditor?.form, card = form?.closest(".card");
   activeEditor = null;
   if (card) coverCard(card, false);
+  if (!form) return;
+  // The next editor uses the same ids.
+  for (const node of form.querySelectorAll("[id]")) node.removeAttribute("id");
+  leave(form, () => form.remove());
 }
 
 function openListingEditor(card, listing) {
@@ -1664,7 +1792,7 @@ function openListingEditor(card, listing) {
       error.textContent = err.message;
       error.scrollIntoView({ block: "nearest" });
     } finally {
-      form.inert = false;
+      form.inert = form.classList.contains("leaving");
       submit.textContent = "Save changes";
     }
   };
@@ -1675,6 +1803,18 @@ function openListingEditor(card, listing) {
   // A card that is taller than the window can leave the first control out of view.
   for (const node of [card, first]) node.scrollIntoView({ block: "nearest" });
   first.focus({ preventScroll: true });
+  enter(form, { opacity: 0, transform: "scale(.985)" }, 180); // after the scroll has measured it
+}
+
+// A photo fades in the first time it loads. Later renders show it at once.
+const shownPhotos = new Set();
+function fadeInOnce(img, url) {
+  if (shownPhotos.has(url)) return;
+  if (img.complete && img.naturalWidth) return void shownPhotos.add(url);
+  img.onload = () => {
+    if (!shownPhotos.has(url)) enter(img, { opacity: 0 }, 250);
+    shownPhotos.add(url);
+  };
 }
 
 function listingCard(l, P, now, firstScan = 0) {
@@ -1695,6 +1835,7 @@ function listingCard(l, P, now, firstScan = 0) {
   const alt = l.price_eur != null && l.currency !== "EUR" && l.price != null;
   const card = document.createElement("article");
   card.className = "card" + (l.active ? "" : " sold");
+  card.dataset.id = l.id;
   card.innerHTML = `
     <a class="photo" href="${esc(l.url)}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">
       ${l.image ? `<img loading="lazy" decoding="async" src="${esc(l.image)}" alt="" referrerpolicy="no-referrer">` : ""}
@@ -1739,6 +1880,7 @@ function listingCard(l, P, now, firstScan = 0) {
   const logo = card.querySelector(".src-logo");
   if (logo) logo.onerror = () => { logo.hidden = true; };
   if (img) img.onerror = () => { img.remove(); card.querySelector(".noimg").hidden = false; };
+  if (img) fadeInOnce(img, l.image);
   for (const btn of card.querySelectorAll("[data-hist], .more-ads")) btn.onclick = () => openListingHistory(l);
   return card;
 }
@@ -1880,7 +2022,7 @@ async function openListingHistory(l) {
   $("#history-title").title = title;
   const body = $("#history-body");
   body.innerHTML = `<span class="sk sk-line w60" style="margin:0 0 14px"></span><span class="sk" style="height:220px"></span>`;
-  dlg.showModal();
+  openDialog(dlg);
   dlg.focus();
   let prices;
   try { ({ prices } = await api(`cars/${l.car_id}/listings/${encodeURIComponent(l.id)}/history`)); }
@@ -1920,7 +2062,7 @@ function openCarDialog(c) {
   $("#dialog-title").textContent = c ? "Edit search" : "Add a car";
   $("#delete-car").hidden = !c;
   for (const k of ["make", "model", "label"]) form.elements[k].value = c?.[k] || "";
-  $("#car-dialog").showModal();
+  openDialog($("#car-dialog"));
   form.elements.make.focus();
 }
 
@@ -1938,7 +2080,7 @@ $("#car-form").addEventListener("submit", async (e) => {
       findListings.value = "";
       localStorage.setItem("car", r.id);
     }
-    $("#car-dialog").close();
+    closeDialog($("#car-dialog"));
     S.listings = [];
     await refreshState();
     if (GH.on) afterWrite(); else schedulePoll(1500);
@@ -1962,7 +2104,7 @@ $("#delete-car").onclick = async () => {
   btn.dataset.confirm = "";
   btn.textContent = "Remove car";
   try { await api(`cars/${c.id}`, { method: "DELETE" }); } catch (err) { $("#form-error").textContent = err.message; return; }
-  $("#car-dialog").close();
+  closeDialog($("#car-dialog"));
   QF.delete(c.id);
   S.carId = null;
   localStorage.removeItem("car");
@@ -1970,8 +2112,18 @@ $("#delete-car").onclick = async () => {
   if (GH.on) toast("Saved. The car is removed.");
 };
 
-document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
-document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d && !d.querySelector("form[inert]")) d.close(); }));
+document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => closeDialog(b.closest("dialog"))));
+document.querySelectorAll("dialog").forEach((d) => {
+  d.addEventListener("click", (e) => { if (e.target === d && !d.querySelector("form[inert]")) closeDialog(d); });
+  // Close on Escape ourselves, so the fade starts in the same frame.
+  d.addEventListener("cancel", (e) => {
+    if (!e.cancelable || d.querySelector("form[inert]")) return;
+    e.preventDefault();
+    closeDialog(d);
+  });
+  // The browser can also close a dialog by itself.
+  d.addEventListener("close", () => { if (!closedHere.delete(d) && !d.open) leave(d); });
+});
 
 /* ------------------------------------------------------------------ polling */
 /** Show a toast for an error only once until it changes (polling must not spam). */
