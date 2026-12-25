@@ -147,7 +147,8 @@ def check_filter_panel(page, cards, width):
 
 def check_hidden_country(browser, width):
     """UK ads stay out until you tick the country, and that start state is not a filter."""
-    page = browser.new_page(viewport={"width": width, "height": 800})
+    # reduced_motion: this measures resting layouts.
+    page = browser.new_page(viewport={"width": width, "height": 800}, reduced_motion="reduce")
     page.set_default_timeout(6000)
     british = dict(ROWS[1], country="GB")
     state = dict(STATE, listings={"1": [ROWS[0], british]})
@@ -1197,7 +1198,8 @@ def check_alert_switches(browser, width):
     for token in (True, False):
         config.clear()
         config.update(copy.deepcopy(first))
-        page = browser.new_page(viewport={"width": width, "height": 800}, has_touch=touch, is_mobile=touch)
+        # reduced_motion: this measures a dialog, which would still be growing into place.
+        page = browser.new_page(viewport={"width": width, "height": 800}, has_touch=touch, is_mobile=touch, reduced_motion="reduce")
         page.set_default_timeout(6000)
         page.on("pageerror", lambda err: errors.append(str(err)))
         page.add_init_script(stub + ("localStorage.setItem('ot_token', 'fake-token');" if token else ""))
