@@ -72,5 +72,18 @@
     1798140631506
   ],
   "pins": {},
-  "favorites": {}
+  "favorites": {},
+  "listing_overrides": {
+    "1797458400000": {
+      "autoscout24:0abc2159-b34e-43ad-ab61-e2d5c9a6f167": {
+        "title": "Lotus Elise S2 111S",
+        "series": "S2",
+        "group": "s2-rover-111s"
+      },
+      "leparking:9666175493": {
+        "series": "S2",
+        "group": "s2-rover-111s"
+      }
+    }
+  }
 }
