@@ -1772,7 +1772,6 @@ def check_marks(browser, width):
         tap(pin)
         expect(pin).to_have_attribute("aria-pressed", "true")
         expect(pin).to_be_focused()
-        expect(card(early)).to_have_class(re.compile(r"\bpinned\b"))
         assert order() == [early, twin, rover], order()
         saved(1)
         assert config["pins"] == {"1": [early], "2": ["one:99"]}, config["pins"]
@@ -1783,7 +1782,6 @@ def check_marks(browser, width):
         tap(pin)
         expect(pin).to_have_attribute("aria-pressed", "false")
         expect(pin).to_be_focused()
-        expect(card(early)).not_to_have_class(re.compile(r"\bpinned\b"))
         assert order() == start, order()
         saved(2)
         assert config["pins"] == {"2": ["one:99"]}, config["pins"]
@@ -1850,7 +1848,7 @@ def check_marks(browser, width):
             expect(page.locator("#toast")).to_have_class(re.compile(r"\bshow\b"))
             expect(button).to_have_attribute("aria-pressed", "false")
         expect(count).to_have_text("2")
-        expect(page.locator(".card.pinned")).to_have_count(0)
+        expect(page.locator('[data-mark="pins"][aria-pressed="true"]')).to_have_count(0)
         assert order() == start and len(writes) == 6, (order(), len(writes))
         reject.clear()
 
@@ -1901,7 +1899,7 @@ def check_marks(browser, width):
             tap(mark(before[-1], kind))
             expect(page.locator("#settings-dialog")).to_be_visible()
             expect(mark(before[-1], kind)).to_have_attribute("aria-pressed", "false")
-            expect(page.locator(".card.pinned")).to_have_count(0)
+            expect(page.locator('[data-mark="pins"][aria-pressed="true"]')).to_have_count(0)
             expect(page.locator("#favorite-count")).to_be_hidden()
             assert order() == before and len(writes) == 9 and config == kept, (order(), len(writes))
             page.close()

@@ -1172,14 +1172,13 @@ function pinsFirst(rows) {
 
 function markButton(kind, title) {
   const { icon, name } = MARKS[kind];
-  return `<button type="button" class="icon-btn mark" data-mark="${kind}" aria-label="${name}: ${esc(title)}">${icon}</button>`;
+  return `<button type="button" class="icon-btn sm mark" data-mark="${kind}" aria-label="${name}: ${esc(title)}">${icon}</button>`;
 }
 
 function paintMark(card, kind, on) {
   const button = $(`[data-mark="${kind}"]`, card);
   button.setAttribute("aria-pressed", String(on));
   button.title = on ? MARKS[kind].remove : MARKS[kind].add;
-  if (kind === "pins") card.classList.toggle("pinned", on);
 }
 
 let onScreen = { base: [], unpinned: [], cards: [] }; // The listings behind the last render: before filtering, and the cards without and with pins.
@@ -1993,7 +1992,6 @@ function listingCard(l, P, now, firstScan = 0) {
       ${band && l.price_eur && (!l.auction || isResult(l)) && (l.price_eur < band.lo || l.price_eur > band.hi) ?
         `<span class="badge" title="Typical ${esc(band.label)} asking price ${eur(band.lo)}–${eur(band.hi)}">${l.price_eur < band.lo ? "Below" : "Above"} typical</span>` : ""}
     </div>
-    <div class="marks">${markButton("pins", title)}${markButton("favorites", title)}</div>
     <button class="icon-btn hist" data-hist title="Price history" aria-label="Price history for ${esc(title)}">${ICON.chart}</button>
     <div class="photo-paint" data-label="${esc(paintLabel)}">${paintSwatch(color, `Exterior color: ${paintLabel}`)}
       <button type="button" data-listing="${esc(l.id)}" aria-haspopup="dialog" aria-label="Edit exterior color for ${esc(title)}, ${esc(paintLabel)}"></button>
@@ -2003,6 +2001,7 @@ function listingCard(l, P, now, firstScan = 0) {
       <button type="button" class="icon-btn sm edit-listing" title="Edit listing"
         aria-label="Edit listing for ${esc(title)}">${ICON.edit}</button>
     </div>
+    <div class="marks">${markButton("pins", title)}${markButton("favorites", title)}</div>
     <div class="byline">
       <span class="source" title="${esc(src)}">${siteLogo(l.source)}<a class="clamp1" href="${esc(l.url)}" target="_blank" rel="noopener" aria-label="View listing on ${esc(src)}">${esc(src)}</a>
         ${l.matches ? `<button class="more-ads" title="Possible matches on ${esc(l.matches.map(m => m.source_name).join(", "))}" aria-label="Show ${l.matches.length} other matching ad${l.matches.length === 1 ? "" : "s"}">+${l.matches.length}</button>` : ""}</span>
