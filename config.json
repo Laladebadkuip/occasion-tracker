@@ -65,7 +65,8 @@
     "1797458400000": {
       "wallapop:1331680534": "Red",
       "route66auctions:146158": "Silver",
-      "route66auctions:146850": "Black"
+      "route66auctions:146850": "Black",
+      "wallapop:1206312747": "Red"
     }
   },
   "alerts_off": [
@@ -95,6 +96,11 @@
       },
       "cochesnet:72277884": {
         "title": "Lotus Elan Sport 160"
+      },
+      "wallapop:1206312747": {
+        "title": "Lotus Elise S1 Type 49",
+        "series": "S1",
+        "group": "s1-ed"
       }
     }
   }
