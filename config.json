@@ -132,6 +132,10 @@
       "leparking:9698453758": {
         "series": "S3",
         "group": "s3-16"
+      },
+      "clublotusfr:25656": {
+        "price": 20500,
+        "price_scan": 10000
       }
     }
   }
