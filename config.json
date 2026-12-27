@@ -145,6 +145,19 @@
         "series": "S1",
         "group": "s1-sport",
         "bhp": 135
+      },
+      "carandclassic:C2121463": {
+        "title": "Lotus Elise S1",
+        "series": "S1",
+        "group": "s1-std",
+        "year": 1997,
+        "bhp": 118
+      },
+      "automobileit:182019406": {
+        "series": "S1",
+        "group": "s1-std",
+        "year": 1997,
+        "bhp": 118
       }
     }
   }
