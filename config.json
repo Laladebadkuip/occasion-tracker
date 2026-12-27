@@ -139,6 +139,12 @@
       },
       "autoscout24:f5f2d1d1-4850-4bcd-8efb-0618fdc95398": {
         "title": "Lotus Elise S2 (Chassis damage)"
+      },
+      "leparking:9730859259": {
+        "title": "Lotus Elise S1 Sport",
+        "series": "S1",
+        "group": "s1-sport",
+        "bhp": 135
       }
     }
   }
