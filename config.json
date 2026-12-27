@@ -114,6 +114,15 @@
       "leparking:9728647117": {
         "series": "S3",
         "group": "s3-s"
+      },
+      "leparking:9743520448": {
+        "group": "s2-other"
+      },
+      "autoscout24:bc55b580-91fb-455c-b4ad-19644d208789": {
+        "group": "s2-other"
+      },
+      "autouncle:de-232088758": {
+        "group": "s2-other"
       }
     }
   }
