@@ -177,6 +177,15 @@
       },
       "autouncle:fr-17678986": {
         "mileage": 46475
+      },
+      "autoscout24:8bcdfd5a-db34-46a8-8703-7ddf4a41907d": {
+        "title": "Lotus Elise S3 SC",
+        "series": "S3",
+        "group": "s3-s"
+      },
+      "leparking:9662684933": {
+        "series": "S3",
+        "group": "s3-s"
       }
     }
   }
