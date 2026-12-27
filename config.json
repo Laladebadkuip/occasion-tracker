@@ -167,6 +167,13 @@
       },
       "cochesnet:71119088": {
         "title": "Caterham"
+      },
+      "ebay:880240132692": {
+        "series": "S2",
+        "group": "s2-other",
+        "year": 2005,
+        "mileage": 46000,
+        "bhp": 417
       }
     }
   }
