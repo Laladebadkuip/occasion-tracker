@@ -123,6 +123,15 @@
       },
       "autouncle:de-232088758": {
         "group": "s2-other"
+      },
+      "kleinanzeigen:3547916739": {
+        "title": "Lotus Elise S3",
+        "series": "S3",
+        "group": "s3-16"
+      },
+      "leparking:9698453758": {
+        "series": "S3",
+        "group": "s3-16"
       }
     }
   }
