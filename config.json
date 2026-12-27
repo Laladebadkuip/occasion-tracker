@@ -101,6 +101,19 @@
         "title": "Lotus Elise S1 Type 49",
         "series": "S1",
         "group": "s1-ed"
+      },
+      "autouncle:de-231093291": {
+        "title": "Lotus Elise S3 SC",
+        "series": "S3",
+        "group": "s3-s"
+      },
+      "kleinanzeigen:3588874166": {
+        "series": "S3",
+        "group": "s3-s"
+      },
+      "leparking:9728647117": {
+        "series": "S3",
+        "group": "s3-s"
       }
     }
   }
