@@ -191,6 +191,27 @@
         "title": "Lotus Elise S3 SC",
         "series": "S3",
         "group": "s3-s"
+      },
+      "autouncle:fr-18314696": {
+        "title": "Lotus Elise S3",
+        "series": "S3",
+        "group": "s3-16"
+      },
+      "annoncesauto:6032381": {
+        "series": "S3",
+        "group": "s3-16"
+      },
+      "autocadre:20708056": {
+        "series": "S3",
+        "group": "s3-16"
+      },
+      "largus:d26842d6-0158-4a13-9bf3-83e999588d17": {
+        "series": "S3",
+        "group": "s3-16"
+      },
+      "leparking:9597876231": {
+        "series": "S3",
+        "group": "s3-16"
       }
     }
   }
