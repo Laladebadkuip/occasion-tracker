@@ -212,6 +212,10 @@
       "leparking:9597876231": {
         "series": "S3",
         "group": "s3-16"
+      },
+      "route66auctions:146850": {
+        "price": 21100,
+        "price_scan": 1000
       }
     }
   }
