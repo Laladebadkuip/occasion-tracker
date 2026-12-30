@@ -162,6 +162,13 @@ Not built:
 
 The Lotus cars of the sites that were not built still arrive through Leparking.
 
+Checked again on 30 December 2026: 945 adverts from 87 source sites, two of them new.
+
+- **Redline Specialist Cars** (`redline`, GB dealer) was added. It is read through the public address its own stock page
+  uses. First live check: 1 Elise, no Exige.
+- **ClassicNumber** (classicnumber.com, FR) was not built. Its [terms](https://www.classicnumber.com/mentions-legales.php)
+  forbid using its data to create or add to a database. Its page listed 8 Elises and 4 Exiges.
+
 ### Auction lots
 
 Auction modules build rows with `make_lot()` from `sources/_site.py`. `sale_state` is `upcoming`, `live`, `available`

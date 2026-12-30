@@ -805,6 +805,18 @@
    "default_on": true
   },
   {
+   "key": "redline",
+   "name": "Redline Specialist Cars",
+   "countries": [
+    "GB"
+   ],
+   "kind": "dealer",
+   "notes": "One UK dealer's stock; the cards give no colour, gearbox or location.",
+   "link": "https://redlinespecialistcars.co.uk/cars/?make=Lotus",
+   "domain": "redlinespecialistcars.co.uk",
+   "default_on": true
+  },
+  {
    "key": "route66auctions",
    "name": "Route 66 Auctions",
    "countries": [
