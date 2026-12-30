@@ -73,7 +73,11 @@
   "alerts_off": [
     1798140631506
   ],
-  "pins": {},
+  "pins": {
+    "1797458400000": [
+      "leparking:9593371871"
+    ]
+  },
   "favorites": {},
   "listing_overrides": {
     "1797458400000": {
