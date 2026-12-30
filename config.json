@@ -78,7 +78,11 @@
       "leparking:9593371871"
     ]
   },
-  "favorites": {},
+  "favorites": {
+    "1797458400000": [
+      "leparking:9593371871"
+    ]
+  },
   "listing_overrides": {
     "1797458400000": {
       "autoscout24:0abc2159-b34e-43ad-ab61-e2d5c9a6f167": {
